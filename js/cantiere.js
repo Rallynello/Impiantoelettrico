@@ -235,6 +235,7 @@ function distSeg(px, py, [ax, ay], [bx, by]) {
   const t = L ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / L)) : 0;
   return Math.hypot(px - ax - t * dx, py - ay - t * dy);
 }
+$("#c-z-legenda").onclick = () => legenda();
 $("#c-z-adatta").onclick = () => Cantiere.vista && Cantiere.vista.adatta();
 
 /* ---------- dettaglio di un tubo ---------- */
@@ -297,6 +298,7 @@ function tubiDelPunto(id) {
   const p = App.st.punti.find(q => q.id === id), b = App.st.scatole.find(q => q.id === id);
   foglio(`<h3>${esc(id)}</h3><p class="descr">${esc((p && (p.descrizione || (TIPI[p.tipo] || [""])[0])) || (b && b.descrizione) || "")}</p>
     <div class="riquadro"><h4>Tubi collegati (${tt.length})</h4>${tt.map(rigaTubo).join("") || `<div class="voce"><div class="testo"><small>Nessun tubo</small></div></div>`}</div>
+    ${(w => (w ? `<div class="riquadro"><h4>Morsetti Wago (stima)</h4>${Wago.html(w)}</div>` : ""))(Wago.scatole().find(x => x.id === id))}
     <div class="azioni"><button class="bottone primario" onclick="chiudiFoglio()">Chiudi</button></div>`, {
     dopo: el => el.querySelectorAll("[data-tubo]").forEach(x => x.onclick = e => { if (!e.target.closest("[data-stato]")) dettaglioTubo(x.dataset.tubo); }) });
 }
@@ -464,6 +466,7 @@ function paginaCollaudo() {
       (lt.ignoti.length ? `; per ${esc(lt.ignoti.join(", "))}, che non sono nel quadro, ho usato per prudenza 300 mA` : "");
   const badge = e => ({ ok: `<span class="esito ok">OK</span>`, ko: `<span class="esito ko">NO</span>`, meta: `<span class="esito meta">…</span>` })[e] || "";
   return `<p class="descr">Prove da fare a impianto finito, <b>prima di dare tensione</b> (tranne il test dei differenziali). Servono un multimetro e un misuratore di isolamento (megaohmetro a 500 V). Tutto resta salvato sul telefono.</p>
+    <button class="bottone largo" id="co-guida">📖 Come si fanno le prove</button>
     <div class="avviso ${n.ko ? "errore" : ""}">Prove superate <b>${n.fatti}/${n.tot}</b>${n.ko ? ` · <b>${n.ko} da sistemare</b>` : ""}${n.fatti === n.tot ? " · ✔ impianto collaudato" : ""}</div>
     <div class="riquadro"><h4>1 · Impianto di terra</h4>
       <div class="campo"><label>Resistenza di terra R<sub>E</sub> (Ω)</label><input id="co-re" inputmode="decimal" placeholder="es. 35" value="${esc(d.re)}" style="width:90px;text-align:right"></div>
@@ -499,6 +502,7 @@ function legaCollaudo(el) {
   el.querySelectorAll(".co-diff").forEach(g => g.querySelectorAll("button").forEach(b => b.onclick = () => {
     d.diff[g.dataset.k] = d.diff[g.dataset.k] === b.dataset.v ? undefined : b.dataset.v; ridisegna();
   }));
+  $("#co-guida", el).onclick = () => Norme.guida();
   $("#co-re", el).onchange = e => { d.re = e.target.value.trim(); ridisegna(); };
   $("#co-chi", el).onchange = e => { d.chi = e.target.value; Collaudo.salva(); };
   $("#co-data", el).onchange = e => { d.data = e.target.value; Collaudo.salva(); };

@@ -1405,15 +1405,26 @@ SYM = {  # tipo -> (forma, colore, etichetta)
     "TVP1": ("rect", (100, 100, 100), ""), "CAMP": ("circ", (0, 160, 220), "CP"),
 }
 
+def _contatore(d, X, Y, n, fs):
+    """Bollino con il numero (prese o comandi), solo se più di uno."""
+    if n and n > 1:
+        d.ellipse([X - 8, Y - 8, X + 8, Y + 8], fill=(47, 111, 237), outline="white")
+        d.text((X - d.textlength(str(n), font=fs) / 2, Y - 8), str(n), fill="white", font=fs)
+
+
 def simbolo(d, t, X, Y, fs, ex=None):
     if t == "PU":
         n = ex[0] + 2 * ex[1]
-        d.rectangle([X - 11, Y - 11, X + 11, Y + 11], fill="white", outline=(220, 30, 30), width=3)
-        d.text((X - 5, Y - 9), str(n), fill=(220, 30, 30), font=fs)
+        d.rectangle([X - 11, Y - 11, X + 11, Y + 11], fill="white", outline=(60, 60, 64), width=2)
+        d.rectangle([X - 6, Y - 8, X + 6, Y + 8], fill=(238, 238, 234), outline=(90, 90, 90), width=1)
+        d.line([X - 6, Y, X + 6, Y], fill=(90, 90, 90), width=1)
+        _contatore(d, X + 11, Y - 11, n, fs)
         return
     if t == "P":
         d.ellipse([X - 11, Y - 11, X + 11, Y + 11], fill=(255, 200, 120), outline="black", width=2)
-        d.text((X - 4, Y - 8), str(ex[0]) if ex else "", fill="black", font=fs)
+        for dx in (-5, 5):
+            d.ellipse([X + dx - 2, Y - 2, X + dx + 2, Y + 2], fill="black")
+        _contatore(d, X + 11, Y - 11, ex[0] if ex else 1, fs)
         return
     forma, c, lab = SYM[t]
     if forma == "x":
@@ -1654,23 +1665,71 @@ def disegna_velette(nome):
     img.save(nome)
 
 # ---------------------------------------------------------------------------
-REQ_TIPI = [  # requisiti CEI 64-8 cap. 37 livello 3 dal nome della stanza (se non impostati nella tabella dotazioni)
-    (("cucina", "angolo cottura"), ("cucina", 7, 3, 2, 1)),
-    (("bagno", "wc"), ("bagno", 2, 0, 2, 0)),
-    (("disimpegno", "corridoio", "ingresso", "atrio"), ("corridoio <= 5 m", 1, 0, 1, 0)),
-    (("ripostiglio", "cabina", "armadi"), ("ripostiglio", 0, 0, 1, 0)),
-    (("locale tecnico", "lavanderia"), ("lavanderia", 4, 0, 1, 0)),
-    (("esterno", "balcone", "terrazzo", "giardino", "portico"), ("balcone", 1, 0, 1, 0)),
-    (("soggiorno", "salotto", "living", "camera", "cameretta", "studio", "sala"), ("12-20 m²", 8, 0, 3, 1)),
+# Dotazioni minime CEI 64-8 cap. 37 (tabella A): livello 1 = minimo obbligatorio, 2 = standard, 3 = domotico.
+# (prese, di cui piano lavoro, luci, tv) per i livelli 1, 2, 3
+LIVELLO = min(3, max(1, int(META.get("livello_cei") or 1)))
+CLASSI_PAROLE = [   # parole nel nome della stanza -> classe (l'ordine conta)
+    ("cottura", ("angolo cottura",)), ("cucina", ("cucina", "cucinino")), ("lavanderia", ("lavanderia",)),
+    ("wc", ("wc",)), ("bagno", ("bagno", "doccia")),
+    ("corridoio", ("disimpegno", "corridoio", "ingresso", "atrio")),
+    ("ripostiglio", ("ripostiglio", "cabina", "armadi", "dispensa")),
+    ("tecnico", ("locale tecnico",)),
+    ("box", ("garage", "box", "cantina", "soffitta")),
+    ("esterno", ("esterno", "balcone", "terrazz", "giardino", "portico", "loggia")),
+    ("camera", ("camera", "cameretta", "letto", "matrimoniale")),
+    ("ordinaria", ("soggiorno", "salotto", "living", "studio", "sala", "pranzo", "taverna", "mansarda")),
 ]
+REQ_FISSE = {
+    "cottura": ((2, 1, 1, 0), (2, 1, 1, 0), (3, 2, 1, 0)),
+    "cucina": ((5, 2, 1, 1), (6, 2, 2, 1), (7, 3, 2, 1)),
+    "lavanderia": ((3, 0, 1, 0), (4, 0, 1, 0), (4, 0, 1, 0)),
+    "tecnico": ((1, 0, 1, 0),) * 3, "wc": ((1, 0, 1, 0),) * 3, "bagno": ((2, 0, 2, 0),) * 3,
+    "ripostiglio": ((0, 0, 1, 0),) * 3, "box": ((1, 0, 1, 0),) * 3, "esterno": ((1, 0, 1, 0),) * 3,
+}
+REQ_AREA = (   # stanze ordinarie: fino a m², etichetta, livelli 1-3
+    (8, "sotto 8 m²", ((1, 0, 1, 0),) * 3),
+    (12, "8-12 m²", ((4, 0, 1, 1), (5, 0, 2, 1), (5, 0, 2, 1))),
+    (20, "12-20 m²", ((5, 0, 1, 1), (7, 0, 2, 1), (8, 0, 3, 1))),
+    (1e9, "oltre 20 m²", ((6, 0, 2, 1), (8, 0, 3, 1), (10, 0, 4, 1))),
+)
+try:
+    TIPI_STANZA_APP = json.loads(META.get("tipi_stanza") or "{}")   # nome stanza -> classe scelta nell'app
+except ValueError:
+    TIPI_STANZA_APP = {}
+
+
+def area_locale(loc):
+    if loc not in LOCALI:
+        return None
+    r = LOCALI[loc]
+    return round(area_poligono(POLIGONI[loc]) / S ** 2 if loc in POLIGONI else abs(m(r[2] - r[0]) * m(r[3] - r[1])), 1)
 
 
 def req_locale(loc):
     """(fascia, prese, di cui piano lavoro, luci, tv) della stanza; None = tipo non riconosciuto; fascia "-" = esclusa."""
-    if loc in DOTAZ:
-        return DOTAZ[loc]
-    n = loc.lower()
-    return next((r for chiavi, r in REQ_TIPI if any(k in n for k in chiavi)), None)
+    classe = TIPI_STANZA_APP.get(loc)
+    if classe == "escludi":
+        return ("-", 0, 0, 0, 0)
+    if not classe:
+        if loc in DOTAZ:
+            return DOTAZ[loc]
+        n = loc.lower()
+        classe = next((c for c, parole in CLASSI_PAROLE if any(k in n for k in parole)), None)
+    i = LIVELLO - 1
+    if classe in REQ_FISSE:
+        return (classe,) + REQ_FISSE[classe][i]
+    if classe == "corridoio":
+        r = LOCALI.get(loc)
+        lungo = bool(r) and max(abs(m(r[2] - r[0])), abs(m(r[3] - r[1]))) > 5
+        return ("corridoio oltre 5 m", 2, 0, 2, 0) if lungo else ("corridoio fino a 5 m", 1, 0, 1, 0)
+    if classe in ("camera", "ordinaria"):
+        a = area_locale(loc)
+        fascia, liv = next((f, v) for lim, f, v in REQ_AREA if (a if a is not None else 15) <= lim)
+        pr, pp, lu, tv = liv[i]
+        if classe == "camera" and i == 0 and pr > 1:
+            pr -= 1       # camere da letto: al livello 1 è ammessa una presa in meno
+        return (fascia, pr, pp, lu, tv)
+    return None
 
 
 def dotazioni():
@@ -1689,10 +1748,8 @@ def dotazioni():
         npp = sum(1 for p in pts if p[2] == "P" and (0.85 <= p[5] <= 1.2))
         nl = sum(1 for p in pts if p[2] in ("L", "LED", "LC") and p[9] != "par")
         ntv = sum(1 for p in pts if p[2] == "MM" and p[9][1] > 0)
-        area = ""
-        if loc in LOCALI:
-            r = LOCALI[loc]
-            area = round(area_poligono(POLIGONI[loc]) / S ** 2 if loc in POLIGONI else m(r[2] - r[0]) * m(r[3] - r[1]), 1)
+        area = area_locale(loc)
+        area = "" if area is None else area
         ok = np_ >= rp and npp >= rpp and nl >= rl and ntv >= rtv
         rows.append([loc, area, lab, f"{np_} / {rp}", f"{npp} / {rpp}" if rpp else "-", f"{nl} / {rl}",
                      f"{ntv} / {rtv}" if rtv else "-", "OK" if ok else "VERIFICARE"])
@@ -1713,7 +1770,7 @@ def quadro():
         ch, t_circ = {}, {}
         rit = sum(g["rele"] for g in GRUPPI)
     righe = [["Sezionatore generale 2P 63 A (senza differenziale: ogni linea ha il suo RCBO)", 2, ""],
-             ["SPD tipo 2 autoprotetto BTicino F10AP2 (obbligatorio al livello 3)", 2, "nessuna protezione a monte necessaria"],
+             ["SPD tipo 2 autoprotetto BTicino F10AP2 ", 2, "nessuna protezione a monte necessaria"],
              [f"RCBO 1P+N 30 mA ({len(CIRCUITI)} circuiti)", 2 * len(CIRCUITI), "2 moduli cad. (esistono anche da 1 modulo)"]]
     pro4 = 0
     for c in sorted(ch):
@@ -1730,11 +1787,10 @@ def quadro():
                  ["Alimentatore 12/24 V DIN + morsettiere N separate per circuito + PE", 6, ""])
     tot = sum(r[1] for r in righe)
     righe.append(["TOTALE moduli", tot, ""])
-    nf = max(3, math.ceil(tot * 1.3 / 24))
-    mas = {3: "94530I", 4: "94540I", 5: "94550I", 6: "94560I"}
-    righe.append(["Con riserva 30% (CEI 64-8 cap. 37)", math.ceil(tot * 1.3),
-                  f"-> quadro da incasso BTicino MAS160 {mas[nf]}, {nf} file x 24 moduli ({nf * 24} moduli)" if nf in mas
-                  else f"-> quadro da {nf} file x 24 moduli: valutare un armadio o due quadri"])
+    serve = max(tot * 1.2, tot + 2)      # stessa regola della schermata Quadro dell'app (almeno 20 % libero)
+    taglia = next((t for t in (12, 18, 24, 36, 54, 72) if t >= serve), None)
+    righe.append(["Con riserva 20% (minimo CEI 64-8 cap. 37: 15%)", math.ceil(serve),
+                  f"-> quadro da incasso da {taglia} moduli" if taglia else "-> oltre 72 moduli: valutare un armadio o due quadri"])
     ingressi = pro4 * 4 + dual * 4
     return righe, rit, ingressi, ch, n_t
 
@@ -1990,16 +2046,16 @@ def excel(tubi, dv, Lm, dvm, std_info=None):
     ], rit=rit, ingressi=ingressi):
         ws4b.append([t])
 
-    ws5 = wb.create_sheet("Dotazioni CEI liv.3")
+    ws5 = wb.create_sheet("Dotazioni CEI")
     sheet(ws5, ["Locale", "Area (m²)", "Fascia CEI 64-8 cap. 37", "Punti presa (prog./min)", "di cui piano lavoro",
                 "Punti luce", "Punti TV", "Esito"], dotazioni(), [18, 10, 26, 18, 16, 12, 10, 12])
     ws5.append([])
     for t in nota("dotazioni", [
             "Un punto presa = una scatola (anche con piu' frutti). Le prese dedicate (frigo, forno, lavastoviglie) non contano come prese di cucina.",
-            f"Generali liv. 3: circuiti >= 5 (75-100 m²) -> {len(CIRCUITI)} previsti; punti dati >= 2; emergenza >= 2; SPD obbligatorio; videocitofono;",
-            "almeno 4 funzioni domotiche integrate (es. luci, tapparelle, termoregolazione, antintrusione).",
-            "Quadro con riserva >= 30%. Tubo dedicato >= Ø20 per l'induzione. Postazione TV con 6 prese (soggiorno).",
-            "Il tipo di ogni stanza si imposta nell'Editor (clic destro nella stanza > Tipo stanza); altrimenti si ricava dal nome."],
+            f"Livello scelto: {LIVELLO} (1 = minimo obbligatorio, 2 = standard, 3 = domotico). Circuiti previsti: {len(CIRCUITI)}.",
+            "Il livello 3 chiede anche almeno 4 funzioni domotiche integrate (es. luci, tapparelle, termoregolazione, antintrusione).",
+            "Quadro con almeno il 15% di moduli liberi. Tubo dedicato >= Ø20 per l'induzione. Postazione TV con 6 prese (soggiorno).",
+            "Il tipo di ogni stanza si imposta toccando la stanza nell'app; altrimenti si ricava dal nome."],
             n_circuiti=len(CIRCUITI)):
         ws5.append([t])
 

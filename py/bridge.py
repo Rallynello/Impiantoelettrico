@@ -20,7 +20,7 @@ USCITE = ("Computo_Impianto_PT_v2.xlsx", "Tavola_1_Energia_v2.png", "Tavola_2_Se
 STD_APP = ("posa", "percorso_tubi", "z_soffitto", "neutro_comandi", "sez_luci", "sez_prese", "sez_ritorni",
            "d_min", "d_min_dorsali", "dv_max")
 FOGLI = ("Riepilogo", "Comandi", "Circuiti e cadute", "Standard e verifiche", "Serie civile", "Cavi per colore",
-         "Corrugati", "Quadro QPT", "Dotazioni CEI liv.3", "Avvertenze")
+         "Corrugati", "Quadro QPT", "Dotazioni CEI", "Avvertenze")
 
 
 def _dati(x):
@@ -141,6 +141,8 @@ def scrivi(st_json, piantina=None):
         con.executemany("INSERT INTO circuiti VALUES (?,?,?,?,?,?,?)", cir)
         meta = {"nome": st.get("nome", "Progetto"), "sistema": st.get("sistema", "tradizionale"),
                 "comandi_multipli": st.get("comandi_multipli", "rele")}
+        meta["livello_cei"] = str(st.get("livello_cei") or 1)
+        meta["tipi_stanza"] = json.dumps({r["nome"]: r["classe"] for r in st.get("locali", []) if r.get("classe")})
         if st.get("quadro"):
             meta["quadro_app"] = json.dumps(st["quadro"])
         con.executemany("INSERT OR REPLACE INTO meta VALUES (?,?)", list(meta.items()))
@@ -178,6 +180,11 @@ def leggi(folder):
                          for r in con.execute("SELECT da, a, mid FROM dorsali ORDER BY ord, rowid")]
         st["locali"] = [dict(nome=r[0], x0=r[1], y0=r[2], x1=r[3], y1=r[4])
                         for r in con.execute("SELECT * FROM locali ORDER BY rowid")]
+        classi = json.loads(meta.get("tipi_stanza") or "{}")
+        for r in st["locali"]:
+            if classi.get(r["nome"]):
+                r["classe"] = classi[r["nome"]]
+        st["livello_cei"] = int(meta.get("livello_cei") or 1)
         if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='locali_poligoni'").fetchone():
             from modello import poligono_valido
             poli = {n: json.loads(js or "[]") for n, js in con.execute("SELECT nome, punti FROM locali_poligoni")}

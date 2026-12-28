@@ -86,7 +86,33 @@ const SIGLA_Q = { RCBO: "RCBO", MT: "MT", DIFF: "Δ 30mA", GEN: "GEN", GEN_DIFF:
   SH4PM: "4PM", SHDC: "2×⇅", SHI4: "i4", MT2P: "MT 2P", DIFF_RIARMO: "Δ↻", PROT_V: "U<>", MINUT: "⏲", RELE_MONO: "KA",
   TRASF: "12V", SH1PM: "1PM", SH2PM: "2PM", SHDIM: "DIM", SH3EM: "3EM" };
 
+/* marche: nome della gamma per ogni tipo di componente (le sigle complete si scelgono dal catalogo del costruttore).
+   Per BTicino ci sono anche i codici già usati nel programma per PC, con il prezzo di allora (da verificare). */
+const MARCHE_Q = {
+  "": { nome: "Generica" },
+  bticino: { nome: "BTicino", gamma: { RCBO: "Btdin GA/GC/GN", MT: "Btdin", MT2P: "Btdin", DIFF: "Btdin G", SEZ: "Btdin F72N", GEN: "Btdin", SPD: "Btdin F10", FUS: "Btdin F321N" },
+    codici: { "RCBO A 10": ["GA8813A10", 148.13], "RCBO A 16": ["GA8813A16", 98.45], "RCBO F 16": ["GC8813F16", 69.99], "RCBO F 32": ["GN8813F32", 437.48],
+      "SEZ 63": ["F72N63", 89.89], SPD: ["F10AP2", 304.15], FUS: ["F321N", 34.3] } },
+  abb: { nome: "ABB", gamma: { RCBO: "System pro M DS201", MT: "System pro M SN201", MT2P: "System pro M S202", DIFF: "System pro M F202", DIFF_RIARMO: "System pro M F2C-ARH", SEZ: "System pro M SD202", GEN: "System pro M S202", SPD: "OVR T2", FUS: "E90" } },
+  schneider: { nome: "Schneider Electric", gamma: { RCBO: "Acti9 iCV40 / iDPN Vigi", MT: "Acti9 iC40", MT2P: "Acti9 iC60", DIFF: "Acti9 iID", SEZ: "Acti9 iSW", GEN: "Acti9 iC60", SPD: "Acti9 iPRD" } },
+  gewiss: { nome: "Gewiss", gamma: { RCBO: "90 RCD MDC", MT: "90 MCB MTC", MT2P: "90 MCB MT", DIFF: "90 RCD SD", DIFF_RIARMO: "90 ReStart", SEZ: "90 AM", GEN: "90 MCB MT", SPD: "90 AM LST" } },
+};
+
 const Quadro = {
+  marca(q = this.q()) { return MARCHE_Q[q.marca || ""] || MARCHE_Q[""]; },
+  codice(x, q = this.q()) {
+    const c = this.marca(q).codici; if (!c) return null;
+    return (x.idn && x.idn !== "30 mA" ? null : c[`${x.c} ${x.tipo} ${x.In}`]) || c[`${x.c} ${x.In}`] || c[x.c] || null;
+  },
+  nome(x, q = this.q()) {   // nome del componente con marca e gamma
+    const m = this.marca(q), d = CATQ[x.c] || { n: x.c }, cod = this.codice(x, q), g = m.gamma && m.gamma[x.c];
+    return d.n + (cod ? ` · ${m.nome} ${cod[0]}` : g ? ` · ${m.nome} ${g}` : "");
+  },
+  base(x, q = this.q()) { const c = this.codice(x, q); return Listino.base(this.chiave(x, q), c ? c[1] : (CATQ[x.c] || { p: 0 }).p); },
+  prezzoDi(x, q = this.q()) { return Prezzi.di(this.chiave(x, q), this.base(x, q)); },
+  chiave(x, q = this.q()) { return `quadro ${q.marca || "generico"} ${x.c}${x.In ? " " + x.In : ""}${x.tipo ? " " + x.tipo : ""}${x.idn && x.idn !== "30 mA" ? " " + x.idn : ""}`; },
+  /* il quadro del progetto; se non è ancora stato aperto, la proposta (senza salvarla) */
+  attuale() { return App.st.quadro && App.st.quadro.comp && App.st.quadro.comp.length ? App.st.quadro : this.proponi(); },
   q() { return App.st.quadro || (App.st.quadro = { kw: 3, taglia: 0, comp: [] }); },
   moduli(q = this.q()) { return q.comp.reduce((s, x) => s + (CATQ[x.c] || { m: 1 }).m, 0); },
   libere(q = this.q()) { return q.comp.filter(x => x.c === "RIS").length; },
@@ -118,8 +144,8 @@ const Quadro = {
     return { file, celle };
   },
   barra(t) { return t <= 12 ? 12 : t === 18 || t === 54 || t === 72 ? 18 : 12; },
-  prezzo(q = this.q()) { return q.comp.reduce((s, x) => s + (CATQ[x.c] || { p: 0 }).p, 0) + this.prezzoCentralino(this.taglia(q)); },
-  prezzoCentralino(t) { return { 12: 35, 18: 45, 24: 60, 36: 85, 54: 120, 72: 150 }[t] || 150; },
+  prezzo(q = this.q()) { return q.comp.reduce((s, x) => s + (x.c === "RIS" ? 0 : this.prezzoDi(x, q)), 0) + Prezzi.di(`centralino ${this.taglia(q)}`, this.prezzoCentralino(this.taglia(q))); },
+  prezzoCentralino(t) { return Listino.base(`centralino ${t}`, { 12: 35, 18: 45, 24: 60, 36: 85, 54: 120, 72: 150 }[t] || 150); },
   nuovo(c, extra = {}) {
     const d = CATQ[c];
     return { id: uid(), c, In: d.In ? (extra.In || d.In[Math.min(1, d.In.length - 1)]) : null,
@@ -132,18 +158,28 @@ const Quadro = {
     return new Set(pesanti.map(p => p.circuito).filter(Boolean));
   },
   proponi() {
-    const st = App.st, q = { kw: (st.quadro && st.quadro.kw) || 3, taglia: 0, comp: [] };
+    const st = App.st, v = st.quadro || {}, q = { kw: v.kw || 3, taglia: 0, marca: v.marca || "", vista: v.vista || "disegno", acc: v.acc || {}, schema: v.schema || "rcbo", comp: [] };
     const fogli = (App.ris && App.ris.ok && App.ris.fogli) || {};
     const righe = fogli["Quadro QPT"] || [];
     q.comp.push(this.nuovo("SEZ", { In: 63, et: "Generale" }));
     q.comp.push(this.nuovo("SPD", { et: "Scaricatore" }));
     const prot = Object.fromEntries(righe.filter(r => r && /^C\d/.test(r[0] || "")).map(r => [r[0], String(r[2] || "")]));
     const tipoF = this.circuitiTipoF(st);
+    const gruppi = q.schema === "gruppi", da = [];
     for (const c of st.circuiti) {
       const s = prot[c.id] || "";
       const In = +(s.match(/C(\d+)/) || [])[1] || +c.In_A || 16;
       const tipo = tipoF.has(c.id) ? "F" : ((s.match(/tipo (\w+)/) || [])[1] || c.tipo || "A");
-      q.comp.push(this.nuovo("RCBO", { In, tipo, circ: c.id, et: c.descrizione }));
+      // «a gruppi»: tipo F e B restano con il loro salvavita, gli altri vanno a due a due (o più) sotto un differenziale
+      if (gruppi && tipo === "A" && In <= 25) da.push({ c, In });
+      else q.comp.push(this.nuovo("RCBO", { In, tipo, circ: c.id, et: c.descrizione }));
+    }
+    if (da.length) {   // luci e prese della stessa zona su differenziali diversi: se ne scatta uno resta comunque luce
+      const n = Math.max(2, Math.ceil(da.length / 4)), file = Array.from({ length: n }, () => []);
+      const luci = da.filter(x => x.In <= 10), altri = da.filter(x => x.In > 10);
+      luci.forEach((x, i) => file[i % n].push(x)); altri.forEach((x, i) => file[(n - 1 - (i % n))].push(x));
+      const comp = file.filter(g => g.length).flatMap((g, i) => [this.nuovo("DIFF", { In: g.reduce((t, x) => t + x.In, 0) > 40 ? 63 : 40, tipo: "A", et: `Gruppo ${i + 1}` }), ...g.map(x => this.nuovo("MT", { In: x.In, circ: x.c.id, et: x.c.descrizione }))]);
+      q.comp.push(...comp);
     }
     for (const r of righe) {    // impianto domotico: moduli Shelly calcolati
       const n = +(String(r && r[2] || "").match(/(\d+) pz/) || [])[1] || 0;
@@ -155,6 +191,29 @@ const Quadro = {
     q.comp.push(this.nuovo("MORS"));
     return this.normalizza(q);
   },
+  /* cosa può fare l'app per ogni problema trovato: [testo del bottone, funzione] */
+  rimedi(titolo) {
+    const st = App.st, q = this.q(), prima = x => { const i = q.comp.findIndex(y => !["SEZ", "GEN", "GEN_DIFF"].includes(y.c)); q.comp.splice(i < 0 ? q.comp.length : i, 0, x); };
+    const inFondo = x => { let i = q.comp.length; while (i && ["RIS", "MORS"].includes(q.comp[i - 1].c)) i--; q.comp.splice(i, 0, x); };
+    const R = {
+      "Interruttore generale": [["Aggiungi il generale", () => q.comp.unshift(this.nuovo("GEN", { In: KW_IN[q.kw] }))]],
+      "Scaricatore di sovratensione (SPD)": [["Aggiungi lo scaricatore", () => prima(this.nuovo("SPD", { et: "Scaricatore" }))]],
+      "Ogni circuito ha la sua protezione": [["Aggiungi le protezioni che mancano", () => {
+        const F = this.circuitiTipoF(st);
+        for (const c of st.circuiti) if (!q.comp.some(x => isProtQ(x) && x.circ === c.id)) inFondo(this.nuovo("RCBO", { In: +c.In_A, tipo: F.has(c.id) ? "F" : c.tipo || "A", circ: c.id, et: c.descrizione }));
+      }]],
+      "Protezioni senza circuito": [["Toglile", () => { q.comp = q.comp.filter(x => !(isProtQ(x) && x.circ && !st.circuiti.some(c => c.id === x.circ))); }]],
+      "Protezione adatta al cavo (In ≤ Iz)": [["Usa la corrente dei circuiti", () => { for (const x of q.comp) { const c = st.circuiti.find(k => k.id === x.circ); if (c && isProtQ(x)) x.In = +c.In_A; } }]],
+      "Tipo dei differenziali": [["Metti il tipo A", () => { for (const x of q.comp) if (x.tipo === "AC") x.tipo = "A"; }]],
+      "Differenziale tipo F consigliato": [["Metti il tipo F", () => { const F = this.circuitiTipoF(st); for (const x of q.comp) if (x.c === "RCBO" && F.has(x.circ)) x.tipo = "F"; }]],
+      "Contatore da 3 kW con induzione": [["Aggiungi il distacco carichi", () => inFondo(this.nuovo("DISTACCO"))], ["Il contatore è da 6 kW", () => { q.kw = 6; const g = q.comp.find(x => x.c === "GEN"); if (g) g.In = KW_IN[6]; }]],
+      "Generale più piccolo di un circuito": [["Alza il generale", () => { const g = q.comp.find(x => ["SEZ", "GEN", "GEN_DIFF"].includes(x.c)), m = Math.max(...q.comp.filter(isProtQ).map(x => x.In || 0)); g.In = CATQ[g.c].In.find(v => v >= m) || Math.max(...CATQ[g.c].In); }]],
+      "Generale e potenza del contatore": [["Metti il generale giusto", () => { const g = q.comp.find(x => x.c === "GEN"); if (g) g.In = KW_IN[q.kw]; }]],
+    };
+    for (const t of ["Il quadro è troppo piccolo", "Spazio di riserva (minimo 15 %)"]) R[t] = [["Scegli la grandezza giusta", () => { q.taglia = 0; }]];
+    for (const t of ["Differenziale a monte dei magnetotermici", "Almeno 2 salvavita (CEI 64-8 cap. 37)"]) R[t] = [["Riproponi il quadro", () => { App.st.quadro = this.proponi(); }]];
+    return R[titolo] || [];
+  },
   verifiche(q = this.q()) {
     const st = App.st, out = [], add = (e, t, d) => out.push([e, t, d]);
     const has = c => q.comp.some(x => x.c === c);
@@ -165,6 +224,8 @@ const Quadro = {
     const prot = q.comp.filter(x => isProtQ(x) && x.circ);
     const mancano = st.circuiti.filter(c => !prot.some(x => x.circ === c.id));
     add(mancano.length ? "NO" : "OK", "Ogni circuito ha la sua protezione", mancano.length ? `Senza protezione: ${mancano.map(c => c.id).join(", ")}` : `${st.circuiti.length} circuiti protetti`);
+    const orfani = prot.filter(x => !st.circuiti.some(c => c.id === x.circ));
+    if (orfani.length) add("ATTENZIONE", "Protezioni senza circuito", `${orfani.map(x => x.circ).join(", ")}: il circuito non c'è più nel progetto.`);
     // magnetotermici senza differenziale a monte (a sinistra nel quadro)
     const diffGen = !!(gen && gen.c === "GEN_DIFF" && gen.idn === "30 mA");
     let diff = diffGen;
@@ -221,7 +282,7 @@ const Quadro = {
 /* ===================== schermata Quadro ===================== */
 function apriQuadro() {
   if (App.editor && App.editor.collega) App.editor.fineCollega();
-  if (!App.st.quadro || !App.st.quadro.comp.length) App.editor.cambia(() => App.st.quadro = Quadro.proponi());
+  if (!App.st.quadro || !App.st.quadro.comp || !App.st.quadro.comp.length) App.editor.cambia(() => App.st.quadro = Quadro.proponi());
   mostra("quadro");
   disegnaQuadro();
 }
@@ -232,13 +293,9 @@ function cambiaQuadro(fn) { App.editor.cambia(() => { fn(); Quadro.normalizza();
 function bloccoHTML(x, i) {
   const d = CATQ[x.c] || { n: x.c, m: 1, g: "Servizi" };
   if (x.c === "RIS") return `<button class="modulo vuoto-mod" data-i="${i}" style="grid-column:span 1" aria-label="Riserva"></button>`;
-  const leva = !!ruoloQ(x) || ["GEN", "GEN_DIFF", "SEZ"].includes(x.c);
-  const sig = x.c === "DIFF" ? `Δ ${idnQ(x).replace(" ", "")}` : SIGLA_Q[x.c] || x.c;
-  const testo = x.In ? `${x.In}A` : "";
-  return `<button class="modulo" data-i="${i}" style="grid-column:span ${d.m};--g:${COL_Q[d.g]}">
-    <span class="striscia"></span>${leva ? `<span class="leva"></span>` : ""}
-    <span class="sig">${esc(sig)}</span><span class="val">${esc(testo)}${x.tipo ? ` <i>${esc(x.tipo)}</i>` : ""}</span>
-    <span class="circ">${esc(x.circ || "")}</span></button>`;
+  const q = Quadro.q();
+  return `<button class="modulo" data-i="${i}" style="grid-column:span ${d.m};--g:${COL_Q[d.g]}" aria-label="${esc(d.n)}">
+    <span class="faccia">${Dispositivi.html(x, q, q.vista === "foto")}</span><span class="circ">${esc(x.circ || SIGLA_Q[x.c] || "")}</span></button>`;
 }
 function disegnaQuadro() {
   const q = Quadro.q(), t = Quadro.taglia(q), barra = Quadro.barra(t);
@@ -249,30 +306,48 @@ function disegnaQuadro() {
   const nFile = Math.max(Math.ceil(t / barra), file.length);
   while (file.length < nFile) file.push([]);
   const seg = (id, val, voci) => `<div class="segmenti" id="${id}">${voci.map(([v, tt]) => `<button data-v="${v}" class="${String(v) === String(val) ? "attivo" : ""}">${tt}</button>`).join("")}</div>`;
+  const schema = q.schema || "rcbo";
   $("#q-contenuto").innerHTML = `
     <div class="cartellini">
       <div class="cartellino ${occ > t ? "no" : ""}"><div class="num">${occ}/${t}</div><div class="lab">moduli occupati</div></div>
-      <div class="cartellino ${no ? "no" : att ? "att" : "ok"}"><div class="num">${no ? no + " ✖" : att ? att + " ⚠" : "✔"}</div><div class="lab">${no ? "errori" : att ? "da controllare" : "quadro a norma"}</div></div>
+      <button class="cartellino ${no ? "no" : att ? "att" : "ok"}" id="q-vai-ver"><div class="num">${no ? no + " ✖" : att ? att + " ⚠" : "✔"}</div><div class="lab">${no ? "errori" : att ? "da controllare" : "quadro a posto"} ›</div></button>
     </div>
+    ${seg("q-vista", q.vista || "disegno", [["disegno", "Disegno"], ["foto", "Foto"]])}
+    ${q.vista === "foto" ? `<p class="descr">${q.comp.some(x => x.c !== "RIS" && !Dispositivi.foto(x, q)) ? "Dove la foto non c'è vedi il disegno: tocca il componente per metterne una tua. " : ""}Le foto dei produttori si caricano dal loro sito, quindi serve internet.</p>` : ""}
     <div class="quadro-vista">
       <div class="quadro-nome">Quadro da ${t} moduli · ${nFile} ${nFile === 1 ? "fila" : "file"} da ${barra}</div>
-      ${file.map(f => `<div class="barra-din" style="grid-template-columns:repeat(${barra},1fr)">${f.join("")}</div>`).join("")}
+      ${file.map(f => `<div class="barra-din" style="grid-template-columns:repeat(${barra},minmax(${q.vista === "foto" ? 44 : 27}px,1fr))">${f.join("")}</div>`).join("")}
     </div>
     <p class="descr centro">Tocca un componente per cambiarlo. I differenziali proteggono quelli alla loro destra.</p>
     <div class="riga-bottoni"><button class="bottone primario" id="q-aggiungi">＋ Aggiungi</button><button class="bottone" id="q-proponi">✨ Riproponi</button></div>
     <div class="riquadro"><h4>Impostazioni</h4><div style="padding:0 14px 12px">
+      <div class="campo" style="padding-top:4px"><label>Marca</label><select id="q-marca">${Object.entries(MARCHE_Q).map(([k, m]) => `<option value="${k}" ${k === (q.marca || "") ? "selected" : ""}>${esc(m.nome)}</option>`).join("")}</select></div>
+      <p class="descr" style="margin-top:12px">Come sono protetti i circuiti</p>${seg("q-schema", schema, [["rcbo", "Un salvavita per circuito"], ["gruppi", "Salvavita a gruppi"]])}
+      <p class="descr" style="font-size:13px">${schema === "gruppi" ? "Un differenziale protegge più circuiti: costa meno, ma se scatta si spegne tutto il gruppo." : "Se scatta un salvavita si spegne solo quel circuito: più comodo, costa e occupa di più."}</p>
       <p class="descr">Potenza del contatore</p>${seg("q-kw", q.kw, [[3, "3 kW"], [4.5, "4,5 kW"], [6, "6 kW"], [10, "10 kW"]])}
       <p class="descr">Grandezza del quadro</p>${seg("q-taglia", q.taglia, [[0, "Auto"], ...TAGLIE_Q.map(x => [x, x])])}</div></div>
-    <div class="riquadro"><h4>Verifiche</h4>${ver.map(v => `<div class="voce"><span class="esito ${v[0]}">${v[0] === "ATTENZIONE" ? "!" : v[0]}</span><div class="testo">${esc(v[1])}<small>${esc(v[2])}</small></div></div>`).join("")}</div>
+    <div class="riquadro"><h4 id="q-ver">Verifiche</h4>${ver.map((v, i) => `<button class="voce voce-bottone" data-ver="${i}"><span class="esito ${v[0]}">${v[0] === "ATTENZIONE" ? "!" : v[0]}</span><div class="testo">${esc(v[1])}<small>${esc(v[2])}</small></div><span class="qta">›</span></button>`).join("")}</div>
     <div class="riquadro"><h4>Componenti (${q.comp.filter(x => x.c !== "RIS").length})</h4>${q.comp.map((x, i) => x.c === "RIS" ? "" : `<button class="voce voce-bottone" data-i="${i}">
       <span class="pallino" style="background:${COL_Q[(CATQ[x.c] || {}).g] || "#ccc"}"></span>
-      <div class="testo">${esc((CATQ[x.c] || { n: x.c }).n)}<small>${[x.circ, x.In && x.In + " A", x.tipo && "tipo " + x.tipo, x.idn, (CATQ[x.c] || {}).m + " mod.", x.et].filter(Boolean).map(esc).join(" · ")}</small></div>
-      <span class="qta">${num((CATQ[x.c] || {}).p)} €</span></button>`).join("")}
-      <div class="voce"><div class="testo"><b>Totale indicativo</b><small>componenti + centralino da ${t} moduli (${num(Quadro.prezzoCentralino(t))} €)</small></div><span class="qta">${num(Quadro.prezzo(q))} €</span></div></div>
-    <p class="nota">Proposta indicativa: marca, potere di interruzione (almeno 4,5–6 kA) e scelte finali vanno confermati dall'installatore abilitato.</p>`;
+      <div class="testo">${esc(Quadro.nome(x, q))}<small>${[x.circ, x.In && x.In + " A", x.tipo && "tipo " + x.tipo, x.idn, (CATQ[x.c] || {}).m + " mod.", x.et].filter(Boolean).map(esc).join(" · ")}</small></div>
+      <span class="qta">${num(Quadro.prezzoDi(x, q), 2)} €</span></button>`).join("")}
+      <div class="voce"><div class="testo"><b>Totale indicativo</b><small>componenti, accessori e centralino da ${t} moduli (${num(Prezzi.di(`centralino ${t}`, Quadro.prezzoCentralino(t)))} €)</small></div><span class="qta">${num(Quadro.prezzo(q) + Accessori.totale(q))} €</span></div></div>
+    ${Accessori.html(q)}
+    <p class="nota">Proposta indicativa: codici, potere di interruzione (almeno 4,5–6 kA) e scelte finali vanno confermati dall'installatore abilitato.</p>`;
   const el = $("#q-contenuto");
   el.querySelectorAll("[data-i]").forEach(b => b.onclick = () => modificaComponente(+b.dataset.i));
   el.querySelectorAll("[data-buco]").forEach(b => b.onclick = () => catalogoQuadro(+b.dataset.buco));
+  const acc = Accessori.voci(q);
+  el.querySelectorAll("[data-acc]").forEach(b => b.onclick = () => Accessori.apri(q, acc[+b.dataset.acc]));
+  $("#q-vai-ver").onclick = () => $("#q-ver").scrollIntoView({ behavior: "smooth", block: "start" });
+  el.querySelectorAll("[data-ver]").forEach(b => b.onclick = () => Norme.apriQuadro(ver[+b.dataset.ver]));
+  el.querySelectorAll("#q-vista button").forEach(b => b.onclick = () => cambiaQuadro(() => q.vista = b.dataset.v));
+  $("#q-marca").onchange = e => cambiaQuadro(() => q.marca = e.target.value);
+  el.querySelectorAll("#q-schema button").forEach(b => b.onclick = async () => {
+    if (b.dataset.v === schema) return;
+    if (await conferma("Cambiare schema?", "Rifaccio la proposta del quadro: le modifiche fatte a mano si perdono (puoi annullare dall'editor con ↶).", "Cambia"))
+      cambiaQuadro(() => { q.schema = b.dataset.v; App.st.quadro = Quadro.proponi(); });
+  });
   $("#q-aggiungi").onclick = () => catalogoQuadro();
   $("#q-proponi").onclick = async () => {
     if (await conferma("Riproporre il quadro?", "Rifaccio la proposta dai circuiti del progetto: le modifiche fatte a mano al quadro si perdono (puoi annullare dall'editor con ↶).", "Riproponi")) {
@@ -320,7 +395,11 @@ function modificaComponente(i) {
   const opz = (vals, sel) => vals.map(v => `<option value="${esc(v)}" ${String(v) === String(sel) ? "selected" : ""}>${esc(v)}</option>`).join("");
   const circ = App.st.circuiti.map(c => [c.id, `${c.id} · ${c.descrizione}`]);
   foglio(`<h3><span class="pallino" style="background:${COL_Q[d.g]};width:18px;height:18px"></span>${esc(d.n)}</h3>
-    <p class="descr">${esc(d.info)}</p>
+    ${Quadro.nome(x, q) !== d.n ? `<p class="descr"><b>${esc(Quadro.nome(x, q).slice(d.n.length + 3))}</b></p>` : ""}
+    <div class="dispositivo"><span class="faccia" style="aspect-ratio:${d.m * 36}/100">${Dispositivi.html(x, q, q.vista === "foto")}</span>
+      <div><p class="descr">${esc(d.info)}</p><button class="bottone piccolo" id="m-foto">📷 ${Dispositivi.mie()[Quadro.chiave(x, q)] ? "Togli la mia foto" : "Metti una foto"}</button></div></div>
+    ${q.vista === "foto" && (Dispositivi.foto(x, q) || {}).simile ? `<p class="descr">Foto di un modello simile della stessa serie.</p>` : ""}
+    <div class="campo"><label>Prezzo</label><button class="prezzo ${Prezzi.mio(Quadro.chiave(x, q)) ? "mio" : Listino.di(Quadro.chiave(x, q)) ? "trovato" : "dubbio"}" id="m-prezzo">${euro(Quadro.prezzoDi(x, q))}${Prezzi.mio(Quadro.chiave(x, q)) || Listino.di(Quadro.chiave(x, q)) ? "" : " · da verificare"}</button></div>
     ${d.In ? `<div class="campo"><label>Corrente nominale</label><select id="m-In">${opz(d.In.map(v => v + " A"), x.In + " A")}</select></div>` : ""}
     ${d.tipi ? `<div class="campo"><label>Tipo differenziale</label><select id="m-tipo">${opz(d.tipi, x.tipo)}</select></div>` : ""}
     ${d.idn ? `<div class="campo"><label>Sensibilità</label><select id="m-idn">${opz(d.idn, x.idn)}</select></div>` : ""}
@@ -340,6 +419,11 @@ function modificaComponente(i) {
         }
         x.et = $("#m-et", el).value.trim() || x.et;
       });
+      $("#m-foto", el).onclick = () => {
+        const k = Quadro.chiave(x, q), rifai = () => { cambiaQuadro(() => q.vista = "foto"); modificaComponente(i); };
+        if (Dispositivi.mie()[k]) { Dispositivi.imposta(k, null); rifai(); } else Dispositivi.scegli(k, rifai);
+      };
+      $("#m-prezzo", el).onclick = () => Prezzi.modifica(Quadro.chiave(x, q), Quadro.nome(x, q), "pz", Quadro.base(x, q), () => { disegnaQuadro(); modificaComponente(i); });
       el.querySelectorAll("select").forEach(s => s.onchange = leggi);
       $("#m-et", el).onchange = leggi;
       el.querySelectorAll("[data-a]").forEach(b => b.onclick = () => {
@@ -362,7 +446,7 @@ async function condividiQuadro() {
   const file = Quadro.disponi(q, barra).file.map(f => f.map(e => e.x || { c: "RIS", buco: e.buco }));
   const nF = Math.max(Math.ceil(t / barra), file.length);
   const vere = q.comp.filter(x => x.c !== "RIS");
-  const W = barra * mw + pad * 2, Hq = nF * (H + 40) + 90, Hl = 40 + vere.length * 30;
+  const W = Math.max(barra * mw + pad * 2, 1000), Hq = nF * (H + 40) + 90, Hl = 40 + vere.length * 30;
   const c = document.createElement("canvas"); c.width = W; c.height = Hq + Hl + 30;
   const g = c.getContext("2d");
   g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
@@ -397,7 +481,7 @@ async function condividiQuadro() {
   g.font = "15px -apple-system, Segoe UI, sans-serif";
   for (const x of vere) {
     const d = CATQ[x.c];
-    g.fillText(`${x._n}. ${d.n}${x.In ? " " + x.In + " A" : ""}${x.tipo ? " tipo " + x.tipo : ""}${x.circ ? " – " + x.circ : ""}${x.et ? " " + x.et : ""}`, pad, y);
+    g.fillText(`${x._n}. ${Quadro.nome(x, q)}${x.In ? " " + x.In + " A" : ""}${x.tipo ? " tipo " + x.tipo : ""}${x.circ ? " – " + x.circ : ""}${x.et ? " " + x.et : ""}`, pad, y);
     delete x._n; y += 30;
   }
   const blob = await new Promise(ok => c.toBlob(ok, "image/png"));

@@ -428,6 +428,7 @@ const ALTRO = [
   ["L", "Luce esterna", { z: 2.2, applique: true, descrizione: "Luce esterna" }, "Luci"],
   ["L", "Segnapasso", { z: 0.3, applique: true, descrizione: "Segnapasso" }, "Luci"],
   ["LED", "Striscia LED", {}, "Luci"], ["LC", "Presa comandata (lampada)", {}, "Luci"], ["EM", "Luce di emergenza", {}, "Luci"],
+  ["VASCA", "Vasca da bagno", {}, "Bagno (per le zone di sicurezza)"], ["DOCCIA", "Doccia con piatto", {}, "Bagno (per le zone di sicurezza)"], ["DOCCIAF", "Doccia a filo pavimento", {}, "Bagno (per le zone di sicurezza)"],
   ["PRS", "Sensore di presenza", {}, "Luci"], ["FAN", "Aspiratore bagno", {}, "Luci"],
   ["FAN", "Ventilatore a soffitto", { z: 2.7, descrizione: "Ventilatore a soffitto" }, "Luci"],
   ["PD", "Presa dedicata", {}, "Cucina ed elettrodomestici"], ["PD", "Forno", { descrizione: "Forno" }, "Cucina ed elettrodomestici"],
@@ -521,7 +522,7 @@ function scegliStrumento(t, opz) {
 function sceltaAltro() {
   const gruppi = [...new Set(ALTRO.map(a => a[3]))];
   foglio(`<h3>Altri elementi</h3>${campoCerca("Cerca: forno, wallbox, sensore…")}${gruppi.map(g => `<div class="gruppo-altro"><p class="descr titolo-gruppo" style="margin:14px 0 6px;font-weight:600">${esc(g)}</p><div class="griglia-tipi">${ALTRO.map(([t, n, o, gg], i) => gg !== g ? "" :
-    `<button data-i="${i}" data-cerca="${esc([(TIPI[t] || [""])[0], (o && o.descrizione) || ""].join(" "))}"><span class="sim">${Icone.html(t, { parete: !!(o && o.applique), descr: (o && o.descrizione) || "" }, 30)}</span>${esc(n)}</button>`).join("")}</div></div>`).join("")}`, {
+    `<button data-i="${i}" data-cerca="${esc([(TIPI[t] || [""])[0], (o && o.descrizione) || ""].join(" "))}"><span class="sim">${SANITARI[t] ? (t === "VASCA" ? "🛁" : "🚿") : Icone.html(t, { parete: !!(o && o.applique), descr: (o && o.descrizione) || "" }, 30)}</span>${esc(n)}</button>`).join("")}</div></div>`).join("")}`, {
     dopo: el => {
       attivaCerca(el, "[data-i]", ".gruppo-altro");
       el.querySelectorAll("[data-i]").forEach(b => b.onclick = () => {
@@ -551,6 +552,7 @@ async function apri(id) {
       avviso: t => toast(t),
       poligono: () => barraStanza(),
       mossa: m => barraMossa(m),
+      sanitario: s => { scegliStrumento("sel"); App.editor.seleziona(s); toast("Trascinala nella posizione giusta"); },
     });
   }
   App.editor.carica(st);
@@ -730,6 +732,7 @@ function pannello(s) {
   const o = App.editor.oggetto(s);
   if (!o) return chiudiFoglio();
   if (s.t === "r") return nomeStanza(o, o);
+  if (s.t === "z") return CEI.pannello(o);
   if (s.t === "b") pannelloBox(o); else pannelloPunto(o);
   const chiave = s.t + ":" + s.id;
   if (chiave !== App.inquadrato) { App.inquadrato = chiave; requestAnimationFrame(() => inquadra(s)); }
@@ -1176,7 +1179,7 @@ function errore(e) {
 }
 /* impronta di quello che entra nel calcolo: se cambia, i risultati salvati sono vecchi */
 function firma(st) {
-  const { _img, quadro, tubi_num, nome, livello_cei, ...d } = st;
+  const { _img, quadro, tubi_num, nome, livello_cei, cei, sanitari, ...d } = st;
   const t = JSON.stringify(d); let h = 5381;
   for (let i = 0; i < t.length; i++) h = (h * 33 ^ t.charCodeAt(i)) >>> 0;
   return h.toString(36) + t.length;
@@ -1313,13 +1316,13 @@ function dati(f) {
 function riepilogo(f) {
   const d = dati(f);
   const mCavi = d.cavi.reduce((s, r) => s + (+r[3] || 0), 0), mTubi = d.tubi.reduce((s, r) => s + (+r[3] || 0), 0);
-  const prob = Norme.tutte(f), no = prob.filter(v => v.esito === "NO").length, att = prob.length - no;
+  const prob = Norme.tutte(f), no = prob.filter(v => v.esito === "NO").length, dav = prob.filter(v => v.esito === "VERIFICA").length, att = prob.length - no - dav;
   const euroTot = Spesa.totale(f), q = Quadro.attuale(), t = Quadro.taglia(q), occ = Quadro.moduli(q) - Quadro.libere(q);
   const nDisp = d.serie.filter(r => ["INT1", "DEV1", "INV1", "PLS1", "CMT1"].includes(r[1])).reduce((s, r) => s + (+r[4] || 0), 0);
   const rep = App.ris.report || [];
   const card = (attr, n, l, cls = "") => `<button class="cartellino ${cls}" ${attr}><div class="num">${n}</div><div class="lab">${l} ›</div></button>`;
   return `<div class="cartellini">
-      ${card(`data-vai="ver"`, no ? `${no} ✖${att ? ` · ${att} ⚠` : ""}` : att ? `${att} ⚠` : "✔", no || att ? "da sistemare o controllare: tocca" : "verifiche a posto", "largo " + (no ? "no" : att ? "att" : "ok"))}
+      ${card(`data-vai="ver"`, [no && `${no} ✖`, att && `${att} ⚠`, dav && `${dav} ?`].filter(Boolean).join(" · ") || "✔", no || att ? "da sistemare o controllare: tocca" : dav ? "da verificare: tocca" : "verifiche a posto", "largo " + (no ? "no" : att || dav ? "att" : "ok"))}
       ${card(`data-vai="circ"`, d.circ.length, "circuiti")}
       ${card(`data-vai="com"`, num(nDisp), "interruttori e deviatori")}
       ${card(`data-azione="tubi"`, `${num(mTubi)} m`, "di tubi corrugati")}

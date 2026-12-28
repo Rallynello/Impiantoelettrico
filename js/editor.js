@@ -566,6 +566,7 @@ class Editor {
     if (s.t === "p") return this.st.punti.find(p => p.id === s.id);
     if (s.t === "b") return this.st.scatole.find(b => b.id === s.id);
     if (s.t === "r") return this.st.locali.find(r => r.nome === s.id);
+    if (s.t === "z") return (this.st.sanitari || []).find(z => z.id === s.id);   // vasca o doccia
     return null;
   }
   seleziona(s) { this.sel = s; this.cb.seleziona(s); this.disegna(); }
@@ -579,7 +580,7 @@ class Editor {
         : "Trascina col dito per disegnare la stanza (un rettangolo)",
       PU: "Tocca dove metti l'interruttore, poi tocca le luci che accende",
     };
-    this.cb.suggerisci(testi[t] || `Tocca la piantina dove vuoi: ${(TIPI[t] || ["elemento"])[0].toLowerCase()}`);
+    this.cb.suggerisci(testi[t] || `Tocca la piantina dove vuoi: ${(TIPI[t] || SANITARI[t] || ["elemento"])[0].toLowerCase()}`);
   }
 
   /* --- collegamento comandi --- */
@@ -712,6 +713,8 @@ class Editor {
       }
     }
     const [wx, wy] = this.s2w(sx, sy);
+    const z = [...(st.sanitari || [])].reverse().find(z => CEI.distanza(z, wx, wy) <= (z.tipo === "DOCCIAF" ? z.l / 2 : 0));
+    if (z) return { t: "z", id: z.id };
     const stanza = [...st.locali].reverse().find(r => Stanza.contiene(r, wx, wy));
     return stanza ? { t: "r", id: stanza.nome, sfondo: true } : null;
   }
@@ -758,7 +761,7 @@ class Editor {
         if (b.t === "meta") { r.pt.splice(b.i + 1, 0, [...r.pt[b.i]]); g.i = b.i + 1; } else g.i = b.i;
         g.tipo = "vertice";
       } else if (this.strumento === "stanza") g.tipo = "stanza";
-      else if (this.strumento === "sel" && !this.collega && b && (b.t === "p" || b.t === "b")) {
+      else if (this.strumento === "sel" && !this.collega && b && ["p", "b", "z"].includes(b.t)) {
         // mentre si trascina la piantina resta libera: niente pannello, si apre solo toccando l'elemento
         g.tipo = "sposta"; g.prima = Logica.clona(this.st); g.metri = Logica.metri(this.st);
         this.undo.push(JSON.stringify(this.datiStato())); this.redo = []; this.sel = { t: b.t, id: b.id };
@@ -786,7 +789,8 @@ class Editor {
       if (g.bersaglio.t === "p" && Logica.auto(this.st)) {
         const loc = Logica.locale(this.st, o.x, o.y); if (loc !== o.locale) o.locale = loc;
       }
-      if (Logica.auto(this.st)) Logica.ottimizza(this.st);
+      if (g.bersaglio.t === "z") { /* i sanitari non cambiano tubi e collegamenti */ }
+      else if (Logica.auto(this.st)) Logica.ottimizza(this.st);
       else if (g.bersaglio.t === "b") for (const d of this.st.dorsali) if (d.a === o.id || d.da === o.id) {
         const a = this.oggetto({ t: "b", id: d.da }), b = this.oggetto({ t: "b", id: d.a });
         if (a && b) d.mid = Logica.angolo(this.st, a, b);
@@ -834,6 +838,7 @@ class Editor {
     if (g.tipo === "forse") return this.tap(g.x0, g.y0, g.bersaglio);
     if (g.tipo === "sposta") {
       const o = this.oggetto(g.bersaglio);
+      if (g.bersaglio.t === "z") { this.cb.cambiato(); this.disegna(); return; }
       if (g.bersaglio.t === "p") {
         const loc = Logica.locale(this.st, o.x, o.y); if (loc !== o.locale) o.locale = loc;
         if (!o.box_fisso) o.box = "";
@@ -884,6 +889,13 @@ class Editor {
         }
       });
       return this.cb.puntoAggiunto(p, true);
+    }
+    if (SANITARI[t]) {
+      const st = this.st, [, l, p] = SANITARI[t], ids = new Set((st.sanitari || []).map(z => z.id)); let n = 1;
+      while (ids.has(t + n)) n++;
+      this.cambia(() => { (st.sanitari ||= []).push({ id: t + n, tipo: t, x: Math.round(wx), y: Math.round(wy), l, p, rot: 0 }); });
+      this.cb.sanitario && this.cb.sanitario({ t: "z", id: t + n });
+      return;
     }
     if (!TIPI[t]) return;
     let p;
@@ -938,6 +950,7 @@ class Editor {
       cx.font = `${fM}px -apple-system, Segoe UI, sans-serif`;
       cx.fillText(`${mq} m²`, r.x0 + 10, r.y0 + Math.max(40, 36 / k));
     }
+    CEI.disegna(cx, k, st, this.sel);
     if (this.sel && this.sel.t === "r" && !this.collega) {   // maniglie della stanza selezionata
       const r = this.oggetto(this.sel);
       if (r) {

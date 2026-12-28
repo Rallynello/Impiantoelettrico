@@ -185,6 +185,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .esito { font-size: 12px; font-weight: 700; border-radius: 6px; padding: 2px 7px; flex: none; }
 .esito.NO { background: #FBE3E3; color: var(--rosso); }
 .esito.ATTENZIONE { background: #FFF0D1; color: var(--accento-scuro); }
+.esito.VERIFICA { background: #E2ECFD; color: var(--blu); }
 .esito.OK { background: #DEF3E5; color: var(--verde); }
 .tavola { display: block; width: 100%; border-radius: var(--raggio); box-shadow: var(--ombra); margin: 10px 0 4px; background: #fff; }
 .didascalia { color: var(--testo2); font-size: 13px; margin-bottom: 16px; }

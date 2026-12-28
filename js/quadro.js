@@ -6,11 +6,11 @@ const CAT_QUADRO = [
   { c: "SEZ", g: "Generale", n: "Sezionatore generale 2P", m: 2, p: 22, In: [40, 63], circ: false,
     info: "Apre e chiude tutta la casa, ma non protegge: si usa quando ogni circuito ha già il suo salvavita (RCBO) e la protezione della linea è nel quadro del contatore." },
   { c: "GEN", g: "Generale", n: "Interruttore generale magnetotermico 2P", m: 2, p: 30, In: [25, 32, 40, 50, 63], circ: false,
-    info: "Stacca tutta la casa e protegge la linea che arriva dal contatore. Si sceglie in base alla potenza: 3 kW → 25 A, 4,5 kW → 32 A, 6 kW → 40 A." },
-  { c: "GEN_DIFF", g: "Generale", n: "Generale magnetotermico-differenziale 2P", m: 4, p: 95, In: [25, 32, 40], tipi: ["A", "AC"], idn: ["30 mA", "300 mA S"], circ: false,
+    info: "Stacca tutta la casa e protegge la linea che arriva dal contatore. Va scelto per almeno 6 kW, quindi da 32 A in su anche con un contratto da 3 kW." },
+  { c: "GEN_DIFF", g: "Generale", n: "Generale magnetotermico-differenziale 2P", m: 4, p: 95, In: [25, 32, 40], tipi: ["A", "AC"], idn: ["300 mA S", "30 mA"], circ: false,
     info: "Generale con anche il differenziale. Se è da 30 mA, quando scatta si spegne tutta la casa: meglio un selettivo «S» da 300 mA a monte dei differenziali da 30 mA." },
   { c: "SPD", g: "Protezioni", n: "Scaricatore di sovratensione (SPD) tipo 2", m: 2, p: 55, circ: false,
-    info: "Protegge elettrodomestici e apparecchi da fulmini e sbalzi della rete. Per la CEI 64-8 è richiesto dal livello 2 in su." },
+    info: "Protegge elettrodomestici e apparecchi da fulmini e sbalzi della rete. Per la CEI 64-8 al livello 3 serve sempre; ai livelli 1 e 2 si può evitare solo se il calcolo del rischio (CRL) dà almeno 1000." },
   { c: "PROT_V", g: "Protezioni", n: "Relè di protezione sovra/sottotensione", m: 2, p: 70, circ: false,
     info: "Stacca la casa se la tensione della rete va troppo alta o troppo bassa (es. neutro interrotto), poi la riattacca da solo." },
   { c: "DIFF", g: "Differenziali", n: "Differenziale puro 2P", m: 2, p: 48, In: [25, 40, 63], tipi: ["A", "F", "AC", "B"], idn: ["30 mA", "10 mA", "300 mA", "300 mA S"], circ: false, ruolo: "diff",
@@ -68,7 +68,7 @@ const CAT_QUADRO = [
   { c: "SHI4", g: "Domotica", n: "Shelly Plus i4 DC (4 ingressi)", m: 1, p: 25, circ: true, stella: true,
     info: "Ingressi in più per i pulsanti quando quelli dei moduli non bastano." },
   { c: "RIS", g: "Riserva", n: "Spazio di riserva (copriforo)", m: 1, p: 1, circ: false,
-    info: "Posto vuoto per aggiungere circuiti in futuro. La norma chiede almeno il 15 % di moduli liberi." },
+    info: "Posto vuoto per aggiungere circuiti in futuro. La norma chiede il 30 % in più dei moduli installati, almeno 2." },
 ];
 const CATQ = Object.fromEntries(CAT_QUADRO.map(x => [x.c, x]));
 const ruoloQ = x => (CATQ[x.c] || {}).ruolo;
@@ -80,7 +80,7 @@ const COL_Q = { Generale: "#1C1C1E", Protezioni: "#9B4DD6", Differenziali: "#2F6
   Servizi: "#8A8A8F", Domotica: "#0FA3B1", Riserva: "#D6D6D1" };
 const TAGLIE_Q = [12, 18, 24, 36, 54, 72];
 const IZ = { "1,5": 17.5, "2,5": 24, "4": 32, "6": 41, "10": 57, "16": 76 };   // portata cavi in tubo (CEI-UNEL, 2 conduttori)
-const KW_IN = { 3: 25, 4.5: 32, 6: 40, 10: 50 };
+const KW_IN = { 3: 32, 4.5: 32, 6: 40, 10: 50 };
 const SIGLA_Q = { RCBO: "RCBO", MT: "MT", DIFF: "Δ 30mA", GEN: "GEN", GEN_DIFF: "GEN Δ", SEZ: "GEN", SPD: "SPD", FUS: "FUS", RELE: "PP",
   CONT: "KM", DISTACCO: "DIST", TIMER: "⏱", CREP: "☾", SUON: "🔔", ALIM: "24V", PRESA: "⏚", SPIA: "●", MISURA: "kWh", MORS: "N PE",
   SH4PM: "4PM", SHDC: "2×⇅", SHI4: "i4", MT2P: "MT 2P", DIFF_RIARMO: "Δ↻", PROT_V: "U<>", MINUT: "⏲", RELE_MONO: "KA",
@@ -119,7 +119,7 @@ const Quadro = {
   taglia(q = this.q()) {
     if (q.taglia) return q.taglia;
     const occ = this.moduli(q) - this.libere(q);
-    const serve = Math.max(occ * 1.2, occ + 2);      // almeno 20 % libero (la norma chiede minimo 15 %, almeno 2)
+    const serve = Math.max(occ * 1.3, occ + 2);      // 30 % in più dei moduli installati, almeno 2 (CEI 64-8 37.4.1)
     return TAGLIE_Q.find(t => t >= serve) || 72;
   },
   /* i posti di riserva in fondo si ricalcolano sulla grandezza del quadro; quelli in mezzo (buchi lasciati) restano */
@@ -208,9 +208,11 @@ const Quadro = {
       "Differenziale tipo F consigliato": [["Metti il tipo F", () => { const F = this.circuitiTipoF(st); for (const x of q.comp) if (x.c === "RCBO" && F.has(x.circ)) x.tipo = "F"; }]],
       "Contatore da 3 kW con induzione": [["Aggiungi il distacco carichi", () => inFondo(this.nuovo("DISTACCO"))], ["Il contatore è da 6 kW", () => { q.kw = 6; const g = q.comp.find(x => x.c === "GEN"); if (g) g.In = KW_IN[6]; }]],
       "Generale più piccolo di un circuito": [["Alza il generale", () => { const g = q.comp.find(x => ["SEZ", "GEN", "GEN_DIFF"].includes(x.c)), m = Math.max(...q.comp.filter(isProtQ).map(x => x.In || 0)); g.In = CATQ[g.c].In.find(v => v >= m) || Math.max(...CATQ[g.c].In); }]],
+      "Generale sotto i 6 kW": [["Metti il generale da 32 A", () => { const g = q.comp.find(x => ["SEZ", "GEN", "GEN_DIFF"].includes(x.c)); if (g) g.In = CATQ[g.c].In.find(v => v >= 32); }]],
+      "Generale non selettivo": [["Metti 300 mA S", () => { const g = q.comp.find(x => x.c === "GEN_DIFF"); if (g) g.idn = "300 mA S"; }]],
       "Generale e potenza del contatore": [["Metti il generale giusto", () => { const g = q.comp.find(x => x.c === "GEN"); if (g) g.In = KW_IN[q.kw]; }]],
     };
-    for (const t of ["Il quadro è troppo piccolo", "Spazio di riserva (minimo 15 %)"]) R[t] = [["Scegli la grandezza giusta", () => { q.taglia = 0; }]];
+    for (const t of ["Il quadro è troppo piccolo", "Spazio di riserva (minimo 30 %)"]) R[t] = [["Scegli la grandezza giusta", () => { q.taglia = 0; }]];
     for (const t of ["Differenziale a monte dei magnetotermici", "Almeno 2 salvavita (CEI 64-8 cap. 37)"]) R[t] = [["Riproponi il quadro", () => { App.st.quadro = this.proponi(); }]];
     return R[titolo] || [];
   },
@@ -219,7 +221,8 @@ const Quadro = {
     const has = c => q.comp.some(x => x.c === c);
     const gen = q.comp.find(x => ["SEZ", "GEN", "GEN_DIFF"].includes(x.c));
     add(gen ? "OK" : "NO", "Interruttore generale", gen ? `${CATQ[gen.c].n}${gen.In ? " " + gen.In + " A" : ""}` : "Manca: serve un generale per togliere corrente a tutta la casa.");
-    add(has("SPD") ? "OK" : "ATTENZIONE", "Scaricatore di sovratensione (SPD)", has("SPD") ? "Presente" : "Consigliato (richiesto dal livello 2 CEI 64-8): protegge gli apparecchi da fulmini e sbalzi.");
+    const crl = CEI.num(CEI.d(st).crl), liv3 = Dotazioni.livello(st) === 3;
+    add(has("SPD") || (!liv3 && crl >= 1000) ? "OK" : "NO", "Scaricatore di sovratensione (SPD)", has("SPD") ? "Presente" : liv3 ? "Manca: al livello 3 serve sempre." : crl >= 1000 ? `Non richiesto: CRL ${num(crl)}, almeno 1000` : "Manca: si può evitare solo se il calcolo del rischio fulmini (CRL) dà almeno 1000.");
     // ogni circuito del progetto protetto
     const prot = q.comp.filter(x => isProtQ(x) && x.circ);
     const mancano = st.circuiti.filter(c => !prot.some(x => x.circ === c.id));
@@ -251,9 +254,6 @@ const Quadro = {
     add(ac.length ? "ATTENZIONE" : "OK", "Tipo dei differenziali", ac.length ? `Tipo AC su ${ac.join(", ")}: oggi si usa almeno il tipo A (tipo F per lavatrice, induzione, clima e pompe di calore).` : "Tipo A o F: adatti agli apparecchi moderni");
     const nonF = [...this.circuitiTipoF(st)].filter(c => q.comp.some(x => x.circ === c && x.c === "RCBO" && x.tipo !== "F"));
     if (nonF.length) add("ATTENZIONE", "Differenziale tipo F consigliato", `${nonF.join(", ")}: alimentano induzione, clima o lavatrice, meglio tipo F.`);
-    const wb = new Set(st.punti.filter(p => /wallbox|ricarica auto|colonnina/i.test(p.descrizione || "")).map(p => p.circuito).filter(Boolean));
-    const wbNoB = [...wb].filter(c => q.comp.some(x => x.circ === c && ruoloQ(x) === "rcbo" && x.tipo !== "B"));
-    if (wbNoB.length) add("ATTENZIONE", "Ricarica auto: differenziale tipo B", `${wbNoB.join(", ")}: serve un tipo B, oppure tipo A se la wallbox ha già la protezione 6 mA DC (RDC-DD).`);
     // più differenziali: un guasto non lascia al buio la casa
     const nDiff = q.comp.filter(x => (isDiffQ(x) || ruoloQ(x) === "rcbo") && salvavitaQ(x)).length;
     add(nDiff >= 2 ? "OK" : "NO", "Almeno 2 salvavita (CEI 64-8 cap. 37)", nDiff >= 2 ? `${nDiff} dispositivi differenziali: se ne scatta uno, il resto della casa resta acceso` : "Con un solo differenziale un guasto spegne tutta la casa.");
@@ -268,7 +268,7 @@ const Quadro = {
     // spazio di riserva
     const t = this.taglia(q), occ = this.moduli(q) - this.libere(q), lib = t - occ;
     if (occ > t) add("NO", "Il quadro è troppo piccolo", `Servono ${occ} moduli, il quadro ne ha ${t}.`);
-    else add(lib >= Math.max(2, Math.ceil(occ * 0.15)) ? "OK" : "NO", "Spazio di riserva (minimo 15 %)", `${lib} moduli liberi su ${t} (${Math.round(lib / t * 100)} %)`);
+    else add(lib >= Math.max(2, Math.ceil(occ * 0.3)) ? "OK" : "NO", "Spazio di riserva (minimo 30 %)", `${occ} moduli occupati e ${lib} liberi (${Math.round(lib / occ * 100)} % in più)`);
     if (st.sistema === "stella") {
       const luci = st.punti.filter(p => CARICHI_LUCE.includes(p.tipo) && p.extra !== "par").length, tap = st.punti.filter(p => p.tipo === "T").length;
       const usc = q.comp.filter(x => x.c === "SH4PM").length * 4, cov = q.comp.filter(x => x.c === "SHDC").length * 2;

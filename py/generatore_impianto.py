@@ -43,7 +43,7 @@ PIANO_GARAGE_EXTRA = 3.0    # montante: attraversamento solaio (standard «mont_
 L_GARAGE_MONT = 5.0         # montante: quadro a monte -> scatola MONT (standard «mont_l_monte»)
 RHO = 0.0225                # ohm*mm2/m rame a temperatura di esercizio (cautelativo)
 DV_MAX = 4.0                # % CEI 64-8 art. 525
-K_TUBO = 1.3                # CEI 64-8 522.8.1.1: Ø interno tubo >= 1,3 x Ø del fascio
+K_TUBO = 1.5                # CEI 64-8 37.2 (residenziale): Ø interno tubo >= 1,5 x Ø del cerchio circoscritto ai cavi
 D_MAX = 40                  # Ø massimo di un singolo corrugato (oltre: tubi in parallelo)
 D_MIN = 20                  # Ø minimo calate/collegamenti energia
 D_MIN_DORS = 25             # Ø minimo dorsali e tubi segnali
@@ -52,7 +52,7 @@ SEZ_SCALA = ["1,5", "2,5", "4", "6", "10"]
 # Standard impianto (tabella «standard» di progetto.db, modificabile dall'editor). I valori sono
 # riportati entro i limiti di norma all'avvio (vedi leggi_standard).
 STD_DEF = OrderedDict([
-    ("dv_max", 4.0), ("rho", 0.0225), ("k_tubo", 1.3), ("d_max", 40), ("d_min", 20), ("d_min_dorsali", 25),
+    ("dv_max", 4.0), ("rho", 0.0225), ("k_tubo", 1.5), ("d_max", 40), ("d_min", 20), ("d_min_dorsali", 25),
     ("sez_luci", "1,5"), ("sez_prese", "2,5"), ("sez_ind", "6"), ("sez_ritorni", "1,5"),
     ("auto_sez", True), ("sez_max", "10"), ("sez_max_der", "4"),
     # posa dei tubi: "controsoffitto" = dorsali in controsoffitto, a pavimento solo la fascia 10 cm lungo i muri;
@@ -292,7 +292,7 @@ def leggi_standard(raw):
 
     num("dv_max", 0.5, 4.0, "CEI 64-8 525: caduta di tensione massima 4%")
     num("rho", 0.0178, 0.03, "resistività del rame")
-    num("k_tubo", 1.3, 2.0, "CEI 64-8 522.8.1.1: Ø tubo >= 1,3 x Ø fascio")
+    num("k_tubo", 1.5, 2.0, "CEI 64-8 37.2: Ø tubo >= 1,5 x Ø fascio")
     for k, ammessi in (("d_max", (25, 32, 40, 50)), ("d_min", (20, 25, 32)), ("d_min_dorsali", (20, 25, 32))):
         try:
             v = int(raw.get(k, STD_DEF[k]))
@@ -1276,7 +1276,7 @@ def verifiche_norme(tubi, dv):
         ("sez", "CEI 64-8 524.1 - sezione minima 1,5 mm² (prese 16 A: 2,5 mm²)"),
         ("n", "CEI 64-8 524.2 - neutro con la stessa sezione della fase"),
         ("pe", "CEI 64-8 543.1 - PE >= fase piu' grande nello stesso tubo"),
-        ("tubo", f"CEI 64-8 522.8.1.1 - Ø interno tubo >= {K_TUBO:g} x Ø fascio"),
+        ("tubo", f"CEI 64-8 37.2 - Ø interno tubo >= {K_TUBO:g} x Ø fascio"),
         ("sep", "CEI 64-8 528.1 - energia e segnali SELV in tubi separati"),
         ("col", "CEI-UNEL 00722 / CEI 64-8 514.3 - blu solo neutro, giallo-verde solo PE"),
         ("org", "Buona tecnica (organizzazione circuiti)"),
@@ -1680,7 +1680,7 @@ CLASSI_PAROLE = [   # parole nel nome della stanza -> classe (l'ordine conta)
     ("ordinaria", ("soggiorno", "salotto", "living", "studio", "sala", "pranzo", "taverna", "mansarda")),
 ]
 REQ_FISSE = {
-    "cottura": ((2, 1, 1, 0), (2, 1, 1, 0), (3, 2, 1, 0)),
+    "cottura": ((2, 1, 0, 0), (2, 1, 1, 0), (3, 2, 1, 0)),
     "cucina": ((5, 2, 1, 1), (6, 2, 2, 1), (7, 3, 2, 1)),
     "lavanderia": ((3, 0, 1, 0), (4, 0, 1, 0), (4, 0, 1, 0)),
     "tecnico": ((1, 0, 1, 0),) * 3, "wc": ((1, 0, 1, 0),) * 3, "bagno": ((2, 0, 2, 0),) * 3,
@@ -1716,6 +1716,9 @@ def req_locale(loc):
         n = loc.lower()
         classe = next((c for c, parole in CLASSI_PAROLE if any(k in n for k in parole)), None)
     i = LIVELLO - 1
+    lav = [p[1] for p in PUNTI if "lavatrice" in str(p[8]).lower()]
+    if classe == "bagno" and lav and loc not in lav:
+        return ("bagno", 1, 0, 2, 0)      # bagno senza attacco lavatrice: basta un punto presa (nota 11 della tabella A)
     if classe in REQ_FISSE:
         return (classe,) + REQ_FISSE[classe][i]
     if classe == "corridoio":
@@ -1787,9 +1790,9 @@ def quadro():
                  ["Alimentatore 12/24 V DIN + morsettiere N separate per circuito + PE", 6, ""])
     tot = sum(r[1] for r in righe)
     righe.append(["TOTALE moduli", tot, ""])
-    serve = max(tot * 1.2, tot + 2)      # stessa regola della schermata Quadro dell'app (almeno 20 % libero)
+    serve = max(tot * 1.3, tot + 2)      # stessa regola della schermata Quadro dell'app (CEI 64-8 37.4.1)
     taglia = next((t for t in (12, 18, 24, 36, 54, 72) if t >= serve), None)
-    righe.append(["Con riserva 20% (minimo CEI 64-8 cap. 37: 15%)", math.ceil(serve),
+    righe.append(["Con riserva 30% (minimo CEI 64-8 37.4.1)", math.ceil(serve),
                   f"-> quadro da incasso da {taglia} moduli" if taglia else "-> oltre 72 moduli: valutare un armadio o due quadri"])
     ingressi = pro4 * 4 + dual * 4
     return righe, rit, ingressi, ch, n_t
@@ -2054,7 +2057,7 @@ def excel(tubi, dv, Lm, dvm, std_info=None):
             "Un punto presa = una scatola (anche con piu' frutti). Le prese dedicate (frigo, forno, lavastoviglie) non contano come prese di cucina.",
             f"Livello scelto: {LIVELLO} (1 = minimo obbligatorio, 2 = standard, 3 = domotico). Circuiti previsti: {len(CIRCUITI)}.",
             "Il livello 3 chiede anche almeno 4 funzioni domotiche integrate (es. luci, tapparelle, termoregolazione, antintrusione).",
-            "Quadro con almeno il 15% di moduli liberi. Tubo dedicato >= Ø20 per l'induzione. Postazione TV con 6 prese (soggiorno).",
+            "Quadro più grande del 30% rispetto ai moduli installati (minimo 2 liberi). Tubo dedicato >= Ø20 per l'induzione. Postazione TV con 6 prese (soggiorno).",
             "Il tipo di ogni stanza si imposta toccando la stanza nell'app; altrimenti si ricava dal nome."],
             n_circuiti=len(CIRCUITI)):
         ws5.append([t])
@@ -2101,7 +2104,7 @@ if __name__ == "__main__":
         "  ritorno fino al quadro, i pulsanti un ingresso.",
     ]) + [
         riga_posa,
-        "- Di tubo >= 1,3 x diametro del fascio.",
+        "- Di tubo >= 1,5 x diametro del fascio.",
         "Posizioni INDICATIVE: adattare all'arredo.",
     ], riga_posa=riga_posa)
     note_s = nota("tavola_segnali", [

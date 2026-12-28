@@ -165,7 +165,7 @@ def circuiti_punti(db, report):
             continue
         ut = [u for _, _, _, x in db.canali(p) for u in x if u in db.punti]
         cc = [db.punti[u]["circuito"] for u in ut if db.punti[u]["circuito"] in db.circuiti]
-        p["circuito"] = cc[0] if cc else trova_o_crea_circuito(db, circuito_tipico("L", p["locale"]), report)
+        p["circuito"] = max(cc, key=cc.count) if cc else trova_o_crea_circuito(db, circuito_tipico("L", p["locale"]), report)
         n += 1
     if n:
         report.append(f"{n} punti senza circuito: assegnato quello tipico per tipo e stanza")

@@ -71,6 +71,10 @@ const SPIEGA = [
   [/circuito esistente/, "Un punto senza circuito resta fuori dal calcolo: niente tubo, cavi o protezione.", "Apri il punto e scegli il circuito, oppure lascia «Automatico» e rifai Calcola."],
   [/organizzazione circuiti/, "Luci e prese su circuiti diversi: se salta una presa non resti al buio.", "Sposta il punto sul circuito giusto."],
   [/morsetti dei frutti/, "I morsetti di prese e interruttori accettano di solito cavi fino a 4 mm².", "Tieni la dorsale grossa fino alla scatola e scendi alla presa con 2,5 mm²."],
+  [/Pulsante che non/, "Un pulsante scollegato occupa un filo e un ingresso del modulo senza fare niente.", "Apri il pulsante e scegli cosa comanda, oppure toglilo."],
+  [/Pulsante e luci su/, "Il filo del pulsante entra in un modulo del quadro e deve portare la stessa fase del modulo. Con due circuiti diversi si mescolano due salvavita: possono scattare e, staccandone uno, sul modulo resta tensione.",
+    "Metti il pulsante sul circuito delle luci che comanda. Se comanda luci di due circuiti, il filo va a un modulo e le altre si accendono con un'azione nell'app Shelly."],
+  [/Interruttori non assegnati/, "Un interruttore senza circuito occupa posto e può far credere protetta una linea che non lo è.", "Assegnalo a un circuito o toglilo."],
   [/Comandi luci/, "Ogni luce e ogni tapparella deve avere almeno un comando, e ogni tasto deve comandare qualcosa.", "Apri il punto e scegli l'interruttore."],
   [/Standard impianto/, "Le impostazioni generali (sezioni, tubi, caduta di tensione) devono stare nei limiti di norma.", "Controlla le impostazioni dell'impianto."],
   [/Dotazione/, "La CEI 64-8 (cap. 37) chiede un numero minimo di prese, luci e prese TV per ogni stanza, secondo i metri quadri e il livello dell'impianto. Conta il punto (la scatola), non quante prese ci sono dentro.",
@@ -91,7 +95,7 @@ const SPIEGA = [
   [/3 kW/, "Con 3 kW non si possono usare insieme piano a induzione e forno. Il distacco carichi spegne da solo quello meno importante."],
   [/Generale/, "Il generale va scelto in base alla potenza del contatore e non può essere più piccolo di uno dei circuiti a valle."],
   [/riserva|troppo piccolo/, "La norma chiede quadri più grandi del 30 % rispetto ai moduli installati (minimo 2 posti liberi) per aggiungere linee in futuro."],
-  [/domotic|tapparelle/, "Ogni luce e ogni tapparella comandata dal quadro occupa una uscita dei moduli.", "Aggiungi un modulo al quadro."],
+  [/domotic|tapparelle/, "Ogni luce e ogni tapparella comandata dal quadro occupa una uscita dei moduli. Un modulo può comandare solo il circuito da cui prende fase e neutro.", "Aggiungi al quadro i moduli del circuito in cui mancano."],
 ];
 
 /* ---------- guida alle prove in cantiere ---------- */
@@ -172,6 +176,16 @@ const Norme = {
     for (const p of st.punti) if ((p.tipo === "IND" || /wallbox|ricarica auto|boiler|scaldabagno/i.test(p.descrizione || "")) && p.circuito && st.punti.some(q => q !== p && q.circuito === p.circuito && q.tipo !== "PU"))
       add("Linea dedicata", p.id, `${p.descrizione || TIPI[p.tipo][0]}: divide il circuito ${p.circuito} con altri punti.`, { punto: p.id });
     for (const c of st.circuiti) { const k = st.punti.filter(p => p.circuito === c.id && ["P", "PD"].includes(p.tipo)).length; if (k > 12) add("Tante prese sullo stesso circuito", c.id, `${k} punti presa su ${c.descrizione}.`, { circuito: c.id }); }
+    if (st.sistema === "stella") for (const p of st.punti) if (p.tipo === "PU") {
+      const can = Logica.canali(p), vuoti = can.filter(c => !c.ut.length).length;
+      if (vuoti) add("Pulsante che non comanda niente", p.id, vuoti === can.length ? "Non è collegato a nessuna luce o tapparella." : `${vuoti === 1 ? "Un tasto non è collegato" : `${vuoti} tasti non sono collegati`} a niente.`, { punto: p.id });
+      const circ = can.map(c => c.ut.map(u => (st.punti.find(q => q.id === u) || {}).circuito).filter(Boolean)), tutti = circ.flat();
+      if (!p.circuito || !tutti.length) continue;
+      const piu = tutti.reduce((a, b) => (tutti.filter(x => x === b).length > tutti.filter(x => x === a).length ? b : a));
+      const solo = circ.some(l => l.length && !l.includes(p.circuito)), sposta = piu !== p.circuito;
+      if (sposta || solo) add("Pulsante e luci su circuiti diversi", p.id, `Prende la fase da ${p.circuito}, ma comanda ${can.flatMap(c => c.ut).filter(u => (st.punti.find(q => q.id === u) || {}).circuito !== p.circuito).join(", ")} su ${[...new Set(tutti.filter(c => c !== p.circuito))].join(", ")}.`,
+        { punto: p.id, azioni: sposta ? [[`Metti il pulsante su ${piu}`, () => { App.editor.cambia(() => { p.circuito = piu; }); toast(`${p.id} ora è su ${piu}: premi Calcola`); }]] : [] });
+    }
     return out;
   },
   daCalcolo(f) {

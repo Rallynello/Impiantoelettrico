@@ -859,6 +859,101 @@ def tratti_comandi():
 
 CANALI, GRUPPI, CANALI_PU = comandi_tradizionali() if TRAD else ([], [], {})
 
+# Impianto DOMOTICO: tutti i comandi sono pulsanti verso il quadro, quindi il frutto generico diventa un pulsante.
+FRUTTO_STELLA = {"CMD_L": "PLS_L", "CMD_T": "PLS_T"}
+if not TRAD:
+    CONTENUTO = {k: (cn, [dict(f, c=FRUTTO_STELLA.get(f["c"], f["c"])) for f in frs]) for k, (cn, frs) in CONTENUTO.items()}
+
+
+def comandi_stella():
+    """Impianto domotico: uscita e ingresso dei moduli nel quadro per ogni luce, tapparella e pulsante.
+    Un modulo comanda solo utenze del proprio circuito; le utenze dello stesso comando stanno, se possibile, sullo
+    stesso modulo. Ritorna (uscite {punto: (sigla modulo, uscita)}, canali di comando con l'ingresso scelto)."""
+    canali = []
+    for p in PUNTI:
+        if p[2] != "PU":
+            continue
+        for i, fr in enumerate(CONTENUTO.get(p[0], ("-", []))[1]):
+            for kind, ut in utenze_frutto(fr, CAT_F):
+                ok = [u for u in dict.fromkeys(ut) if u in P and P[u][9] != "par"
+                      and (P[u][2] in CARICHI_LUCE if kind == "L" else P[u][2] == "T")]
+                canali.append(dict(pu=p[0], i=i, kind=kind, ut=ok, circ=p[7], ingresso=None))
+    uscite = {}
+    for kind, posti, nome in (("L", 4, "Pro 4PM"), ("T", 2, "Dual Cover")):
+        per_circ = defaultdict(list)
+        for p in PUNTI:
+            if (p[2] in CARICHI_LUCE if kind == "L" else p[2] == "T") and p[9] != "par" and p[7] in CIRCUITI:
+                per_circ[p[7]].append(p[0])
+        for c, ids in per_circ.items():
+            gruppi, visti = [], set()
+            for ch in canali:
+                g = [u for u in ch["ut"] if u in ids and u not in visti] if ch["kind"] == kind else []
+                if g:
+                    gruppi.append(g)
+                    visti.update(g)
+            gruppi += [[u] for u in ids if u not in visti]
+            gruppi.sort(key=len, reverse=True)
+            n = 0
+            while gruppi:
+                liberi = posti - n % posti
+                g = next((g for g in gruppi if len(g) <= liberi), gruppi[0])   # il gruppo più grande che sta nel modulo
+                gruppi.remove(g)
+                for u in g:
+                    uscite[u] = (f"{nome} {c}-{n // posti + 1}", n % posti + 1)
+                    n += 1
+    # ingresso: quello di una delle utenze comandate, sul circuito che dà la fase al pulsante; stesso gruppo = in parallelo
+    presi = {}
+    for ch in canali:
+        k = (ch["kind"], ch["circ"], frozenset(ch["ut"]))
+        mie = [uscite[u] for u in ch["ut"] if u in uscite and P[u][7] == ch["circ"]]
+        ch["ingresso"] = next((x for x in mie if presi.get(x) == k), None) or next((x for x in mie if x not in presi), None)
+        if ch["ingresso"]:
+            presi.setdefault(ch["ingresso"], k)
+        ch["mie"] = mie
+    return uscite, canali
+
+
+def righe_comandi_stella():
+    """Foglio «Comandi» dell'impianto domotico: una riga per utenza, dal motore o dalla lampada fino al pulsante."""
+    uscite, canali = comandi_stella()
+    solo = lambda ch: not any(o is not ch and set(o["ut"]) & set(ch["ut"]) and set(o["ut"]) != set(ch["ut"]) for o in canali)
+
+    def strada(pid):
+        b = P[pid][6]
+        return " → ".join([pid] + [x[1] for x in reversed(catena(b))] + ["QPT"])
+
+    def morsetti(x, kind):
+        return f"S{x[1]}" if kind == "L" else f"S{2 * x[1] - 1} e S{2 * x[1]}"
+    rows = []
+    for p in PUNTI:
+        t = p[2] == "T"
+        if not (t or p[2] in CARICHI_LUCE) or p[9] == "par" or p[0] not in uscite:
+            continue
+        mod, u = uscite[p[0]]
+        fili = (f"salita (nero) a O{u} ▲, discesa (grigio) a O{u} ▼, comune del motore (blu) al neutro di {p[7]}, terra al PE"
+                if t else f"ritorno (nero) a O{u}, neutro (blu) al neutro di {p[7]}, terra al PE")
+        com, note = [], []
+        for ch in canali:
+            if p[0] not in ch["ut"]:
+                continue
+            x, tasto = ch["ingresso"], f"{ch['pu']} tasto {ch['i'] + 1}"
+            fase = f"comune del pulsante alla fase di {ch['circ']}"
+            if not x:
+                com.append(f"{tasto}: {fase}")
+                note.append(f"{ch['pu']} è su {ch['circ']} ma comanda solo utenze di altri circuiti: spostalo su {p[7]}"
+                            if not ch["mie"] else f"{tasto}: serve un ingresso in più (Shelly i4)")
+                continue
+            com.append(f"{tasto}: {'su e giù a ' if ch['kind'] == 'T' else 'filo a '}{morsetti(x, ch['kind'])} di {x[0]}, {fase}")
+            if x != (mod, u):
+                if x[0] == mod and t and solo(ch):
+                    note.append(f"stesso pulsante per più motori: ponte S1-S3 e S2-S4 su {mod}, mai i motori in parallelo")
+                else:
+                    note.append(f"{tasto} arriva a {x[0]}: per comandare anche {p[0]} crea un'azione nell'app Shelly")
+        rows.append([p[0], "tapparella" if t else "luce", p[7], strada(p[0]), "; ".join(com) or "solo app o scenari",
+                     f"{mod}, uscita O{u}: {fili}", "; ".join(note)])
+    return rows + [["(nessuna)", "luce" if ch["kind"] == "L" else "tapparella", ch["circ"], strada(ch["pu"]),
+                    f"{ch['pu']} tasto {ch['i'] + 1}", "pulsante", "pulsante da collegare nell'Editor"] for ch in canali if not ch["ut"]]
+
 def a_pavimento():
     """True se tutti i tubi corrono a pavimento sotto il massetto (niente controsoffitto)."""
     return STD.get("posa") == "pavimento"
@@ -1983,6 +2078,15 @@ def excel(tubi, dv, Lm, dvm, std_info=None):
         wsK.append([])
         wsK.append(["1 punto di comando: interruttore. 2 punti: deviatori. 3 o piu': pulsanti + relè passo-passo "
                     "(o deviatori + invertitori). I collegamenti si fanno nella scatola di collegamento."])
+    else:
+        rows = righe_comandi_stella()
+        if rows:
+            wsK = wb.create_sheet("Comandi")
+            sheet(wsK, ["Utenza", "Tipo", "Circuito", "Percorso fino al quadro", "Pulsante e ingresso", "Uscita del modulo e fili",
+                        "Note"], rows, [12, 11, 9, 44, 60, 70, 60])
+            wsK.append([])
+            wsK.append(["Ogni modulo prende fase e neutro dal circuito che comanda. Dual Cover: S1-S2 comandano l'uscita 1, S3-S4 "
+                        "l'uscita 2. Verso di salita e discesa da controllare alla prova."])
 
     ws4 = wb.create_sheet("Circuiti e cadute")
     sheet(ws4, ["Circuito", "Descrizione", "RCBO In (A)", "Ib (A)", "Sez. dorsale", "Sez. derivazione", "Punto piu' lontano",

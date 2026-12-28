@@ -329,9 +329,87 @@ const Logica = {
   boxMigliore(st, p) {
     const fam = Logica.famiglia(p.tipo), cand = st.scatole.filter(b => fam.includes(b.tipo));
     if (!cand.length) return "";
-    const stessa = cand.filter(b => Logica.dentro(st, p.locale, b.x, b.y));
-    const d = b => Math.abs(b.x - p.x) + Math.abs(b.y - p.y);
-    return (stessa.length ? stessa : cand).reduce((a, b) => (d(b) < d(a) ? b : a)).id;
+    // conta la strada del tubo; passare in un'altra stanza (un muro da forare) vale come 1,2 m in più, arrivare
+    // direttamente al quadro da un'altra stanza 3 m: così conviene solo quando il tubo si accorcia davvero
+    const costo = b => Math.abs(b.x - p.x) + Math.abs(b.y - p.y) +
+      (Logica.dentro(st, p.locale, b.x, b.y) ? 0 : (["Q", "CM"].includes(b.tipo) ? 3 : 1.2) * S_PX);
+    return cand.reduce((a, b) => (costo(b) < costo(a) ? b : a)).id;
+  },
+  clona(st) { const { _img, ...d } = st; return copia(d); },
+  /* stima in pianta (senza salite e scorte) dei metri di tubo e di filo: serve a confrontare due disposizioni */
+  metri(st) {
+    const box = new Map(st.scatole.map(b => [b.id, b])), lung = pts => pts.slice(1).reduce((s, q, i) => s + Math.abs(q[0] - pts[i][0]) + Math.abs(q[1] - pts[i][1]), 0) / S_PX;
+    const loc = new Map(st.locali.map(r => [r.nome, r])), circ = new Map(st.scatole.map(b => [b.id, new Set()])), segn = new Map();
+    let tubo = 0, cavo = 0;
+    for (const p of st.punti) {
+      const b = box.get(p.box); if (!b) continue;
+      const L = lung(percorsoCollegamento([b.x, b.y], [p.x, p.y], loc.get(p.locale), st.percorso_tubi));
+      const s = categoria(p.tipo) === "S";
+      tubo += L; cavo += L * (s ? 1 : p.tipo === "PU" ? Logica.canali(p).length + 1 : p.tipo === "T" ? 4 : 3);
+      if (s) segn.set(b.id, (segn.get(b.id) || 0) + 1); else circ.get(b.id).add(p.circuito || p.tipo);
+    }
+    const su = new Map(st.dorsali.map(d => [d.a, d]));
+    const tot = new Map([...circ].map(([k, v]) => [k, new Set(v)])), totS = new Map(segn);
+    for (const id of box.keys()) {   // ogni circuito passa in tutte le dorsali fino al quadro
+      let c = id; const visti = new Set();
+      while (su.has(c) && !visti.has(c)) { visti.add(c); c = su.get(c).da; if (!tot.has(c)) break; circ.get(id).forEach(x => tot.get(c).add(x)); totS.set(c, (totS.get(c) || 0) + (segn.get(id) || 0)); }
+    }
+    for (const d of st.dorsali) {
+      const a = box.get(d.da), b = box.get(d.a); if (!a || !b) continue;
+      const L = lung([[a.x, a.y], ...(d.mid || []), [b.x, b.y]]), n = tot.get(d.a).size;
+      tubo += L; cavo += L * ((n ? 2 * n + 1 : 0) + (totS.get(d.a) || 0));
+    }
+    return { tubo, cavo };
+  },
+  costo(st) { const m = Logica.metri(st); return m.tubo + 0.25 * m.cavo; },
+  /* cosa cambia tra due disposizioni: punti passati a un'altra scatola e scatole alimentate da un'altra parte */
+  differenze(prima, dopo) {
+    const box = new Map(prima.punti.map(p => [p.id, p.box])), da = new Map(prima.dorsali.map(d => [d.a, d.da]));
+    return { punti: dopo.punti.filter(p => box.has(p.id) && box.get(p.id) && box.get(p.id) !== p.box).map(p => ({ id: p.id, da: box.get(p.id), a: p.box })),
+      dorsali: dopo.dorsali.filter(d => da.has(d.a) && da.get(d.a) !== d.da).map(d => ({ id: d.a, da: da.get(d.a), a: d.da })) };
+  },
+  /* posizione che accorcia di più tubi e fili: prova lungo i muri della stanza, a 25 cm, ogni mezzo metro */
+  posizioneMigliore(st, stanza, prova) {
+    const q = Stanza.rientra(Stanza.vertici(stanza).map(v => [...v]), 18);
+    let best = null;
+    q.forEach((a, i) => {
+      const b = q[(i + 1) % q.length], n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / (S_PX / 2)));
+      for (let j = 0; j < n; j++) {
+        const x = Math.round(a[0] + (b[0] - a[0]) * j / n), y = Math.round(a[1] + (b[1] - a[1]) * j / n);
+        if (!Stanza.contiene(stanza, x, y)) continue;
+        const s = prova(x, y), c = Logica.costo(s);
+        if (!best || c < best.c) best = { x, y, c, st: s };
+      }
+    });
+    return best;
+  },
+  spostaAlMeglio(st, id) {
+    const b = st.scatole.find(q => q.id === id), r = b && st.locali.find(l => Stanza.contiene(l, b.x, b.y));
+    if (!r) return null;
+    const m = Logica.posizioneMigliore(st, r, (x, y) => { const s = Logica.clona(st), k = s.scatole.find(q => q.id === id); k.x = x; k.y = y; s.collegamenti_auto = true; Logica.ottimizza(s); return s; });
+    return m && m.c < Logica.costo(st) - 0.5 ? m : null;
+  },
+  nuovaScatola(st, tipo, x, y) {
+    const loc = Logica.locale(st, x, y), id = Logica.nuovoId(st, tipo, loc);
+    const b = { id, x: Math.round(x), y: Math.round(y), tipo, descrizione: `${tipo === "SD" ? "Scatola di derivazione" : "Scatola segnali"} ${loc.toLowerCase()}`, modello: tipo === "SD" ? "DER196" : "DER150" };
+    st.scatole.push(b);
+    return b;
+  },
+  /* conviene una scatola in più? Prova nelle stanze con almeno 3 punti lontani (> 2,5 m) dalla loro scatola */
+  propostaScatola(st) {
+    if (!Logica.auto(st)) return null;
+    const box = new Map(st.scatole.map(b => [b.id, b])), prima = Logica.metri(st), c0 = Logica.costo(st);
+    let best = null;
+    for (const r of st.locali) {
+      const lontani = st.punti.filter(p => p.locale === r.nome && categoria(p.tipo) !== "S" && !p.box_fisso && box.get(p.box) &&
+        Math.abs(box.get(p.box).x - p.x) + Math.abs(box.get(p.box).y - p.y) > 2.5 * S_PX);
+      if (lontani.length < 3) continue;
+      const m = Logica.posizioneMigliore(st, r, (x, y) => { const s = Logica.clona(st); Logica.nuovaScatola(s, "SD", x, y); Logica.ottimizza(s); return s; });
+      if (m && m.c < c0 && (!best || m.c < best.c)) best = { ...m, stanza: r.nome };
+    }
+    if (!best) return null;
+    const m = Logica.metri(best.st);
+    return prima.tubo - m.tubo >= 4 ? { ...best, tubo: m.tubo - prima.tubo, cavo: m.cavo - prima.cavo } : null;
   },
   /* angolo della dorsale a L: preferisce quello che cade dentro una stanza (non fuori casa); con il percorso
      «lungo i muri» quello più vicino a un muro, con «dal centro» quello più vicino al centro della stanza */
@@ -452,6 +530,13 @@ class Editor {
     this.k = k; this.ox = sx - wx * k; this.oy = sy - wy * k;
     this.disegna();
   }
+  /* la piantina non può uscire dallo schermo: ne resta sempre visibile almeno un pezzo */
+  limita() {
+    if (!this.st) return;
+    const [w, h] = Logica.dimensioni(this.st), mx = Math.min(120, this.W / 3), my = Math.min(120, this.H / 3);
+    this.ox = Math.min(this.W - mx, Math.max(mx - w * this.k, this.ox));
+    this.oy = Math.min(this.H - my, Math.max(my - h * this.k, this.oy));
+  }
   s2w(x, y) { return [(x - this.ox) / this.k, (y - this.oy) / this.k]; }
   w2s(x, y) { return [x * this.k + this.ox, y * this.k + this.oy]; }
 
@@ -509,7 +594,7 @@ class Editor {
     this.cb.collegamento(this.collega);
     this.disegna();
   }
-  iniziaSceltaComando(uid) { this.collega = { luce: uid }; this.sel = { t: "p", id: uid }; this.cb.collegamento(this.collega); this.disegna(); }
+  iniziaSceltaComando(uid, sostituisci = false) { this.collega = { luce: uid, sostituisci }; this.sel = { t: "p", id: uid }; this.cb.collegamento(this.collega); this.disegna(); }
   fineCollega() { this.collega = null; this.cb.collegamento(null); this.disegna(); }
   tocco(p) {
     const st = this.st, c = this.collega;
@@ -518,6 +603,7 @@ class Editor {
       const kind = (st.punti.find(q => q.id === c.luce) || {}).tipo === "T" ? "T" : "L";
       if (Logica.canali(p).some(x => x.ut.includes(c.luce))) { this.fineCollega(); return this.cb.avviso(`Già comandata da ${p.id}`); }
       this.cambia(() => {
+        if (c.sostituisci) Logica.togliUtenza(st, c.luce, null);   // cambio: il comando di prima la lascia
         const libero = Logica.canali(p).find(x => x.kind === kind && !x.ut.length);
         if (libero) Logica.setUtenze(p, libero.i, libero.ch, [c.luce]);
         else p.frutti.push({ c: kind === "L" ? "CMD_L" : "CMD_T", f: kind === "L" ? "luce" : "tapparella", u: [c.luce] });
@@ -527,7 +613,7 @@ class Editor {
       const luce = c.luce;
       this.fineCollega();
       this.seleziona({ t: "p", id: luce });
-      return this.cb.avviso(`${luce} comandata da ${p.id}`);
+      return this.cb.avviso(`${luce} ora è comandata ${c.sostituisci ? "solo " : "anche "}da ${p.id}`);
     }
     if (p.id === c.pu) return this.fineCollega();
     const ok = c.kind === "L" ? CARICHI_LUCE.includes(p.tipo) : p.tipo === "T";
@@ -535,8 +621,11 @@ class Editor {
     const pu = st.punti.find(q => q.id === c.pu);
     const att = (Logica.canali(pu).find(x => x.i === c.i && x.ch === c.ch) || { ut: [] }).ut;
     const ut = att.includes(p.id) ? att.filter(u => u !== p.id) : [...att, p.id];
-    this.cambia(() => Logica.setUtenze(pu, c.i, c.ch, ut));
+    // una tapparella ha un solo comando su/giù: collegandola qui lascia quello di prima
+    const prima = c.kind === "T" && !att.includes(p.id) ? Logica.comandiDi(st, p.id).map(x => x.pu) : [];
+    this.cambia(() => { if (prima.length) Logica.togliUtenza(st, p.id, null); Logica.setUtenze(pu, c.i, c.ch, ut); });
     this.cb.collegamento(this.collega);
+    if (prima.length) this.cb.avviso(`${p.id} passata da ${[...new Set(prima)].join(", ")} a ${pu.id}`);
   }
 
   /* --- stanza per punti --- */
@@ -670,12 +759,15 @@ class Editor {
         g.tipo = "vertice";
       } else if (this.strumento === "stanza") g.tipo = "stanza";
       else if (this.strumento === "sel" && !this.collega && b && (b.t === "p" || b.t === "b")) {
-        g.tipo = "sposta"; this.undo.push(JSON.stringify(this.datiStato())); this.redo = []; this.seleziona({ t: b.t, id: b.id });
+        // mentre si trascina la piantina resta libera: niente pannello, si apre solo toccando l'elemento
+        g.tipo = "sposta"; g.prima = Logica.clona(this.st); g.metri = Logica.metri(this.st);
+        this.undo.push(JSON.stringify(this.datiStato())); this.redo = []; this.sel = { t: b.t, id: b.id };
+        this.cb.mossa && this.cb.mossa({ fase: "inizio" });
       } else if (this.strumento === "sel" && b && b.t === "angolo") {
         g.tipo = "angolo"; this.undo.push(JSON.stringify(this.datiStato())); this.redo = [];
       } else g.tipo = "pan";
     }
-    if (g.tipo === "pan") { this.ox += x - g.x; this.oy += y - g.y; this.disegna(); }
+    if (g.tipo === "pan") { this.ox += x - g.x; this.oy += y - g.y; this.limita(); this.disegna(); }
     else if (g.tipo === "mira") { this.poliCursore(x, y); this.lente = { sx: x, sy: y }; this.disegna(); }
     else if (g.tipo === "vertice") {
       const r = this.oggetto({ t: "r", id: g.bersaglio.id }), n = r.pt.length;
@@ -699,6 +791,7 @@ class Editor {
         const a = this.oggetto({ t: "b", id: d.da }), b = this.oggetto({ t: "b", id: d.a });
         if (a && b) d.mid = Logica.angolo(this.st, a, b);
       }
+      if (g.bersaglio.t === "b" && this.cb.mossa) this.cb.mossa({ fase: "muove", id: o.id, prima: g.metri, dopo: Logica.metri(this.st) });
       this.disegna();
     } else if (g.tipo === "angolo") {
       const r = this.oggetto({ t: "r", id: g.bersaglio.id });
@@ -716,10 +809,15 @@ class Editor {
     this.puntatori.delete(e.pointerId);
     const g = this.gesto;
     if (!g) return;
-    if (g.tipo === "pinch") { if (this.puntatori.size === 0) this.gesto = null; return; }
+    if (g.tipo === "pinch") {   // tolto un dito dopo lo zoom, con l'altro si continua a scorrere la mappa
+      if (this.puntatori.size === 1) { const [q] = this.puntatori.values(); this.gesto = { tipo: "pan", x: q.x, y: q.y }; }
+      else if (!this.puntatori.size) this.gesto = null;
+      this.limita(); this.disegna();
+      return;
+    }
     this.gesto = null;
     this.lente = null;
-    if (e.type === "pointercancel") { if (g.tipo === "mira") { this.poliMira = null; this.disegna(); } return; }
+    if (e.type === "pointercancel" && g.tipo !== "sposta") { if (g.tipo === "mira") { this.poliMira = null; this.disegna(); } return; }
     if (g.tipo === "mira") { const q = this.poliMira; this.poliMira = null; if (q) this.poliAggiungi(q); else this.disegna(); return; }
     if (g.tipo === "vertice") {
       const r = this.oggetto({ t: "r", id: g.bersaglio.id });
@@ -741,7 +839,8 @@ class Editor {
         if (!o.box_fisso) o.box = "";
       }
       Logica.ottimizza(this.st);
-      this.cb.cambiato(); this.cb.seleziona(this.sel);
+      this.cb.cambiato(); this.disegna();
+      this.cb.mossa && this.cb.mossa({ fase: "fine", t: g.bersaglio.t, id: o.id, prima: g.metri, dopo: Logica.metri(this.st), cambi: Logica.differenze(g.prima, this.st) });
     } else if (g.tipo === "angolo") {
       const r = this.oggetto({ t: "r", id: g.bersaglio.id });
       [r.x0, r.x1] = [Math.min(r.x0, r.x1), Math.max(r.x0, r.x1)]; [r.y0, r.y1] = [Math.min(r.y0, r.y1), Math.max(r.y0, r.y1)];
@@ -775,10 +874,8 @@ class Editor {
     if (t === "SD" || t === "SS") {
       let p;
       this.cambia(() => {
-        const loc = Logica.locale(this.st, wx, wy);
-        const id = Logica.nuovoId(this.st, t, loc);
-        p = { id, x: Math.round(wx), y: Math.round(wy), tipo: t, descrizione: `${t === "SD" ? "Scatola di derivazione" : "Scatola segnali"} ${loc.toLowerCase()}`, modello: t === "SD" ? "DER196" : "DER150" };
-        this.st.scatole.push(p);
+        p = Logica.nuovaScatola(this.st, t, wx, wy);
+        const id = p.id;
         const padri = this.st.scatole.filter(q => (t === "SD" ? ["SD", "Q"] : ["SS", "CM"]).includes(q.tipo) && q.id !== id);
         if (Logica.ottimizza(this.st) || Logica.auto(this.st)) { /* collegata da sola alla scatola migliore */ }
         else if (padri.length) {
@@ -974,7 +1071,7 @@ class Editor {
       cx.restore();
     }
   }
-  dimSimbolo() { return Math.max(6, Math.min(16, 20 * this.k)); }   // proporzionato alla piantina (≈27 cm), il tocco resta largo 22 px
+  dimSimbolo() { return Math.max(8, Math.min(18, 22 * this.k)); }   // proporzionato alla piantina (≈27 cm), il tocco resta largo 22 px
   simboloBox(b) {
     const cx = this.cx, [X, Y] = this.w2s(b.x, b.y), r = this.dimSimbolo();
     const on = this.sel && this.sel.t === "b" && this.sel.id === b.id;
@@ -987,10 +1084,7 @@ class Editor {
       cx.fillStyle = b.tipo === "Q" ? "#1C1C1E" : "#fff"; cx.font = `700 ${r * 0.85}px -apple-system, Segoe UI, sans-serif`;
       cx.textAlign = "center"; cx.textBaseline = "middle"; cx.fillText(b.tipo === "Q" ? "QUADRO" : "RETE/TV", X, Y + 1);
     } else {
-      const s = r * 1.1;
-      cx.fillStyle = "#fff"; cx.strokeStyle = on ? "#2F6FED" : col; cx.lineWidth = on ? 3.5 : 2.5;
-      cx.fillRect(X - s, Y - s, 2 * s, 2 * s); cx.strokeRect(X - s, Y - s, 2 * s, 2 * s);
-      cx.beginPath(); cx.moveTo(X - s, Y + s); cx.lineTo(X + s, Y - s); cx.stroke();
+      Icone.disegna(cx, b.tipo, X, Y, r, { scelto: on });
     }
     cx.restore();
   }
@@ -1000,42 +1094,13 @@ class Editor {
     const c = this.collega;
     const inCollega = c && c.pu && (() => { const pu = this.st.punti.find(q => q.id === c.pu); const ch = pu && Logica.canali(pu).find(x => x.i === c.i && x.ch === c.ch); return ch && ch.ut.includes(p.id); })();
     const candidato = c && ((c.pu && (c.kind === "L" ? CARICHI_LUCE.includes(p.tipo) : p.tipo === "T")) || (c.luce && p.tipo === "PU"));
-    const def = TIPI[p.tipo] || [p.tipo, "", "#ccc", p.tipo.slice(0, 2)];
     cx.save();
     if (on || inCollega) { cx.fillStyle = inCollega ? "rgba(155,77,214,.25)" : "rgba(47,111,237,.22)"; cx.beginPath(); cx.arc(X, Y, r * 1.9, 0, 7); cx.fill(); }
     if (candidato && !inCollega) { cx.strokeStyle = "rgba(155,77,214,.7)"; cx.lineWidth = 2; cx.setLineDash([4, 3]); cx.beginPath(); cx.arc(X, Y, r * 1.6, 0, 7); cx.stroke(); cx.setLineDash([]); }
-    cx.lineWidth = 1.8; cx.strokeStyle = "#1C1C1E"; cx.fillStyle = def[2];
-    cx.textAlign = "center"; cx.textBaseline = "middle";
-    if (p.tipo === "L") {
-      cx.beginPath(); cx.arc(X, Y, r, 0, 7); cx.fill(); cx.stroke();
-      const d = r * 0.7; cx.beginPath(); cx.moveTo(X - d, Y - d); cx.lineTo(X + d, Y + d); cx.moveTo(X + d, Y - d); cx.lineTo(X - d, Y + d); cx.stroke();
-      if (p.contenitore === "APPL") { cx.beginPath(); cx.moveTo(X - r, Y + r + 3); cx.lineTo(X + r, Y + r + 3); cx.stroke(); }
-    } else if (p.tipo === "P") {
-      cx.beginPath(); cx.arc(X, Y, r, 0, 7); cx.fill(); cx.stroke();
-      cx.fillStyle = "#1C1C1E"; cx.font = `700 ${r}px -apple-system, Segoe UI, sans-serif`;
-      cx.fillText(String(Array.isArray(p.extra) ? p.extra[0] : 1), X, Y + 1);
-    } else if (p.tipo === "PU") {
-      cx.fillStyle = "#fff"; cx.strokeStyle = "#D93A3A"; cx.lineWidth = 2.5;
-      cx.fillRect(X - r, Y - r, 2 * r, 2 * r); cx.strokeRect(X - r, Y - r, 2 * r, 2 * r);
-      const n = Logica.canali(p).length;
-      cx.fillStyle = "#D93A3A"; cx.font = `700 ${r}px -apple-system, Segoe UI, sans-serif`; cx.fillText(String(n), X, Y + 1);
-      if (Logica.canali(p).some(ch => !ch.ut.length)) { cx.fillStyle = "#F2A516"; cx.beginPath(); cx.arc(X + r, Y - r, 5, 0, 7); cx.fill(); }
-    } else if (p.tipo === "T") {
-      cx.beginPath(); cx.moveTo(X - r, Y - r * 0.8); cx.lineTo(X + r, Y - r * 0.8); cx.lineTo(X, Y + r); cx.closePath(); cx.fill(); cx.stroke();
-    } else {
-      const rett = !SEGNALI.includes(p.tipo) || p.tipo === "MM" || p.tipo === "TZ";
-      cx.beginPath();
-      if (rett) cx.rect(X - r * 1.15, Y - r * 0.85, r * 2.3, r * 1.7); else cx.arc(X, Y, r, 0, 7);
-      cx.fill(); cx.stroke();
-      cx.fillStyle = ["#2F6FED", "#00A0DC", "#C8008C", "#5A5A5A", "#00968C", "#B35AD9", "#2E9E57"].includes(def[2]) ? "#fff" : "#1C1C1E";
-      cx.font = `700 ${r * (def[3].length > 2 ? 0.62 : 0.8)}px -apple-system, Segoe UI, sans-serif`;
-      cx.fillText(def[3] || p.tipo.slice(0, 2), X, Y + 1);
-    }
-    // luce senza comando (impianto tradizionale): pallino arancione
-    if ((CARICHI_LUCE.includes(p.tipo) || p.tipo === "T") && !Logica.comandiDi(this.st, p.id).length && p.extra !== "par") {
-      cx.fillStyle = "#F2A516"; cx.strokeStyle = "#fff"; cx.lineWidth = 1.5;
-      cx.beginPath(); cx.arc(X + r * 0.95, Y - r * 0.95, 5, 0, 7); cx.fill(); cx.stroke();
-    }
+    Icone.disegna(cx, p.tipo, X, Y, r, { ...opzIcona(p), scelto: on });
+    // «!» arancione: tasto senza utenza, oppure luce/tapparella senza comando
+    if (p.tipo === "PU" ? Logica.canali(p).some(ch => !ch.ut.length)
+      : (CARICHI_LUCE.includes(p.tipo) || p.tipo === "T") && p.extra !== "par" && !Logica.comandiDi(this.st, p.id).length) Icone.avviso(cx, X, Y, r);
     if (this.k > 0.42 || on) {
       cx.font = `${on ? 600 : 500} 11px -apple-system, Segoe UI, sans-serif`; cx.fillStyle = on ? "#2F6FED" : "#55555A";
       cx.textAlign = "left"; cx.textBaseline = "top"; cx.fillText(p.id, X + r + 3, Y + r - 4);

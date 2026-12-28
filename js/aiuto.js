@@ -51,7 +51,8 @@ async function info() {
     <p class="titolo-sez">Avvertenze</p>${AVVERTENZE}
     <p class="titolo-sez">Privacy</p>
     <p class="descr">L'app non chiede registrazioni e non raccoglie dati: progetti, piantine e foto restano nella memoria di questo
-      telefono ed escono solo quando li condividi tu (Excel, PDF, backup, file per il PC). Niente pubblicità, niente statistiche di utilizzo.
+      telefono ed escono solo quando li condividi tu (Excel, PDF, backup, file per il PC). Nel quadro elettrico, solo se scegli la
+      vista «Foto», le immagini arrivano dai siti dei produttori (BTicino, Shelly), che vedono l'indirizzo IP come ogni sito. Niente pubblicità, niente statistiche di utilizzo.
       Il sito che ospita l'app, come ogni sito, può registrare per sicurezza l'indirizzo IP di chi la scarica.</p>
     <p class="titolo-sez">I tuoi dati</p>
     <p class="descr">Protetti dalla pulizia automatica: <b>${esc(protetto)}</b>${spazio ? `<br>Spazio usato: <b>${spazio}</b>` : ""}
@@ -102,7 +103,7 @@ const Backup = (() => {
       if (!progetti.length) return toast("Nessun progetto da salvare");
       attesa(true, "Preparo il backup…", 30);
       const risultati = (await Promise.all(progetti.map(p => Archivio.leggiRisultati(p.id)))).filter(Boolean);
-      const dati = { formato: FORMATO, versione: 1, data: Date.now(), progetti: await inTesto(progetti), risultati: await inTesto(risultati) };
+      const dati = { formato: FORMATO, versione: 1, data: Date.now(), progetti: await inTesto(progetti), risultati: await inTesto(risultati), prezzi: Prezzi.esporta(), foto: Dispositivi.mie() };
       const blob = new Blob([JSON.stringify(dati)], { type: "application/json" });
       attesa(false);
       const d = new Date();
@@ -123,6 +124,8 @@ const Backup = (() => {
         let d;
         try { d = JSON.parse(await f.text()); } catch (e) { d = null; }
         if (!d || d.formato !== FORMATO || !Array.isArray(d.progetti)) throw new Error("Questo file non è un backup di Impianto elettrico.");
+        Prezzi.importa(d.prezzi);
+        for (const [k, u] of Object.entries(d.foto || {})) if (!Dispositivi.mie()[k] && /^data:image\//.test(u)) Dispositivi.imposta(k, u);
         const progetti = daTesto(d.progetti), ris = new Map(daTesto(d.risultati || []).map(r => [r.id, r]));
         const presenti = new Map((await Archivio.tutti()).map(p => [p.id, p]));
         let nuovi = 0, aggiornati = 0, tenuti = 0;
@@ -237,7 +240,7 @@ const Guida = (() => {
       ok: st => st.locali.length > 0, fatto: st => `${st.locali.length} ${st.locali.length === 1 ? "stanza" : "stanze"}` },
     { t: "sel", tit: "Metti il quadro al suo posto", testo: "Trascina il rettangolo giallo ⚡ dove sarà il quadro elettrico (di solito vicino all'ingresso).",
       ok: (st, g) => { const q = st.scatole.find(b => b.id === "QPT"); return !!q && Math.hypot(q.x - g.qx, q.y - g.qy) > S_PX * 0.3; }, fatto: () => "spostato" },
-    { t: "L", tit: "Luci", testo: "Tocca dove vuoi un punto luce: ogni tocco ne aggiunge uno. Per le applique usa ＋ Altro.",
+    { t: "L", tit: "Luci", testo: "Tocca dove vuoi un punto luce: ogni tocco ne aggiunge uno. Sopra la barra scegli se a soffitto o a parete.",
       ok: st => conta(st, "L") > 0, fatto: st => `${conta(st, "L")} luci` },
     { t: "P", tit: "Prese", testo: "Tocca dove vuoi le prese. Poi, toccando una presa, scegli quante e di che tipo.",
       ok: st => conta(st, "P") > 0, fatto: st => `${conta(st, "P")} prese` },

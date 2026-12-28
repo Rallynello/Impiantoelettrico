@@ -10,10 +10,11 @@ const PAROLE_STANZA = [["cottura", ["angolo cottura"]], ["cucina", ["cucina", "c
   ["box", ["garage", "box", "cantina", "soffitta"]], ["esterno", ["esterno", "balcone", "terrazz", "giardino", "portico", "loggia"]],
   ["camera", ["camera", "cameretta", "letto", "matrimoniale"]], ["ordinaria", ["soggiorno", "salotto", "living", "studio", "sala", "pranzo", "taverna", "mansarda"]]];
 const tre = v => [v, v, v];
-const REQ_FISSE = { cottura: [[2, 1, 1, 0], [2, 1, 1, 0], [3, 2, 1, 0]], cucina: [[5, 2, 1, 1], [6, 2, 2, 1], [7, 3, 2, 1]], lavanderia: [[3, 0, 1, 0], [4, 0, 1, 0], [4, 0, 1, 0]],
+const REQ_FISSE = { cottura: [[2, 1, 0, 0], [2, 1, 1, 0], [3, 2, 1, 0]], cucina: [[5, 2, 1, 1], [6, 2, 2, 1], [7, 3, 2, 1]], lavanderia: [[3, 0, 1, 0], [4, 0, 1, 0], [4, 0, 1, 0]],
   tecnico: tre([1, 0, 1, 0]), wc: tre([1, 0, 1, 0]), bagno: tre([2, 0, 2, 0]), ripostiglio: tre([0, 0, 1, 0]), box: tre([1, 0, 1, 0]), esterno: tre([1, 0, 1, 0]) };
 const REQ_AREA = [[8, "sotto 8 m²", tre([1, 0, 1, 0])], [12, "8-12 m²", [[4, 0, 1, 1], [5, 0, 2, 1], [5, 0, 2, 1]]],
   [20, "12-20 m²", [[5, 0, 1, 1], [7, 0, 2, 1], [8, 0, 3, 1]]], [1e9, "oltre 20 m²", [[6, 0, 2, 1], [8, 0, 3, 1], [10, 0, 4, 1]]]];
+const LAVATRICE = /lavatrice/i;
 const CIRCUITI_MIN = [[50, [2, 3, 3]], [75, [3, 3, 4]], [125, [4, 5, 5]], [1e9, [5, 6, 7]]];
 const LIVELLI = { 1: ["1 · Base", "Il minimo obbligatorio per un impianto nuovo."], 2: ["2 · Standard", "Più prese, luci e circuiti: casa più comoda."], 3: ["3 · Domotico", "Dotazione ampia e almeno 4 funzioni domotiche."] };
 
@@ -24,6 +25,8 @@ const Dotazioni = {
   richieste(st, r) {   // {fascia, prese, piano, luci, tv} oppure null (tipo non riconosciuto) o "escludi"
     const c = this.classe(r), i = this.livello(st) - 1, o = (f, v) => ({ fascia: f, prese: v[0], piano: v[1], luci: v[2], tv: v[3] });
     if (c === "escludi") return "escludi";
+    // bagno senza attacco lavatrice (lavatrice disegnata altrove): basta un punto presa (nota 11 della tabella A)
+    if (c === "bagno" && st.punti.some(p => LAVATRICE.test(p.descrizione || "")) && !st.punti.some(p => p.locale === r.nome && LAVATRICE.test(p.descrizione || ""))) return o(c, [1, 0, 2, 0]);
     if (REQ_FISSE[c]) return o(c, REQ_FISSE[c][i]);
     if (c === "corridoio") return Math.max(Math.abs(r.x1 - r.x0), Math.abs(r.y1 - r.y0)) / S_PX > 5 ? o("corridoio oltre 5 m", [2, 0, 2, 0]) : o("corridoio fino a 5 m", [1, 0, 1, 0]);
     if (c === "camera" || c === "ordinaria") {
@@ -62,7 +65,7 @@ const SPIEGA = [
   [/sezione minima/, "Sotto queste sezioni il cavo è fragile e porta poca corrente: 1,5 mm² per le luci, 2,5 mm² per le prese da 16 A.", "Alza la sezione nel circuito o nelle impostazioni."],
   [/neutro con la stessa/, "Nel neutro passa la stessa corrente della fase, quindi deve avere la stessa sezione.", "Usa la stessa sezione per fase e neutro."],
   [/PE >=/, "Il filo di terra deve reggere la corrente di guasto fino allo scatto della protezione.", "Usa per la terra la sezione della fase più grande che passa in quel tubo."],
-  [/interno tubo/, "Il tubo deve essere almeno 1,3 volte il diametro del fascio di cavi, altrimenti i cavi non si infilano e non si possono sostituire.", "Usa un tubo più grande o dividi i cavi in due tubi."],
+  [/interno tubo/, "Il tubo deve essere almeno 1,5 volte il diametro del fascio di cavi, altrimenti i cavi non si infilano e non si possono sostituire.", "Usa un tubo più grande o dividi i cavi in due tubi."],
   [/tubi separati/, "Rete, TV e citofono non stanno nello stesso tubo della 230 V, per sicurezza e per evitare disturbi.", "Metti i segnali in un tubo loro, fino a una scatola segnali (SS)."],
   [/blu solo neutro/, "I colori evitano errori pericolosi: blu solo per il neutro, giallo-verde solo per la terra.", "Usa marrone, nero o grigio per fasi e ritorni."],
   [/circuito esistente/, "Un punto senza circuito resta fuori dal calcolo: niente tubo, cavi o protezione.", "Apri il punto e scegli il circuito, oppure lascia «Automatico» e rifai Calcola."],
@@ -87,7 +90,7 @@ const SPIEGA = [
   [/Almeno 2 salvavita/, "Con almeno due differenziali un guasto non lascia al buio tutta la casa."],
   [/3 kW/, "Con 3 kW non si possono usare insieme piano a induzione e forno. Il distacco carichi spegne da solo quello meno importante."],
   [/Generale/, "Il generale va scelto in base alla potenza del contatore e non può essere più piccolo di uno dei circuiti a valle."],
-  [/riserva|troppo piccolo/, "La norma chiede almeno il 15 % di moduli liberi (minimo 2) per aggiungere linee in futuro."],
+  [/riserva|troppo piccolo/, "La norma chiede quadri più grandi del 30 % rispetto ai moduli installati (minimo 2 posti liberi) per aggiungere linee in futuro."],
   [/domotic|tapparelle/, "Ogni luce e ogni tapparella comandata dal quadro occupa una uscita dei moduli.", "Aggiungi un modulo al quadro."],
 ];
 
@@ -129,9 +132,9 @@ const GUIDA_PROVE = [
     "Spegni il generale: la luce di emergenza si deve accendere."], ok: "Ogni comando fa quello che dice il progetto." },
 ];
 const A_MANO = [
-  ["bagno", "Bagno: prese e interruttori a più di 60 cm da vasca e doccia", "Le zone 0, 1 e 2 arrivano fino a 60 cm oltre il bordo di vasca e doccia: lì niente prese e interruttori normali. L'app non sa dove sono i sanitari, quindi misuralo tu."],
   ["equi", "Bagno: tubi metallici che entrano collegati a terra", "Se entrano tubi di metallo (acqua, gas, riscaldamento), vanno collegati alla terra con il collegamento equipotenziale supplementare."],
-  ["terra", "Impianto di terra presente e collegato al quadro", "Senza terra il differenziale interviene solo quando qualcuno prende la scossa."],
+  ["terra", "La terra arriva direttamente al quadro", "Il conduttore di protezione dell'impianto di terra deve raggiungere il quadro di casa, anche per lo scaricatore (art. 37.4.1)."],
+  ["cassette", "Scatole di derivazione con spazio libero", "Dopo cavi e morsetti deve restare libero circa il 30 % del volume (art. 37.2)."],
   ["porte", "Interruttori dal lato di apertura della porta", "Controlla sulla piantina che nessun interruttore finisca dietro una porta aperta."],
   ["gas", "Prese e comandi lontani dai tubi del gas", "Controlla sulla pianta degli impianti idraulici dove passano gas e acqua prima di fare le tracce."],
   ["mobili", "Prese raggiungibili con i mobili al loro posto", "Quelle di forno, lavastoviglie e frigorifero devono restare raggiungibili, o avere un comando accessibile."],
@@ -150,6 +153,7 @@ function vaiA(k, id) {
   ed.seleziona({ t: k, id });
 }
 
+const SEGNO = { ATTENZIONE: "!", VERIFICA: "?" };
 const Norme = {
   spiega: t => SPIEGA.find(([re]) => re.test(t)) || [null, "", ""],
   /* controlli fatti dall'app sul disegno, sempre aggiornati (non serve rifare il calcolo) */
@@ -174,9 +178,14 @@ const Norme = {
     return dati(f).ver.filter(r => r[0] !== "OK").map(r => ({ esito: r[0], regola: r[1], ogg: String(r[2] || ""), det: String(r[3] || "") }));
   },
   delQuadro() { return Quadro.verifiche(Quadro.attuale()).filter(v => v[0] !== "OK").map(v => ({ esito: v[0], regola: v[1], ogg: "Quadro", det: v[2], quadro: true })); },
-  tutte(f) { const o = { NO: 0, ATTENZIONE: 1 }; return [...this.daCalcolo(f), ...this.dalVivo(App.st), ...this.delQuadro()].sort((a, b) => o[a.esito] - o[b.esito]); },
+  tutte(f) { const o = { NO: 0, ATTENZIONE: 1, VERIFICA: 2 }; return [...this.daCalcolo(f), ...this.dalVivo(App.st), ...this.delQuadro(), ...CEI.verifiche().filter(v => v.esito !== "OK")].sort((a, b) => o[a.esito] - o[b.esito]); },
   azioni(v) {
     const st = App.st, a = [...(v.azioni || [])];
+    if (v.dati) a.push(["Inserisci i dati", () => CEI.scheda(mostraRisultati)]);
+    if (v.conferma && !v.fatta) a.push(["✔ L'ho verificato", () => { CEI.conferma(v); mostraRisultati(); }]);
+    if (v.punto) a.push(["Vedi sulla piantina", () => vaiA("p", v.punto)]);
+    if (v.scatola) a.push(["Vedi sulla piantina", () => vaiA("b", v.scatola)]);
+    if (v.cei && !v.quadro) return a;
     if (v.quadro) {
       for (const [t, fn] of Quadro.rimedi(v.regola)) a.push([t, () => { if (!st.quadro || !(st.quadro.comp || []).length) App.editor.cambia(() => { st.quadro = Quadro.proponi(); }); App.editor.cambia(() => { fn(); Quadro.normalizza(); }); toast("Fatto: quadro aggiornato"); if ($("#quadro").classList.contains("attivo")) disegnaQuadro(); else mostraRisultati(); }]);
       if (!$("#quadro").classList.contains("attivo")) a.push(["Apri il quadro", apriQuadro]);
@@ -192,7 +201,7 @@ const Norme = {
       return a;
     }
     const punto = st.punti.find(p => p.id === v.ogg.split(" #")[0]) || st.punti.find(p => v.ogg.split(", ").includes(p.id));
-    if (punto) a.push(["Vedi sulla piantina", () => vaiA("p", punto.id)]);
+    if (punto && !v.punto) a.push(["Vedi sulla piantina", () => vaiA("p", punto.id)]);
     const ic = st.circuiti.findIndex(c => c.id === (v.circuito || v.ogg));
     if (ic >= 0) a.push(["Apri il circuito", () => { vaiEditor(); modificaCircuito(ic); }]);
     const tubo = !punto && Cantiere.dati() && Cantiere.dati().tubi.find(t => t.tratto === v.ogg && t.path);
@@ -201,12 +210,13 @@ const Norme = {
     return a;
   },
   apri(v) {
-    const [, cosa, come] = this.spiega(v.regola), az = v.esito === "OK" ? [] : this.azioni(v), stanza = v.stanza && App.st.locali.find(r => r.nome === v.stanza);
-    foglio(`<h3><span class="esito ${v.esito}">${v.esito === "ATTENZIONE" ? "!" : v.esito}</span>${esc(v.regola.replace(/<=/g, "≤").replace(/>=/g, "≥").replace("piu'", "più"))}</h3>
+    const [, cosa, come] = v.cosa ? [0, v.cosa, v.come] : this.spiega(v.regola), az = v.fatta ? [["Togli la conferma", () => { CEI.togliConferma(v); mostraRisultati(); }]] : v.esito === "OK" ? [] : this.azioni(v), stanza = v.stanza && App.st.locali.find(r => r.nome === v.stanza);
+    foglio(`<h3><span class="esito ${v.esito}">${SEGNO[v.esito] || v.esito}</span>${esc(v.regola.replace(/<=/g, "≤").replace(/>=/g, "≥").replace("piu'", "più"))}</h3>
       ${v.esito === "OK" ? "" : `<div class="avviso ${v.esito === "NO" ? "errore" : ""}"><b>${esc(v.ogg)}</b><br>${esc(v.det)}</div>`}
-      ${v.quadro && v.esito === "OK" ? `<p class="descr">${esc(v.det)}</p>` : ""}
+      ${(v.quadro || v.cei) && v.esito === "OK" ? `<p class="descr">${esc(v.det)}</p>` : ""}
       ${cosa ? `<p class="titolo-sez">Che cosa vuol dire</p><p class="descr">${esc(cosa)}</p>` : ""}
       ${come && v.esito !== "OK" ? `<p class="titolo-sez">Come si sistema</p><p class="descr">${esc(come)}</p>` : ""}
+      <p class="titolo-sez">Articolo e fonte</p>${CEI.rifHTML(v)}
       ${stanza ? `<div class="campo"><label>Tipo di stanza</label><select id="nv-tipo">${opzioni(Object.entries(CLASSI_STANZA), stanza.classe || "")}</select></div>` : ""}
       <div class="lista" style="margin-top:14px">${az.map(([t], i) => `<button class="bottone ${i ? "" : "primario"}" data-az="${i}">${esc(t)}</button>`).join("")}
       <button class="bottone" id="nv-chiudi">Chiudi</button></div>`, {
@@ -219,12 +229,15 @@ const Norme = {
   apriQuadro(v) { this.apri({ esito: v[0], regola: v[1], ogg: "Quadro", det: v[2], quadro: true }); },
   pagina(f) {
     const st = App.st, prob = this.tutte(f), ok = [...dati(f).ver.filter(r => r[0] === "OK").map(r => ({ esito: "OK", regola: r[1], ogg: "", det: "" })),
-      ...Quadro.verifiche(Quadro.attuale()).filter(v => v[0] === "OK").map(v => ({ esito: "OK", regola: v[1], ogg: "Quadro", det: v[2], quadro: true }))];
+      ...Quadro.verifiche(Quadro.attuale()).filter(v => v[0] === "OK").map(v => ({ esito: "OK", regola: v[1], ogg: "Quadro", det: v[2], quadro: true })), ...CEI.verifiche().filter(v => v.esito === "OK")];
     const liv = Dotazioni.livello(st), fatti = App.rec.controlli || {};
     this._voci = [...prob, ...ok];
-    const riga = (v, i) => `<button class="voce voce-bottone" data-ver="${i}"><span class="esito ${v.esito}">${v.esito === "ATTENZIONE" ? "!" : v.esito}</span>
+    const riga = (v, i) => `<button class="voce voce-bottone" data-ver="${i}"><span class="esito ${v.esito}">${SEGNO[v.esito] || v.esito}</span>
       <div class="testo">${esc(v.regola.replace(/<=/g, "≤").replace(/>=/g, "≥").replace("piu'", "più"))}${v.esito === "OK" ? "" : `<small>${esc(v.ogg)}: ${esc(v.det)}</small>`}</div><span class="qta">›</span></button>`;
-    return `${prob.length ? `<div class="riquadro"><h4>Da sistemare o controllare <span class="conta">${prob.length}</span></h4>${prob.map(riga).join("")}</div>` : `<div class="avviso">✔ Nessun problema trovato.</div>`}
+    const ver = prob.filter(v => v.esito === "VERIFICA").length, sis = prob.length - ver;   // «da verificare» sono sempre in fondo
+    return `<div class="riga-bottoni"><button class="bottone primario" data-ceidati="1">✎ Dati per la verifica</button><button class="bottone" data-ceirep="1">⇪ Report</button></div>
+      ${sis ? `<div class="riquadro"><h4>Da sistemare o controllare <span class="conta">${sis}</span></h4>${prob.slice(0, sis).map(riga).join("")}</div>` : `<div class="avviso">✔ Nessun problema trovato.</div>`}
+      ${ver ? `<div class="riquadro"><h4>Da verificare <span class="conta">${ver}</span></h4><p class="descr" style="padding:0 14px">Manca un dato, oppure va guardato sul posto o sulla scheda del prodotto.</p>${prob.slice(sis).map((v, i) => riga(v, sis + i)).join("")}</div>` : ""}
       <div class="riquadro"><h4>Livello dell'impianto (CEI 64-8 cap. 37)</h4><div style="padding:0 14px 12px"><div class="segmenti" id="nv-liv">${Object.entries(LIVELLI).map(([k, v]) => `<button data-v="${k}" class="${+k === liv ? "attivo" : ""}">${v[0]}</button>`).join("")}</div>
         <p class="descr">${LIVELLI[liv][1]} Da questo dipendono prese, luci e circuiti minimi.</p></div></div>
       <div class="riquadro"><h4>Dotazioni per stanza</h4>${Dotazioni.righe(st).map(x => `<button class="voce voce-bottone" data-stanza="${esc(x.r.nome)}"><span class="esito ${x.ok ? "OK" : "ATTENZIONE"}">${x.ok ? "OK" : "!"}</span>
@@ -233,7 +246,7 @@ const Norme = {
       <div class="riquadro"><h4>Prove a impianto finito</h4><button class="voce voce-bottone" data-guida="1"><span class="et-icona">📖</span><div class="testo">Come si fanno le prove<small>passo per passo, con strumenti e valori giusti</small></div><span class="qta">›</span></button>
         <button class="voce voce-bottone" data-collaudo="1"><span class="et-icona">✅</span><div class="testo">Scheda di collaudo<small>segna i risultati e crea il verbale</small></div><span class="qta">›</span></button></div>
       <div class="riquadro"><h4>Verifiche superate <span class="conta">${ok.length}</span></h4>${ok.map((v, i) => riga(v, prob.length + i)).join("")}</div>
-      <p class="nota">Controlli indicativi: non sostituiscono il progetto e la dichiarazione di conformità di un'impresa abilitata (DM 37/08).</p>`;
+      <p class="nota">Le soglie vengono da documenti pubblici e dal progetto di norma CEI in inchiesta, non dal testo ufficiale in vigore. Tocca una voce per vedere articolo e fonte. Controlli indicativi: non sostituiscono il progetto e la dichiarazione di conformità di un'impresa abilitata (DM 37/08).</p>`;
   },
   lega(el) {
     const rifai = () => { const y = el.scrollTop; mostraRisultati(); el.scrollTop = y; };
@@ -244,6 +257,8 @@ const Norme = {
       this.apri({ esito: x.ok ? "OK" : "ATTENZIONE", regola: "Dotazione minima della stanza", ogg: x.r.nome, det: x.ok ? "" : Dotazioni.testoManca(x), stanza: x.r.nome, manca: x.manca });
     });
     el.querySelectorAll("[data-mano]").forEach(c => c.onchange = async () => { (App.rec.controlli ||= {})[c.dataset.mano] = c.checked; await Archivio.salva(App.rec); rifai(); });
+    el.querySelector("[data-ceidati]").onclick = () => CEI.scheda(rifai);
+    el.querySelector("[data-ceirep]").onclick = () => CEI.report(this._voci);
     el.querySelector("[data-guida]").onclick = () => this.guida();
     el.querySelector("[data-collaudo]").onclick = () => { Cantiere.scheda = "collaudo"; apriCantiere(); };
   },

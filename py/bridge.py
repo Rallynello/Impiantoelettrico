@@ -19,6 +19,7 @@ USCITE = ("Computo_Impianto_PT_v2.xlsx", "Tavola_1_Energia_v2.png", "Tavola_2_Se
 # impostazioni dell'app che il motore legge dalla tabella «standard» (stessi nomi del programma per PC)
 STD_APP = ("posa", "percorso_tubi", "z_soffitto", "neutro_comandi", "sez_luci", "sez_prese", "sez_ritorni",
            "d_min", "d_min_dorsali", "dv_max")
+STD_MONT = ("mont_l_monte", "mont_sez")   # linea dal contatore, solo se inserita nell'app
 FOGLI = ("Riepilogo", "Comandi", "Circuiti e cadute", "Standard e verifiche", "Serie civile", "Cavi per colore",
          "Corrugati", "Quadro QPT", "Dotazioni CEI", "Avvertenze")
 
@@ -142,12 +143,15 @@ def scrivi(st_json, piantina=None):
         meta = {"nome": st.get("nome", "Progetto"), "sistema": st.get("sistema", "tradizionale"),
                 "comandi_multipli": st.get("comandi_multipli", "rele")}
         meta["livello_cei"] = str(st.get("livello_cei") or 1)
+        meta["cei_app"] = json.dumps(dict(cei=st.get("cei") or {}, sanitari=st.get("sanitari") or [],
+                                          mont={k: st[k] for k in STD_MONT if st.get(k)}))
         meta["tipi_stanza"] = json.dumps({r["nome"]: r["classe"] for r in st.get("locali", []) if r.get("classe")})
         if st.get("quadro"):
             meta["quadro_app"] = json.dumps(st["quadro"])
         con.executemany("INSERT OR REPLACE INTO meta VALUES (?,?)", list(meta.items()))
         con.executemany("INSERT OR REPLACE INTO standard VALUES (?, ?)",
-                        [(k, json.dumps(st[k])) for k in STD_APP if st.get(k) not in (None, "")])
+                        [("k_tubo", "1.5")] +      # i progetti vecchi avevano 1,3: la CEI 64-8 37.2 chiede 1,5
+                        [(k, json.dumps(st[k])) for k in STD_APP + STD_MONT if st.get(k) not in (None, "")])
     con.close()
     return folder
 
@@ -167,6 +171,12 @@ def leggi(folder):
                     st[k] = json.loads(std[k])
                 except ValueError:
                     pass
+        if meta.get("cei_app"):
+            extra = json.loads(meta["cei_app"])
+            st.update(extra.get("mont") or {})
+            for k in ("cei", "sanitari"):
+                if extra.get(k):
+                    st[k] = extra[k]
         if meta.get("quadro_app"):
             st["quadro"] = json.loads(meta["quadro_app"])
         st["punti"] = [dict(id=r[0], locale=r[2], tipo=r[3], x=r[4], y=r[5], z=r[6], box=r[7] or "",

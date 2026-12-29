@@ -20,8 +20,8 @@ function servi(radice) {
   });
 }
 let browser, URL_APP;
-async function apriApp(url = URL_APP, lingua = "it-IT") {
-  const c = await browser.newContext({ ...devices["iPhone 13"], deviceScaleFactor: 1, locale: lingua }), p = await c.newPage();
+async function apriApp(url = URL_APP, lingua = "it-IT", schermo = "iPhone 13") {
+  const c = await browser.newContext({ ...devices[schermo], deviceScaleFactor: 1, locale: lingua }), p = await c.newPage();
   p.setDefaultTimeout(20000);
   p.errori = [];
   p.on("pageerror", e => p.errori.push(e.message));
@@ -323,6 +323,50 @@ const PROVE = {
     const p = await apriApp();
     await p.waitForFunction(() => /senza rete/.test(document.querySelector("#stato-app").textContent), null, { timeout: 90000 });
     await p.context().setOffline(true); await p.reload(); await esempio(p); await calcola(p);
+  },
+  /* ---- tocco su iPad ---- */
+  async tocco() {
+    for (const d of ["iPad (gen 7)", "iPad Pro 11 landscape"]) {
+      const p = await apriApp(URL_APP, "it-IT", d); await esempio(p);
+      const cdp = await p.context().newCDPSession(p), dita = (type, ...q) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: q.map(([x, y, id = 1]) => ({ x, y, id })) });
+      const daCapo = () => p.evaluate(() => { const e = App.editor; e.interrompi(); e.puntatori.clear(); chiudiFoglio(); e.sel = App.inquadrato = null; App.giroVista = (App.giroVista || 0) + 1; e.adatta(); });
+      const punti = await p.evaluate(() => App.st.punti.map(q => q.id));
+      const dove = id => p.evaluate(id => { const e = App.editor, q = App.st.punti.find(x => x.id === id), r = e.cv.getBoundingClientRect(), [x, y] = e.w2s(q.x, q.y); return [x + r.left, y + r.top]; }, id);
+      const stato = () => p.evaluate(() => ({ sel: App.editor.sel && App.editor.sel.id, aperto: document.querySelector("#foglio").classList.contains("aperto"), pos: JSON.stringify(App.st.punti.map(q => [q.id, q.x, q.y])), dita: App.editor.puntatori.size }));
+      const fermi = (await stato()).pos;
+      for (const scivola of [0, 9, 13]) for (const id of punti) {   // il polpastrello scivola: resta un tocco
+        await daCapo(); const [x, y] = await dove(id);
+        await dita("touchStart", [x, y]); if (scivola) await dita("touchMove", [x + scivola, y]); await dita("touchEnd");
+        let s = await stato();
+        if (s.sel !== id) { await p.waitForTimeout(260); const q = await dove(id); await dita("touchStart", q); await dita("touchEnd"); s = await stato(); }   // sovrapposto: secondo tocco
+        assert.deepStrictEqual([s.sel, s.aperto], [id, true], `${d}: tocco su ${id} con il dito che scivola di ${scivola} px`);
+        assert.strictEqual(s.pos, fermi, `${d}: toccando ${id} non si deve spostare niente`);
+      }
+      // trascinamento vero: segue il dito di quanto si è mosso, e un secondo dito non lo lascia a metà
+      const id = punti[0]; await daCapo(); let [x, y] = await dove(id); const n = await p.evaluate(() => App.modifiche || 0);
+      await dita("touchStart", [x + 10, y]); await dita("touchMove", [x + 50, y + 40]);
+      const [x1, y1] = await dove(id); assert(Math.abs(x1 - x - 40) < 2 && Math.abs(y1 - y - 40) < 2, "l'elemento segue il dito senza saltare");
+      await dita("touchStart", [x + 50, y + 40], [x + 250, y + 40, 2]); await dita("touchEnd");
+      assert(await p.evaluate(n => App.modifiche > n, n), "lo spostamento interrotto va salvato");
+      await p.evaluate(() => App.editor.annulla()); assert.strictEqual((await stato()).pos, fermi, "e si può annullare");
+      // gesto interrotto da iPadOS, poi un tocco normale
+      await daCapo(); [x, y] = await dove(id); await dita("touchStart", [x, y]); await dita("touchCancel");
+      assert.deepStrictEqual([(await stato()).dita, (await stato()).sel], [0, null], "un tocco annullato non lascia dita né apre pannelli");
+      await dita("touchStart", [x, y]); await dita("touchEnd"); assert.strictEqual((await stato()).sel, id);
+      // dito rimasto in memoria, e Apple Pencil con la mano appoggiata
+      const finto = (tipo, pointerType, pointerId, x, y, isPrimary) => p.evaluate(a => App.editor.cv.dispatchEvent(new PointerEvent(a[0], { pointerType: a[1], pointerId: a[2], clientX: a[3], clientY: a[4], isPrimary: a[5], bubbles: true })), [tipo, pointerType, pointerId, x, y, isPrimary]);
+      await daCapo(); await p.evaluate(() => App.editor.puntatori.set(999, { x: 5, y: 5 })); [x, y] = await dove(id);
+      await dita("touchStart", [x, y]); await dita("touchEnd"); assert.strictEqual((await stato()).sel, id, "un dito fantasma non deve bloccare i tocchi");
+      await daCapo(); [x, y] = await dove(id);
+      await finto("pointerdown", "touch", 70, 300, 600, true); await finto("pointerdown", "pen", 71, x, y, true); await finto("pointerdown", "touch", 72, 320, 640, false);
+      await finto("pointermove", "touch", 70, 310, 620, true); await finto("pointerup", "pen", 71, x, y, true);
+      assert.strictEqual((await stato()).sel, id, "con la mano appoggiata la Pencil deve selezionare");
+      // tre dita, una si alza: niente scatti di zoom
+      await daCapo(); await dita("touchStart", [200, 300]); await dita("touchStart", [200, 300], [400, 300, 2]); await dita("touchStart", [200, 300], [400, 300, 2], [600, 700, 3]);
+      const k = await p.evaluate(() => App.editor.k); await dita("touchEnd", [400, 300, 2], [600, 700, 3]); await dita("touchMove", [402, 300, 2], [600, 700, 3]);
+      const k2 = await p.evaluate(() => App.editor.k); assert(Math.abs(k2 / k - 1) < 0.05, `zoom a scatti: ${k} → ${k2}`); await dita("touchEnd");
+      assert.deepStrictEqual(p.errori, []); await p.context().close();
+    }
   },
   /* ---- VoiceOver ---- */
   async nomi() {

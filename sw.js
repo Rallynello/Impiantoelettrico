@@ -1,10 +1,10 @@
 /* Funzionamento senza rete: l'app e il motore di calcolo restano nel telefono dopo la prima apertura. */
-const VERSIONE = "9654ef70b5";
+const VERSIONE = "6e2997c84b";
 const CACHE = "impianto-" + VERSIONE;
 // librerie grandi che cambiano di rado: cache separata, sopravvive agli aggiornamenti dell'app (si scaricano una volta sola)
-const CACHE_LIB = "impianto-lib-pyodide-0.26.4-pdfjs-3.11.174";
+const CACHE_LIB = "impianto-lib-pyodide-0.26.4-pdfjs-3.11.174-tesseract-7.0.0";
 const FILE = [
-  "./", "index.html", "css/stile.css", "js/lingua.js", "js/en.js", "js/paesi.js", "js/archivio.js", "js/editor.js", "js/icone.js", "js/prezzi.js", "js/listino.js", "js/cei.js", "js/norme.js", "js/dispositivi.js", "js/accessori.js", "js/inizio.js", "js/app.js", "js/quadro.js", "js/cantiere.js", "js/aiuto.js", "js/motore.js",
+  "./", "index.html", "css/stile.css", "js/lingua.js", "js/en.js", "js/paesi.js", "js/archivio.js", "js/editor.js", "js/icone.js", "js/prezzi.js", "js/listino.js", "js/cei.js", "js/norme.js", "js/dispositivi.js", "js/accessori.js", "js/inizio.js", "js/stanze.js", "js/riconosci.js", "js/app.js", "js/quadro.js", "js/cantiere.js", "js/aiuto.js", "js/motore.js",
   "manifest.webmanifest", "icone/icona-180.png", "icone/icona-192.png", "icone/icona-512.png", "esempio.zip",
   "py/generatore_impianto.py", "py/modello.py", "py/proposta.py", "py/stampe_cantiere.py", "py/bridge.py", "py/lingua.py",
   "py/wheels/et_xmlfile-2.0.0-py3-none-any.whl", "py/wheels/openpyxl-3.1.5-py2.py3-none-any.whl",
@@ -14,9 +14,10 @@ const LIB = [
   "pyodide/pyodide.js", "pyodide/pyodide.asm.js", "pyodide/pyodide.asm.wasm", "pyodide/python_stdlib.zip",
   "pyodide/pyodide-lock.json", "pyodide/sqlite3-1.0.0.zip", "pyodide/pillow-10.2.0-cp312-cp312-pyodide_2024_0_wasm32.whl",
   "pdfjs/pdf.min.js", "pdfjs/pdf.worker.min.js",
+  "ocr/tesseract.min.js", "ocr/worker.min.js", "ocr/tesseract-core-lstm.wasm.js", "ocr/ita.traineddata.gz",
 ];
 const url = f => new URL(f, self.registration.scope).href;
-const libreria = u => /\/(pyodide|pdfjs)\//.test(new URL(u).pathname);
+const libreria = u => /\/(pyodide|pdfjs|ocr)\//.test(new URL(u).pathname);
 
 /* librerie mancanti: prima da una cache vecchia (aggiornamento senza riscaricare), poi dalla rete */
 async function completaLib(daRete) {

@@ -577,10 +577,12 @@ class Editor {
     if (t !== "stanza" && this.poli) this.poliAnnulla();
     const testi = {
       sel: "Tocca un elemento per modificarlo · trascinalo per spostarlo · due dita per zoom",
-      stanza: this.modoStanza === "punti" ? "Tocca gli angoli della stanza uno dopo l'altro · tieni il dito e trascina per essere preciso"
+      stanza: this.modoStanza === "tocca" ? "Tocca dentro una stanza: il contorno lo trovo io"
+        : this.modoStanza === "punti" ? "Tocca gli angoli della stanza uno dopo l'altro · tieni il dito e trascina per essere preciso"
         : "Trascina col dito per disegnare la stanza (un rettangolo)",
       PU: "Tocca dove metti l'interruttore, poi tocca le luci che accende",
     };
+    testi.taglio = "Trascina il dito da un muro all'altro, dove vuoi dividere la stanza";
     this.cb.suggerisci(testi[t] || `Tocca la piantina dove vuoi: ${(TIPI[t] || SANITARI[t] || ["elemento"])[0].toLowerCase()}`);
   }
 
@@ -761,7 +763,8 @@ class Editor {
         g.prima = r.pt.map(q => [...q]);
         if (b.t === "meta") { r.pt.splice(b.i + 1, 0, [...r.pt[b.i]]); g.i = b.i + 1; } else g.i = b.i;
         g.tipo = "vertice";
-      } else if (this.strumento === "stanza") g.tipo = "stanza";
+      } else if (this.strumento === "taglio") g.tipo = "taglio";
+      else if (this.strumento === "stanza" && this.modoStanza !== "tocca") g.tipo = "stanza";
       else if (this.strumento === "sel" && !this.collega && b && ["p", "b", "z"].includes(b.t)) {
         // mentre si trascina la piantina resta libera: niente pannello, si apre solo toccando l'elemento
         g.tipo = "sposta"; g.prima = Logica.clona(this.st); g.metri = Logica.metri(this.st);
@@ -803,6 +806,8 @@ class Editor {
       const [wx, wy] = this.s2w(x, y).map(quadretto);
       r[g.bersaglio.ax] = +wx.toFixed(1); r[g.bersaglio.ay] = +wy.toFixed(1);
       this.disegna();
+    } else if (g.tipo === "taglio") {
+      this.riga = [this.s2w(g.x0, g.y0), this.s2w(x, y)]; this.disegna();
     } else if (g.tipo === "stanza") {
       const [ax, ay] = this.s2w(g.x0, g.y0).map(quadretto), [bx, by] = this.s2w(x, y).map(quadretto);
       this.bozza = { x0: Math.min(ax, bx), y0: Math.min(ay, by), x1: Math.max(ax, bx), y1: Math.max(ay, by) };
@@ -822,6 +827,8 @@ class Editor {
     }
     this.gesto = null;
     this.lente = null;
+    const riga = this.riga; this.riga = null;
+    if (g.tipo === "taglio") { this.disegna(); if (riga && e.type === "pointerup") this.cb.taglio(...riga); return; }
     if (e.type === "pointercancel" && g.tipo !== "sposta") { if (g.tipo === "mira") { this.poliMira = null; this.disegna(); } return; }
     if (g.tipo === "mira") { const q = this.poliMira; this.poliMira = null; if (q) this.poliAggiungi(q); else this.disegna(); return; }
     if (g.tipo === "vertice") {
@@ -872,6 +879,8 @@ class Editor {
       if (v0 && this.poli.length >= 3) { const [X, Y] = this.w2s(...v0); if (Math.hypot(X - sx, Y - sy) < 22) return this.poliChiudi(); }
       return this.poliAggiungi(a.p);
     }
+    if (t === "taglio") return this.cb.avviso("Trascina il dito da un muro all'altro, dove vuoi dividere");
+    if (t === "stanza" && this.modoStanza === "tocca" && !b) return this.cb.toccaStanza(wx, wy);
     if (t === "sel" || t === "stanza") {
       if (b && (b.t === "angolo" || b.t === "vertice")) return;
       if (b && b.t === "meta") return this.seleziona({ t: "r", id: b.id });
@@ -969,6 +978,7 @@ class Editor {
         });
       }
     }
+    if (this.riga) { cx.strokeStyle = "#D93A3A"; cx.lineWidth = 4 / k; cx.setLineDash([10 / k, 6 / k]); cx.beginPath(); cx.moveTo(...this.riga[0]); cx.lineTo(...this.riga[1]); cx.stroke(); cx.setLineDash([]); }
     if (this.poli) this.disegnaPoli(cx, k);
     if (this.bozza) {
       const b = this.bozza;

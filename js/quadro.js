@@ -72,6 +72,7 @@ const CAT_QUADRO = [
 ];
 const CATQ = Object.fromEntries(CAT_QUADRO.map(x => [x.c, x]));
 const ruoloQ = x => (CATQ[x.c] || {}).ruolo;
+const USCITE_Q = { SH4PM: 4, SHDC: 2, SH1PM: 1, SH2PM: 2, SHDIM: 2 };   // uscite dei moduli domotici
 const isDiffQ = x => ruoloQ(x) === "diff", isMtQ = x => ruoloQ(x) === "mt", isProtQ = x => ["rcbo", "mt"].includes(ruoloQ(x));
 const idnQ = x => x.idn || (["diff", "rcbo"].includes(ruoloQ(x)) ? "30 mA" : "");
 const salvavitaQ = x => !/300/.test(idnQ(x));   // fino a 30 mA protegge le persone; 300 mA solo contro l'incendio
@@ -191,6 +192,17 @@ const Quadro = {
     q.comp.push(this.nuovo("MORS"));
     return this.normalizza(q);
   },
+  /* impianto domotico: luci, tapparelle e uscite dei moduli circuito per circuito (un modulo serve solo il suo circuito) */
+  stella(st, q) {
+    return st.circuiti.map(c => {
+      const pp = st.punti.filter(p => p.circuito === c.id), mod = q.comp.filter(x => x.circ === c.id && USCITE_Q[x.c]);
+      const luci = pp.filter(p => CARICHI_LUCE.includes(p.tipo) && p.extra !== "par").length, tap = pp.filter(p => p.tipo === "T").length;
+      let uluci = 0, utap = 0;
+      for (const x of mod) if (x.c === "SHDC") utap += 2; else if (x.c !== "SH2PM") uluci += USCITE_Q[x.c];
+      for (const x of mod) if (x.c === "SH2PM") { if (uluci < luci) uluci += 2; else utap += 1; }   // 2 luci oppure 1 tapparella
+      return { c: c.id, luci, tap, uluci, utap };
+    }).filter(x => x.luci || x.tap);
+  },
   /* cosa può fare l'app per ogni problema trovato: [testo del bottone, funzione] */
   rimedi(titolo) {
     const st = App.st, q = this.q(), prima = x => { const i = q.comp.findIndex(y => !["SEZ", "GEN", "GEN_DIFF"].includes(y.c)); q.comp.splice(i < 0 ? q.comp.length : i, 0, x); };
@@ -203,6 +215,7 @@ const Quadro = {
         for (const c of st.circuiti) if (!q.comp.some(x => isProtQ(x) && x.circ === c.id)) inFondo(this.nuovo("RCBO", { In: +c.In_A, tipo: F.has(c.id) ? "F" : c.tipo || "A", circ: c.id, et: c.descrizione }));
       }]],
       "Protezioni senza circuito": [["Toglile", () => { q.comp = q.comp.filter(x => !(isProtQ(x) && x.circ && !st.circuiti.some(c => c.id === x.circ))); }]],
+      "Interruttori non assegnati": [["Toglili", () => { q.comp = q.comp.filter(x => !isProtQ(x) || x.circ); }]],
       "Protezione adatta al cavo (In ≤ Iz)": [["Usa la corrente dei circuiti", () => { for (const x of q.comp) { const c = st.circuiti.find(k => k.id === x.circ); if (c && isProtQ(x)) x.In = +c.In_A; } }]],
       "Tipo dei differenziali": [["Metti il tipo A", () => { for (const x of q.comp) if (x.tipo === "AC") x.tipo = "A"; }]],
       "Differenziale tipo F consigliato": [["Metti il tipo F", () => { const F = this.circuitiTipoF(st); for (const x of q.comp) if (x.c === "RCBO" && F.has(x.circ)) x.tipo = "F"; }]],
@@ -212,6 +225,14 @@ const Quadro = {
       "Generale non selettivo": [["Metti 300 mA S", () => { const g = q.comp.find(x => x.c === "GEN_DIFF"); if (g) g.idn = "300 mA S"; }]],
       "Generale e potenza del contatore": [["Metti il generale giusto", () => { const g = q.comp.find(x => x.c === "GEN"); if (g) g.In = KW_IN[q.kw]; }]],
     };
+    const moduli = () => {
+      for (const x of q.comp) if (USCITE_Q[x.c] && !st.circuiti.some(c => c.id === x.circ)) x.circ = (this.stella(st, q).find(s => (x.c === "SHDC" ? s.utap < s.tap : s.uluci < s.luci)) || {}).c || "";
+      for (const s of this.stella(st, q)) {
+        for (let n = s.uluci; n < s.luci; n += 4) inFondo(this.nuovo("SH4PM", { circ: s.c }));
+        for (let n = s.utap; n < s.tap; n += 2) inFondo(this.nuovo("SHDC", { circ: s.c }));
+      }
+    };
+    for (const t of ["Uscite domotiche per le luci", "Moduli per le tapparelle"]) R[t] = [["Aggiungi i moduli che mancano", moduli]];
     for (const t of ["Il quadro è troppo piccolo", "Spazio di riserva (minimo 30 %)"]) R[t] = [["Scegli la grandezza giusta", () => { q.taglia = 0; }]];
     for (const t of ["Differenziale a monte dei magnetotermici", "Almeno 2 salvavita (CEI 64-8 cap. 37)"]) R[t] = [["Riproponi il quadro", () => { App.st.quadro = this.proponi(); }]];
     return R[titolo] || [];
@@ -227,6 +248,8 @@ const Quadro = {
     const prot = q.comp.filter(x => isProtQ(x) && x.circ);
     const mancano = st.circuiti.filter(c => !prot.some(x => x.circ === c.id));
     add(mancano.length ? "NO" : "OK", "Ogni circuito ha la sua protezione", mancano.length ? `Senza protezione: ${mancano.map(c => c.id).join(", ")}` : `${st.circuiti.length} circuiti protetti`);
+    const liberi = q.comp.filter(x => isProtQ(x) && !x.circ);
+    if (liberi.length) add("ATTENZIONE", "Interruttori non assegnati", `${liberi.map(x => `${CATQ[x.c].n} ${x.In} A`).join(", ")}: non protegge nessun circuito. Toccalo nel quadro e scegli il circuito, oppure toglilo.`);
     const orfani = prot.filter(x => !st.circuiti.some(c => c.id === x.circ));
     if (orfani.length) add("ATTENZIONE", "Protezioni senza circuito", `${orfani.map(x => x.circ).join(", ")}: il circuito non c'è più nel progetto.`);
     // magnetotermici senza differenziale a monte (a sinistra nel quadro)
@@ -270,10 +293,11 @@ const Quadro = {
     if (occ > t) add("NO", "Il quadro è troppo piccolo", `Servono ${occ} moduli, il quadro ne ha ${t}.`);
     else add(lib >= Math.max(2, Math.ceil(occ * 0.3)) ? "OK" : "NO", "Spazio di riserva (minimo 30 %)", `${occ} moduli occupati e ${lib} liberi (${Math.round(lib / occ * 100)} % in più)`);
     if (st.sistema === "stella") {
-      const luci = st.punti.filter(p => CARICHI_LUCE.includes(p.tipo) && p.extra !== "par").length, tap = st.punti.filter(p => p.tipo === "T").length;
-      const usc = q.comp.filter(x => x.c === "SH4PM").length * 4, cov = q.comp.filter(x => x.c === "SHDC").length * 2;
-      add(usc >= luci ? "OK" : "NO", "Uscite domotiche per le luci", `${luci} luci, ${usc} uscite (${usc / 4} Shelly Pro 4PM)`);
-      if (tap) add(cov >= tap ? "OK" : "NO", "Moduli per le tapparelle", `${tap} tapparelle, ${cov} uscite (${cov / 2} Dual Cover)`);
+      const s = this.stella(st, q), testo = (k, n) => s.filter(x => x[k]).map(x => `${x.c}: ${x[k]} ${n}, ${x["u" + k]} uscite`).join("; ");
+      if (s.some(x => x.luci)) add(s.every(x => x.uluci >= x.luci) ? "OK" : "NO", "Uscite domotiche per le luci", testo("luci", "luci"));
+      if (s.some(x => x.tap)) add(s.every(x => x.utap >= x.tap) ? "OK" : "NO", "Moduli per le tapparelle", testo("tap", "tapparelle"));
+      const senza = q.comp.filter(x => USCITE_Q[x.c] && !st.circuiti.some(c => c.id === x.circ)).length;
+      if (senza) add("ATTENZIONE", "Moduli domotici senza circuito", `${senza === 1 ? "1 modulo non ha" : `${senza} moduli non hanno`} un circuito: ogni modulo prende fase e neutro dal circuito che comanda.`);
     }
     return out;
   },

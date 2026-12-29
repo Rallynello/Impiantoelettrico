@@ -282,8 +282,8 @@ const Logica = {
     if (!me || !me.ut.length) return "da collegare";
     let n = 0;
     for (const q of st.punti) if (q.tipo === "PU") for (const c of Logica.canali(q)) if (c.kind === me.kind && c.ut.some(u => me.ut.includes(u))) n++;
+    if (st.sistema === "stella") return me.kind === "T" ? "doppio pulsante su/giù (al quadro)" : "pulsante (al quadro)";
     if (me.kind === "T") return n === 1 && me.ut.length === 1 ? "commutatore" : "pulsante + centralina";
-    if (st.sistema === "stella") return "pulsante (al quadro)";
     if (n === 1) return "interruttore";
     if (n === 2) return "deviatore";
     return st.comandi_multipli === "invertitori" ? `invertitore (${n} punti)` : `pulsante + relè (${n} punti)`;

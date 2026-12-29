@@ -1318,13 +1318,13 @@ function riepilogo(f) {
   const mCavi = d.cavi.reduce((s, r) => s + (+r[3] || 0), 0), mTubi = d.tubi.reduce((s, r) => s + (+r[3] || 0), 0);
   const prob = Norme.tutte(f), no = prob.filter(v => v.esito === "NO").length, dav = prob.filter(v => v.esito === "VERIFICA").length, att = prob.length - no - dav;
   const euroTot = Spesa.totale(f), q = Quadro.attuale(), t = Quadro.taglia(q), occ = Quadro.moduli(q) - Quadro.libere(q);
-  const nDisp = d.serie.filter(r => ["INT1", "DEV1", "INV1", "PLS1", "CMT1"].includes(r[1])).reduce((s, r) => s + (+r[4] || 0), 0);
+  const nDisp = d.serie.filter(r => ["INT1", "DEV1", "INV1", "PLS1", "CMT1", "PLS_L", "PLS_L2", "PLS_T"].includes(r[1])).reduce((s, r) => s + (+r[4] || 0), 0);
   const rep = App.ris.report || [];
   const card = (attr, n, l, cls = "") => `<button class="cartellino ${cls}" ${attr}><div class="num">${n}</div><div class="lab">${l} ›</div></button>`;
   return `<div class="cartellini">
       ${card(`data-vai="ver"`, [no && `${no} ✖`, att && `${att} ⚠`, dav && `${dav} ?`].filter(Boolean).join(" · ") || "✔", no || att ? "da sistemare o controllare: tocca" : dav ? "da verificare: tocca" : "verifiche a posto", "largo " + (no ? "no" : att || dav ? "att" : "ok"))}
       ${card(`data-vai="circ"`, d.circ.length, "circuiti")}
-      ${card(`data-vai="com"`, num(nDisp), "interruttori e deviatori")}
+      ${card(`data-vai="com"`, num(nDisp), App.st.sistema === "stella" ? "pulsanti verso il quadro" : "interruttori e deviatori")}
       ${card(`data-azione="tubi"`, `${num(mTubi)} m`, "di tubi corrugati")}
       ${card(`data-azione="cavi"`, `${num(mCavi)} m`, "di cavi")}
       ${card(`data-vai="spesa"`, `${num(euroTot)} €`, "materiali (stima)")}
@@ -1346,7 +1346,10 @@ const COLORI = { marrone: "#8B4513", blu: "#1E64DC", "giallo-verde": "linear-gra
 function spesa(f) { return Spesa.html(f); }
 function comandi(f) {
   const rows = (f["Comandi"] || []).slice(1).filter(r => r && r.length > 2 && r[0]);
-  if (!rows.length) return `<div class="avviso">${App.st.sistema === "stella" ? "Impianto domotico: i comandi vanno ai moduli nel quadro (vedi Excel, foglio Quadro)." : "Nessun comando: metti gli interruttori e collega le luci."}</div>`;
+  if (!rows.length) return `<div class="avviso">${App.st.sistema === "stella" ? "Nessun comando: metti luci, tapparelle e pulsanti, poi premi Calcola." : "Nessun comando: metti gli interruttori e collega le luci."}</div>`;
+  if (App.st.sistema === "stella") return `<p class="descr">Per ogni luce o tapparella: il percorso fino al quadro, l'uscita del modulo e il pulsante che la comanda. Ogni modulo prende fase e neutro dal circuito che comanda.</p>${campoCerca("Cerca luce, tapparella, pulsante…")}
+    <div class="riquadro">${[...rows].sort((a, b) => (b[1] === "tapparella") - (a[1] === "tapparella")).map(r => `<div class="voce"><div class="testo"><b>${esc(r[0])}</b> <span class="etichetta-dispositivo">${esc(r[1])} · ${esc(r[2])}</span>
+      <small><b>Percorso:</b> ${esc(r[3])}</small><small><b>Al modulo:</b> ${esc(r[5])}</small><small><b>Pulsante:</b> ${esc(r[4])}</small>${r[6] ? `<small>⚠ ${esc(r[6])}</small>` : ""}</div></div>`).join("")}</div>`;
   return `<p class="descr">Per ogni luce o tapparella: chi la comanda, con quale dispositivo e dove si collegano i fili.</p>${campoCerca("Cerca luce, interruttore, scatola…")}
     <div class="riquadro">${rows.map(r => `<div class="voce"><div class="testo"><b>${esc(r[0])}</b> <span class="etichetta-dispositivo">${esc(r[1])}</span>
       <small>Comandi: ${esc(r[4])}</small><small>Dispositivi: ${esc(r[5])}</small><small>Collegamenti nella scatola ${esc(r[3])}${r[6] ? " · " + esc(r[6]) : ""}</small></div></div>`).join("")}</div>`;

@@ -2,6 +2,7 @@
    Tutte: node prove/prove.js    Solo alcune: node prove/prove.js wallbox backup */
 const { chromium, devices } = require("playwright");
 const http = require("http"), fs = require("fs"), path = require("path"), os = require("os"), assert = require("assert");
+const giraSchermate = require("./schermate.js");
 const RADICE = path.resolve(__dirname, "..");
 const TIPI = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".wasm": "application/wasm", ".webmanifest": "application/manifest+json", ".png": "image/png" };
 
@@ -19,8 +20,8 @@ function servi(radice) {
   });
 }
 let browser, URL_APP;
-async function apriApp(url = URL_APP) {
-  const c = await browser.newContext({ ...devices["iPhone 13"], deviceScaleFactor: 1, locale: "it-IT" }), p = await c.newPage();
+async function apriApp(url = URL_APP, lingua = "it-IT") {
+  const c = await browser.newContext({ ...devices["iPhone 13"], deviceScaleFactor: 1, locale: lingua }), p = await c.newPage();
   p.setDefaultTimeout(20000);
   p.errori = [];
   p.on("pageerror", e => p.errori.push(e.message));
@@ -41,7 +42,7 @@ async function calcola(p) {
 }
 /* mette un elemento del menu «Altro» in mezzo al soggiorno, con un tocco sul disegno */
 const metti = (p, nome) => p.evaluate(nome => {
-  const [t, , o] = ALTRO.find(a => a[1] === nome), ed = App.editor, r = App.st.locali.find(l => l.nome === "Soggiorno"), q = ed.cv.getBoundingClientRect();
+  const [t, , o] = ALTRO.find(a => a[1] === nome), ed = App.editor, r = App.st.locali.find(l => ["Soggiorno", "Living room"].includes(l.nome)), q = ed.cv.getBoundingClientRect();
   const prima = new Set(App.st.punti.map(x => x.id));
   scegliStrumento(t, o);
   const [x, y] = ed.w2s((r.x0 + r.x1) / 2 + 50, (r.y0 + r.y1) / 2 + 40);
@@ -53,6 +54,19 @@ const verifiche = (p, id) => p.evaluate(id => Norme.tutte(App.ris.fogli).filter(
 const dammiFile = async (p, bottone, file) => { const [f] = await Promise.all([p.waitForEvent("filechooser"), p.click(bottone)]); await f.setFiles(file); };
 const testoFoglio = async p => { await p.waitForSelector("#foglio.aperto"); return p.innerText("#foglio-corpo"); };
 const inMemoria = (nome, testo) => ({ name: nome, mimeType: "application/octet-stream", buffer: Buffer.from(testo) });
+
+/* i testi dell'Excel condiviso, foglio per foglio */
+const { execFileSync } = require("child_process");
+async function excel(p) {
+  const b = await p.evaluate(async () => { const x = new Uint8Array(await App.ris.file["Computo_Impianto_PT_v2.xlsx"].arrayBuffer()); let s = ""; for (const c of x) s += String.fromCharCode(c); return btoa(s); });
+  const py = `import sys, json, base64, io, zipfile, re
+from xml.etree import ElementTree as E
+z = zipfile.ZipFile(io.BytesIO(base64.b64decode(sys.stdin.read()))); N = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+ss = ["".join(t.text or "" for t in si.iter(N + "t")) for si in (E.fromstring(z.read("xl/sharedStrings.xml")) if "xl/sharedStrings.xml" in z.namelist() else [])]
+nomi = [s.get("name") for s in E.fromstring(z.read("xl/workbook.xml")).iter(N + "sheet")]
+print(json.dumps({n: [ss[int(c.find(N + "v").text)] if c.get("t") == "s" else "".join(t.text or "" for t in c.iter(N + "t")) for c in E.fromstring(z.read(f"xl/worksheets/sheet{i + 1}.xml")).iter(N + "c") if c.get("t") in ("s", "inlineStr")] for i, n in enumerate(nomi)}))`;
+  return JSON.parse(execFileSync("python3", ["-c", py], { input: b, maxBuffer: 5e7 }));
+}
 
 const PROVE = {
   /* ---- calcolo ---- */
@@ -95,9 +109,77 @@ const PROVE = {
     const p = await apriApp(); await esempio(p); await calcola(p);
     const limite = () => p.evaluate(() => Collaudo.limiteTerra().reMax);
     const prima = await limite();
-    assert.strictEqual(await p.evaluate(() => !!App.st.quadro), false, "la proposta non va salvata da sola");
+    assert.strictEqual(await p.evaluate(() => ((App.st.quadro || {}).comp || []).length), 0, "la proposta non va salvata da sola");
     await p.evaluate(() => apriQuadro());
     assert.deepStrictEqual([prima, await limite()], [1666, 1666]);
+  },
+  /* ---- primo utilizzo ---- */
+  async modelli() {
+    const p = await apriApp();
+    for (const [m, stanze] of [["mono", 2], ["bi", 4], ["tri", 6]]) {
+      await p.evaluate(() => home()); await p.click("#b-nuovo"); await p.click(`#foglio [data-v="${m}"]`); await p.click("#n-ok");
+      await p.waitForFunction(() => document.querySelector("#editor").classList.contains("attivo") && !document.querySelector("#foglio").classList.contains("aperto"));
+      assert(await p.evaluate(() => App.st.locali.length) >= stanze, m);
+      await calcola(p);
+      assert.deepStrictEqual(await p.evaluate(() => Norme.tutte(App.ris.fogli).filter(v => ["NO", "ATTENZIONE"].includes(v.esito)).map(v => `${v.regola}: ${v.ogg} ${v.det}`)), [], `${m}: una casa pronta non deve avere avvisi`);
+    }
+    assert.deepStrictEqual(p.errori, []);
+  },
+  async mancanti() {
+    const p = await apriApp(); await esempio(p);
+    assert.strictEqual(await p.evaluate(() => Mancanti.elenco(App.st).length), 0, "alla casa di esempio non manca niente");
+    await p.evaluate(() => App.editor.cambia(() => { App.st.punti = App.st.punti.filter(x => !["P", "MM", "EM"].includes(x.tipo)); }));
+    assert(await p.evaluate(() => Mancanti.elenco(App.st).length) > 3);
+    await p.evaluate(() => App.editor.cambia(() => { Mancanti.applica(App.st); })); await finito(p);
+    assert.strictEqual(await p.evaluate(() => Mancanti.elenco(App.st).length), 0, "dopo «Aggiungi» non deve mancare più niente");
+    await calcola(p);
+    assert.deepStrictEqual(await p.evaluate(() => Norme.tutte(App.ris.fogli).filter(v => v.esito === "NO").map(v => v.regola + v.ogg)), []);
+  },
+  async modo() {
+    const p = await apriApp(); await esempio(p); await calcola(p);
+    const n = () => p.locator("#r-schede button").count();
+    const semplice = await n(); await p.evaluate(() => { Modo.imposta("pro"); mostraRisultati(); });
+    assert.deepStrictEqual([semplice, await n()], [4, 6]);
+  },
+  async paese() {
+    const p = await apriApp(); await esempio(p);
+    const id = await p.evaluate(() => { App.editor.cambia(() => { App.st.paese = "DE"; }); Paese.applica(); return App.st.id; });
+    await calcola(p);
+    assert.match(await p.innerText("#r-contenuto"), /Verifiche locali non disponibili/);
+    await p.evaluate(() => { schedaAttiva = "ver"; mostraRisultati(); });
+    assert.doesNotMatch(await p.innerText("#r-contenuto"), /✔ Nessun problema/, "senza regole locali non si promuove niente");
+    await p.evaluate(() => { schedaAttiva = "spesa"; mostraRisultati(); });
+    const spesa = await p.innerText("#r-contenuto"); assert.doesNotMatch(spesa, /FS17|Tecnomat/); assert.match(spesa, /H07V-K/);
+    const fogli = Object.keys(await excel(p)); assert(!fogli.some(f => /Standard|Dotazioni|QPT|cadute/.test(f)), fogli.join()); assert.strictEqual(fogli[0], "Avvertenze");
+    await p.evaluate(id => apri(id), id); assert.strictEqual(await p.evaluate(() => Paese.codice()), "DE", "il Paese resta nel progetto");
+  },
+  async inglese() {
+    const p = await apriApp(URL_APP, "en-GB"); await p.evaluate(() => { Modo.imposta("pro"); Mem.set(CHIAVI.paese, "IT"); });
+    await esempio(p); await calcola(p);
+    assert.deepStrictEqual(await giraSchermate(p), [], "testi rimasti in italiano");
+    const testi = Object.values(await excel(p)).flat(), codici = /^[a-z]\w*(_\w+)+$|^posa$/;   // le impostazioni del motore si chiamano con il loro codice
+    assert.deepStrictEqual(await p.evaluate(tt => tt.filter(t => italiane(t).length), testi.filter(t => !codici.test(t))), [], "Excel");
+    assert.deepStrictEqual(p.errori, []);
+  },
+  async ingleseEstero() {
+    const p = await apriApp(URL_APP, "en-GB"); assert.strictEqual(await p.evaluate(() => Paese.predefinito()), "GB");
+    await p.evaluate(() => Modo.imposta("pro")); await esempio(p); await calcola(p);
+    assert.deepStrictEqual(await giraSchermate(p), []); assert.deepStrictEqual(p.errori, []);
+    const csv = await p.evaluate(async id => { await apri(id); let b; condividi = x => { b = x; }; schedaAttiva = "spesa"; mostraRisultati(); document.querySelector("#sp-csv").click(); return b.text(); }, await p.evaluate(() => Archivio.tutti().then(l => l[0].id)));
+    assert.deepStrictEqual(await p.evaluate(t => italiane(t), csv), []); assert.match(csv, /Cable H07V-K/); assert.match(csv, /,m,,,/, "senza prezzo resta vuoto, non zero");
+  },
+  async nomiInglesi() {   // stanze e apparecchi con il nome inglese valgono come quelli italiani; i circuiti non si doppiano
+    const p = await apriApp(URL_APP, "en-GB"); await p.evaluate(() => Mem.set(CHIAVI.paese, "IT")); await esempio(p);
+    assert.deepStrictEqual(await p.evaluate(() => ["Kitchen", "Bathroom", "Hallway", "Bedroom 2", "Balcony", "Storage"].map(nome => Dotazioni.classe({ nome }))), ["cucina", "bagno", "corridoio", "camera", "esterno", "ripostiglio"]);
+    await metti(p, "Ricarica auto (wallbox)"); await calcola(p); await p.evaluate(() => mostra("editor")); await calcola(p);
+    const c = await p.evaluate(() => App.st.circuiti.map(x => x.descrizione)); assert.strictEqual(new Set(c).size, c.length); assert.strictEqual(c.length, 10);
+  },
+  async cambioLingua() {
+    const p = await apriApp(); await esempio(p); await calcola(p); const id = await p.evaluate(() => App.st.id);
+    const carica = p.waitForEvent("load"); await p.evaluate(() => { setTimeout(() => Lingua.imposta("en")); }); await carica;
+    await p.evaluate(async id => { await apri(id); mostraRisultati(); }, id);
+    assert.match(await p.innerText("#r-contenuto"), /previous language/, "l'Excel vecchio va rifatto"); await p.click("[data-azione=ricalcola]"); await finito(p);
+    assert.doesNotMatch(await p.innerText("#r-contenuto"), /previous language/); assert((await excel(p)).Conduits);
   },
   /* ---- file ---- */
   async backup() {

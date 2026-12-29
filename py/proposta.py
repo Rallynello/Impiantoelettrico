@@ -8,6 +8,7 @@
 
 Le funzioni lavorano sui dati in memoria di ProgettoDB (editor): l'editor le chiama dentro «modifica», quindi
 tutto si annulla con Ctrl+Z (tranne i circuiti creati, che restano nell'elenco di ⚙ Standard)."""
+import lingua
 from modello import (CIRCUITI_SPECIALI, CIRCUITI_TIPICI, S_PX, TIPI, bordo_poligono, categoria, centro_poligono, man,
                      nel_poligono)
 
@@ -19,7 +20,7 @@ CUCINA = ("cucina", "cottura")
 
 
 def _ha(loc, chiavi):
-    n = (loc or "").lower()
+    n = lingua.in_italiano(loc).lower()
     return any(k in n for k in chiavi)
 
 
@@ -58,10 +59,11 @@ def circuito_tipico(tipo, locale, descrizione=""):
 
 def trova_o_crea_circuito(db, desc, report):
     """Id del circuito con quella descrizione; se manca lo crea (salvato subito nel progetto)."""
+    nomi = {desc.lower(), lingua.NOMI.get(desc, desc).lower()}      # creato con l'app in italiano o in inglese
     for cid, c in db.circuiti.items():
-        if (c["desc"] or "").strip().lower() == desc.lower():
+        if (c["desc"] or "").strip().lower() in nomi:
             return cid
-    riga = next(c for c in CIRCUITI_TIPICI + CIRCUITI_SPECIALI if c[0] == desc)
+    riga = next((lingua.t(c[0]),) + tuple(c[1:]) for c in CIRCUITI_TIPICI + CIRCUITI_SPECIALI if c[0] == desc)
     k = 1
     while f"C{k:02d}" in db.circuiti:
         k += 1
@@ -131,7 +133,7 @@ def scatole_mancanti(db, report):
             x, y, _ = _bordo_stanza(db, loc, par["x"], par["y"], 0.25 * S_PX)
             k = _id_libero(db, f"{t}-{_cod(loc)}")
             db.scatole[k] = dict(id=k, x=round(x), y=round(y), tipo=t, modello="DER196" if t == "SD" else "DER150",
-                                 descrizione=f"Scatola derivazione {'energia' if t == 'SD' else 'segnali'} {loc.lower()}")
+                                 descrizione=lingua.t(f"Scatola derivazione {'energia' if t == 'SD' else 'segnali'} {loc.lower()}"))
             db.dorsali.append(dict(da=par["id"], a=k, mid=[[par["x"], round(y)]]))
             report.append(f"Scatola {k} in {loc}, dorsale da {par['id']}")
 
@@ -196,7 +198,7 @@ def comandi_mancanti(db, report):
             k = _id_libero(db, f"PU-{_cod(loc)}")
             pu = dict(id=k, ord=len(db.punti), locale=loc, tipo="PU", x=round(x), y=round(y), z=TIPI["PU"][4],
                       box=db.box_auto("PU", loc, x, y), circuito=utenze[0]["circuito"], extra=None,
-                      contenitore="503", frutti=[], descrizione=f"Interruttore {loc.lower()}")
+                      contenitore="503", frutti=[], descrizione=lingua.t(f"Interruttore {loc.lower()}"))
             db.punti[k] = pu
             report.append(f"Interruttore {k} creato in {loc} (spostalo vicino alla porta)")
         luci = [u["id"] for u in utenze if u["tipo"] in LUCI]

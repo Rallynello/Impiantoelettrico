@@ -136,14 +136,14 @@ const CEI = {
   },
   ambienti(st, add) {
     const cl = Object.fromEntries(st.locali.map(r => [r.nome, Dotazioni.classe(r)])), d = this.d(st);
-    for (const p of st.punti) if (cl[p.locale] === "esterno" || /estern/i.test(p.descrizione || "")) {
+    for (const p of st.punti) if (cl[p.locale] === "esterno" || /estern/i.test(inItaliano(p.descrizione))) {
       const nome = p.descrizione || (TIPI[p.tipo] || [""])[0];
-      if (AUTO.test(p.descrizione || "")) continue;   // ha la sua voce più sotto
+      if (AUTO.test(inItaliano(p.descrizione))) continue;   // ha la sua voce più sotto
       if (["P", "PD", "AUX", "PU", "LC"].includes(p.tipo) && p.contenitore !== "IP55") add("ATTENZIONE", "All'esterno: protezione dall'acqua", p.id, `${nome}: sul progetto non c'è una scatola stagna.`, { ...this.R.ip, punto: p.id,
         azioni: [["Metti la scatola IP55", () => { App.editor.cambia(() => { p.contenitore = "IP55"; p.cont_fisso = true; }); toast(`${p.id} ora è in scatola IP55`); mostraRisultati(); }]] });
       else if (["L", "LED", "EM", "CAM", "CAMP", "PRS"].includes(p.tipo)) add("VERIFICA", "All'esterno: protezione dall'acqua", p.id, `${nome}: controlla sulla scheda che sia per uso esterno e abbia il grado IP giusto per quella posizione.`, { ...this.R.ip, punto: p.id, conferma: "ip " + p.id });
     }
-    for (const p of st.punti) if (AUTO.test(p.descrizione || "")) {
+    for (const p of st.punti) if (AUTO.test(inItaliano(p.descrizione))) {
       const c = Quadro.attuale().comp, i = c.findIndex(k => isProtQ(k) && k.circ === p.circuito);
       const x = i < 0 ? null : ruoloQ(c[i]) === "rcbo" ? c[i] : c.slice(0, i).reverse().find(isDiffQ), tipo = x && x.tipo;
       if (x && tipo !== "B") add(tipo === "AC" ? "NO" : d.rdc === "si" ? "OK" : d.rdc === "no" ? "NO" : "VERIFICA", "Ricarica auto: correnti continue di guasto", p.id,
@@ -192,7 +192,7 @@ const CEI = {
   },
   /* dati che il disegno non può dire */
   scheda(dopo = () => {}) {
-    const st = App.st, d = this.d(), sel = (id, vv, v) => `<select id="${id}">${opzioni(vv, String(v ?? ""))}</select>`, ev = st.punti.some(p => AUTO.test(p.descrizione || ""));
+    const st = App.st, d = this.d(), sel = (id, vv, v) => `<select id="${id}">${opzioni(vv, String(v ?? ""))}</select>`, ev = st.punti.some(p => AUTO.test(inItaliano(p.descrizione)));
     foglio(`<h3>Dati per la verifica CEI</h3><p class="descr">Lascia vuoto quello che non sai: resta «da verificare».</p>
       <div class="riquadro"><h4>Dal contatore al quadro</h4>
         <div class="campo"><label>Lunghezza del cavo (m)</label><input id="cd-l" inputmode="decimal" placeholder="es. 15" value="${esc(st.mont_l_monte ?? "")}"></div>
@@ -223,7 +223,7 @@ const CEI = {
       };
     } });
   },
-  conferma(v) { this.scrivi(c => { (c.ok ||= {})[v.conferma] = new Date().toLocaleDateString("it-IT"); }); },
+  conferma(v) { this.scrivi(c => { (c.ok ||= {})[v.conferma] = new Date().toLocaleDateString(Lingua.loc()); }); },
   togliConferma(v) { this.scrivi(c => { if (c.ok) delete c.ok[v.conferma]; }); },
   /* pannello di vasca o doccia sulla piantina */
   pannello(s) {
@@ -260,9 +260,9 @@ const CEI = {
     const nome = { NO: "NO", ATTENZIONE: "Attenzione", VERIFICA: "Da verificare", OK: "OK" };
     const html = `<!doctype html><html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Verifica CEI 64-8</title>
 <style>body{font:14px -apple-system,Segoe UI,sans-serif;margin:24px;color:#111}h1{font-size:20px;margin:0 0 4px}table{border-collapse:collapse;width:100%;margin-top:14px}td,th{border:1px solid #999;padding:5px 6px;text-align:left;vertical-align:top}th{background:#eee}.NO{color:#c00;font-weight:700}.ATTENZIONE,.VERIFICA{color:#8a5a00;font-weight:700}.OK{color:#080;font-weight:700}</style>
-<h1>Verifica CEI 64-8</h1><div>${esc(App.rec.nome)} · ${new Date().toLocaleDateString("it-IT")}</div>
+<h1>Verifica CEI 64-8</h1><div>${esc(App.rec.nome)} · ${new Date().toLocaleDateString(Lingua.loc())}</div>
 <p>Controllo indicativo fatto dall'app su documenti pubblici, non sul testo ufficiale in vigore. Non sostituisce progetto e dichiarazione di conformità (DM 37/08).</p>
 <table><tr><th>Esito</th><th>Verifica</th><th>Dove</th><th>Dettaglio</th><th>Articolo</th><th>Fonte</th></tr>${voci.map(v => { const r = this.rif(v); return `<tr><td class="${v.esito}">${nome[v.esito]}</td><td>${esc(v.regola)}</td><td>${esc(v.ogg)}</td><td>${esc(v.det)}</td><td>${esc(r.art)}</td><td>${r.fonte.length ? r.fonte.map(k => `<a href="${esc(FONTI[k][1])}">${esc(FONTI[k][0])}</a>`).join("<br>") : "da verificare"}</td></tr>`; }).join("")}</table></html>`;
-    condividi(new Blob([html], { type: "text/html" }), `${nomeFile(App.rec.nome)}_Verifica_CEI.html`, "Verifica CEI 64-8");
+    condividi(new Blob([Traduttore.documento(html)], { type: "text/html" }), `${nomeFile(App.rec.nome)}_${nomeFile(T("Verifica CEI 64-8"))}.html`, T("Verifica CEI 64-8"));
   },
 };

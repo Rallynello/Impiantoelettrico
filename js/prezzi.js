@@ -8,25 +8,26 @@ const BASE_CAVO_ALTRI = [[/^UTP/, 0.45], [/^Coax/, 0.33], [/^Allarme/, 0.45], [/
 const BASE_SCATOLA = [[/196x152/, 3.5], [/150x110/, 8.9], [/100x100/, 6.9], [/503/, 0.3], [/504/, 0.9], [/506|507/, 1.2], [/IP55/, 6], [/tonda/i, 0.35]];
 const WAGO = { "221-412": ["Wago 221-412 · 2 fili fino a 4 mm²", 0.35], "221-413": ["Wago 221-413 · 3 fili fino a 4 mm²", 0.4], "221-415": ["Wago 221-415 · 5 fili fino a 4 mm²", 0.6],
   "221-612": ["Wago 221-612 · 2 fili fino a 6 mm²", 0.7], "221-613": ["Wago 221-613 · 3 fili fino a 6 mm²", 0.9], "221-615": ["Wago 221-615 · 5 fili fino a 6 mm²", 1.3] };
-const euro = v => Number(v || 0).toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €";
+const euro = (v, d = 2) => `${Number(v || 0).toLocaleString(Lingua.loc(), { minimumFractionDigits: d, maximumFractionDigits: d })} ${Paese.dati().moneta}`.trim();
 const daLista = (l, t, def) => (l.find(([re]) => re.test(t)) || [0, def])[1];
 
 const Prezzi = {
   _leggi(k) { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch (e) { return {}; } },
   _scrivi(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* modalità privata */ } },
   miei() { return this._leggi(CHIAVE_PREZZI); },
-  di(k, base) { const v = this.miei()[k]; return v == null ? base : v; },
-  mio(k) { return this.miei()[k] != null; },
-  imposta(k, v) { const m = this.miei(); if (v == null) delete m[k]; else m[k] = v; this._scrivi(CHIAVE_PREZZI, m); },
+  chiave: k => (Paese.italia() ? k : `${Paese.codice()}|${k}`),   // ogni Paese ha i suoi prezzi
+  di(k, base) { const v = this.miei()[this.chiave(k)]; return v == null ? base : v; },
+  mio(k) { return this.miei()[this.chiave(k)] != null; },
+  imposta(k, v) { const m = this.miei(); k = this.chiave(k); if (v == null) delete m[k]; else m[k] = v; this._scrivi(CHIAVE_PREZZI, m); },
   acquisto() { return { tubi: 0, cavi: 0, ...this._leggi(CHIAVE_ACQUISTO) }; },
   impostaAcquisto(k, v) { this._scrivi(CHIAVE_ACQUISTO, { ...this.acquisto(), [k]: v }); },
   esporta() { return { prezzi: this.miei(), acquisto: this.acquisto() }; },
   importa(d) { if (!d) return; this._scrivi(CHIAVE_PREZZI, { ...(d.prezzi || {}), ...this.miei() }); if (d.acquisto && !localStorage.getItem(CHIAVE_ACQUISTO)) this._scrivi(CHIAVE_ACQUISTO, d.acquisto); },
   modifica(k, nome, unita, base, dopo, colore) {
     foglio(`<h3>Prezzo</h3><p class="descr">${esc(nome)}</p>
-      <div class="campo"><label>€ al ${unita === "m" ? "metro" : "pezzo"}</label><input id="pz-v" type="text" inputmode="decimal" value="${String(this.di(k, base)).replace(".", ",")}"></div>
-      <p class="descr" style="margin-top:10px">Il tuo prezzo vale per tutti i progetti.${this.mio(k) ? ` Quello dell'app è ${euro(base)}.` : ""}</p>${Listino.html(k, colore)}
-      <div class="azioni">${this.mio(k) ? `<button class="bottone" id="pz-no">Torna a quello dell'app</button>` : ""}<button class="bottone primario" id="pz-ok">Salva</button></div>`, {
+      <div class="campo"><label>${Paese.dati().moneta || "Prezzo"} al ${unita === "m" ? "metro" : "pezzo"}</label><input id="pz-v" type="text" inputmode="decimal" value="${String(this.di(k, base)).replace(".", ",")}"></div>
+      <p class="descr" style="margin-top:10px">Il tuo prezzo vale per tutti i progetti.${this.mio(k) && Paese.italia() ? ` Quello dell'app è ${euro(base)}.` : ""}</p>${Paese.italia() ? Listino.html(k, colore) : ""}
+      <div class="azioni">${this.mio(k) ? `<button class="bottone" id="pz-no">${Paese.italia() ? "Torna a quello dell'app" : "Togli il prezzo"}</button>` : ""}<button class="bottone primario" id="pz-ok">Salva</button></div>`, {
       dopo: el => {
         $("#pz-ok", el).onclick = () => {
           const v = parseFloat($("#pz-v", el).value.replace(",", "."));
@@ -115,7 +116,7 @@ const Spesa = {
     out.push({ gruppo: "Scatole", voci: d.scatole.map(r => pezzi(`scatola ${r[1]}`, r[1], "", +r[3], daLista(BASE_SCATOLA, r[1], 2))) });
     out.push({ gruppo: "Morsetti", tipo: "wago", voci: Object.entries(Wago.totale()).map(([k, q]) => pezzi(`wago ${k}`, WAGO[k][0], "stima, con il 10 % di scorta", q, WAGO[k][1])) });
     out.push({ gruppo: "Frutti e placche", voci: d.serie.map(r => pezzi(`frutto ${r[1]}`, r[2], r[0], +r[4] || 0, +r[5] || 0)) });
-    const q = Quadro.attuale(), m = new Map();
+    const it = Paese.italia(), q = Quadro.attuale(), m = new Map();
     for (const x of q.comp) {
       if (x.c === "RIS" || !CATQ[x.c]) continue;
       const sotto = [x.In && x.In + " A", x.tipo && "tipo " + x.tipo, x.idn].filter(Boolean).join(" · "), k = `quadro ${q.marca || "generico"} ${x.c}${x.In ? " " + x.In : ""}${x.tipo ? " " + x.tipo : ""}`;
@@ -123,9 +124,9 @@ const Spesa = {
       v.qta++; v.testoQta = `${v.qta} pz`; m.set(k, v);
     }
     const t = Quadro.taglia(q);
-    out.push({ gruppo: "Quadro elettrico", voci: [pezzi(`centralino ${t}`, `Centralino da ${t} moduli`, "", 1, Quadro.prezzoCentralino(t)), ...m.values()] });
-    out.push({ gruppo: "Accessori del quadro", voci: Accessori.voci(q).filter(v => v.qta > 0).map(v => ({ k: v.chiave, chiave: v.chiave, nome: v.nome, sotto: "", unita: v.unita, qta: v.qta, base: v.base, testoQta: `${num(v.qta)} ${v.unita}` })) });
-    for (const g of out) { for (const v of g.voci) { const col = (v.k.split("#")[1] || ""); v.colFonte = col; v.fonte = Listino.di(v.chiave, col); if (v.fonte) v.base = v.fonte.prezzo; v.prezzo = Prezzi.di(v.chiave, v.base); v.totale = v.prezzo * v.qta; } g.totale = g.voci.reduce((s, v) => s + v.totale, 0); }
+    if (it) out.push({ gruppo: "Quadro elettrico", voci: [pezzi(`centralino ${t}`, `Centralino da ${t} moduli`, "", 1, Quadro.prezzoCentralino(t)), ...m.values()] });
+    if (it) out.push({ gruppo: "Accessori del quadro", voci: Accessori.voci(q).filter(v => v.qta > 0).map(v => ({ k: v.chiave, chiave: v.chiave, nome: v.nome, sotto: "", unita: v.unita, qta: v.qta, base: v.base, testoQta: `${num(v.qta)} ${v.unita}` })) });
+    for (const g of out) { for (const v of g.voci) { const col = (v.k.split("#")[1] || ""); v.colFonte = col; v.fonte = it ? Listino.di(v.chiave, col) : null; if (v.fonte) v.base = v.fonte.prezzo; if (!it) v.base = 0; v.prezzo = Prezzi.di(v.chiave, v.base); v.totale = v.prezzo * v.qta; } g.totale = g.voci.reduce((s, v) => s + v.totale, 0); }
     return out.filter(g => g.voci.length);
   },
   totale(f) { return this.gruppi(f).reduce((s, g) => s + g.totale, 0); },
@@ -134,14 +135,15 @@ const Spesa = {
     const dubbi = gg.flatMap(g => g.voci).filter(v => !v.fonte && !Prezzi.mio(v.chiave)), euroDubbi = dubbi.reduce((s, v) => s + v.totale, 0);
     const spuntato = gg.flatMap(g => g.voci).filter(v => App.ris.spesa[v.k]).reduce((s, v) => s + v.totale, 0);
     const scelta = (k, voci) => `<div class="segmenti piccoli" data-acq="${k}" style="margin:0 14px 8px">${voci.map(([v, t]) => `<button data-v="${v}" class="${acq[k] === v ? "attivo" : ""}">${t}</button>`).join("")}</div>`;
-    return `<div class="totale-spesa"><div><small>Totale materiali</small><b>${euro(tot)}</b></div><div><small>Ancora da comprare</small><b>${euro(tot - spuntato)}</b></div></div>
-      <p class="descr">Spunta quello che hai già. Tocca un prezzo per vedere da dove viene, aprire il prodotto o mettere il tuo.</p>
-      ${dubbi.length ? `<div class="avviso">⚠ ${dubbi.length} prezzi sono <b>da verificare</b> (${euro(euroDubbi)} del totale): sono stime, non li ho trovati su Tecnomat o Leroy Merlin.</div>` : ""}${campoCerca("Cerca nella lista: 2,5, corrugato, placca…")}
+    const it = Paese.italia();
+    return `${it ? "" : Paese.avviso()}<div class="totale-spesa"><div><small>Totale materiali</small><b>${euro(tot)}</b></div><div><small>Ancora da comprare</small><b>${euro(tot - spuntato)}</b></div></div>
+      <p class="descr">${it ? "Spunta quello che hai già. Tocca un prezzo per vedere da dove viene, aprire il prodotto o mettere il tuo." : "Spunta quello che hai già. Per questo Paese non ho prezzi: tocca «＋ prezzo» e scrivi quello del tuo negozio. Scatole e placche sono nel formato italiano: prendi quelle equivalenti del posto. Il quadro non è compreso."}</p>
+      ${it && dubbi.length ? `<div class="avviso">⚠ ${dubbi.length} prezzi sono <b>da verificare</b> (${euro(euroDubbi)} del totale): sono stime, non li ho trovati su Tecnomat o Leroy Merlin.</div>` : ""}${campoCerca("Cerca nella lista: 2,5, corrugato, placca…")}
       ${gg.map(g => `<div class="riquadro"><h4>${esc(g.gruppo)} <span class="conta">${euro(g.totale)}</span></h4>
         ${g.tipo === "tubi" ? scelta("tubi", [[0, "A metri"], [25, "Rotoli 25"], [50, "50"], [100, "100"]]) : g.tipo === "cavi" ? scelta("cavi", [[0, "A metri"], [100, "Matasse 100 m"]]) : ""}
         ${g.voci.map(v => { const on = !!App.ris.spesa[v.k]; return `<label class="voce ${on ? "fatta" : ""}"><input type="checkbox" data-spesa="${esc(v.k)}" ${on ? "checked" : ""}>
           ${v.colore ? `<span class="pallino" style="background:${v.colore}"></span>` : ""}<div class="testo">${esc(v.nome)}${v.sotto ? `<small>${esc(v.sotto)}</small>` : ""}</div>
-          <span class="qta-prezzo"><b>${esc(v.testoQta)}</b><button type="button" class="prezzo ${Prezzi.mio(v.chiave) ? "mio" : v.fonte ? "trovato" : "dubbio"}" data-prezzo="${esc(v.k)}">${euro(v.prezzo)}/${v.unita}</button><small>${Prezzi.mio(v.chiave) ? "tuo prezzo · " : v.fonte ? "" : "da verificare · "}${euro(v.totale)}</small></span></label>`; }).join("")}
+          <span class="qta-prezzo"><b>${esc(v.testoQta)}</b><button type="button" class="prezzo ${Prezzi.mio(v.chiave) ? "mio" : v.fonte ? "trovato" : "dubbio"}" data-prezzo="${esc(v.k)}">${it || Prezzi.mio(v.chiave) ? `${euro(v.prezzo)}/${v.unita}` : "＋ prezzo"}</button>${it || Prezzi.mio(v.chiave) ? `<small>${Prezzi.mio(v.chiave) ? "tuo prezzo · " : v.fonte ? "" : "da verificare · "}${euro(v.totale)}</small>` : ""}</span></label>`; }).join("")}
         ${g.tipo === "wago" ? `<button class="voce voce-bottone" data-wago="1"><div class="testo">Quali servono in ogni scatola</div><span class="qta">›</span></button>` : ""}</div>`).join("")}
       <div class="riga-bottoni"><button class="bottone" id="sp-csv">⇪ Condividi la lista con i prezzi</button></div>
       <p class="nota">Le quantità hanno già la scorta. Esclusi manodopera, lampade ed elettrodomestici.</p>`;
@@ -152,10 +154,12 @@ const Spesa = {
     el.querySelectorAll("[data-acq] button").forEach(b => b.onclick = () => { Prezzi.impostaAcquisto(b.parentElement.dataset.acq, +b.dataset.v); rifai(); });
     el.querySelectorAll("[data-wago]").forEach(b => b.onclick = () => Wago.mostra());
     $("#sp-csv", el).onclick = () => {
-      const n = v => String(Math.round(v * 100) / 100).replace(".", ","), t = v => `"${String(v || "").replace(/"/g, '""')}"`;
-      const righe = [["Gruppo", "Materiale", "Dettaglio", "Quantità", "Unità", "Prezzo unitario €", "Totale €", "Fonte", "Data"].join(";"),
-        ...this.gruppi(f).flatMap(g => g.voci.map(v => [t(g.gruppo), t(v.nome), t(v.sotto), n(v.qta), v.unita, n(v.prezzo), n(v.totale), t(Prezzi.mio(v.chiave) ? "prezzo inserito a mano" : v.fonte ? v.fonte.url : "da verificare"), t(!Prezzi.mio(v.chiave) && v.fonte ? v.fonte.data : "")].join(";"))), `"Totale";;;;;;${n(this.totale(f))}`];
-      condividi(new Blob(["\ufeff" + righe.join("\r\n")], { type: "text/csv" }), nomeFile(App.rec.nome) + "_spesa.csv", "Lista della spesa");
+      // in inglese i fogli di calcolo vogliono la virgola tra le colonne e il punto nei decimali
+      const en = Lingua.att === "en", sep = en ? "," : ";", mon = Paese.dati().moneta;
+      const n = v => String(Math.round(v * 100) / 100).replace(".", en ? "." : ","), t = v => `"${mostrato(String(v || "")).replace(/"/g, '""')}"`;
+      const righe = [["Gruppo", "Materiale", "Dettaglio", "Quantità", "Unità", "Prezzo unitario", "Totale", "Fonte", "Data"].map((x, i) => t(x).replace(/"$/, [5, 6].includes(i) && mon ? ` ${mon}"` : '"')).join(sep),
+        ...this.gruppi(f).flatMap(g => g.voci.map(v => [t(g.gruppo), t(v.nome), t(v.sotto), n(v.qta), v.unita, v.prezzo ? n(v.prezzo) : "", v.prezzo ? n(v.totale) : "", t(Prezzi.mio(v.chiave) ? "prezzo inserito a mano" : v.fonte ? v.fonte.url : "da verificare"), t(!Prezzi.mio(v.chiave) && v.fonte ? v.fonte.data : "")].join(sep))), [t("Totale"), "", "", "", "", "", n(this.totale(f))].join(sep)];
+      condividi(new Blob(["\ufeff" + righe.join("\r\n")], { type: "text/csv" }), nomeFile(App.rec.nome) + `_${nomeFile(T("spesa"))}.csv`, T("Lista della spesa"));
     };
   },
 };

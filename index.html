@@ -30,7 +30,7 @@
     <button id="b-nuovo" class="bottone primario largo">＋ Nuovo progetto</button>
     <div class="riga-bottoni">
       <button id="b-esempio" class="bottone">🏠 Apri l'esempio</button>
-      <button id="b-importa" class="bottone">⇩ Importa dal PC</button>
+      <button id="b-importa" class="bottone">⇩ Importa un progetto</button>
     </div>
     <h2 class="titoletto">I miei progetti</h2>
     <input id="cerca-progetti" class="cerca nascosto" type="search" placeholder="🔎 Cerca progetto" autocomplete="off">
@@ -39,10 +39,11 @@
     <div class="riga-bottoni piede">
       <button id="b-backup" class="bottone piccolo">💾 Backup</button>
       <button id="b-ripristina" class="bottone piccolo">⇩ Ripristina</button>
+      <button id="b-pref" class="bottone piccolo">⚙ Preferenze</button>
       <button id="b-info" class="bottone piccolo">ⓘ Info e privacy</button>
     </div>
-    <p class="nota">Calcoli indicativi (progettazione preliminare): prima dei lavori l'impianto va verificato e
-      dichiarato da un'impresa abilitata (DM 37/08).</p>
+    <p class="nota" id="nota-home">Calcoli indicativi (progettazione preliminare): prima dei lavori l'impianto va verificato e
+      dichiarato da un'impresa abilitata.</p>
   </main>
   <input id="file-importa" type="file" accept=".zip,.db,application/zip" hidden>
 </section>
@@ -112,7 +113,7 @@
   </header>
   <div id="c-progresso" class="progresso"></div>
   <nav class="schede" id="c-schede">
-    <button data-k="mappa" class="attivo">Mappa</button><button data-k="tubi">Tubi</button><button data-k="cavi">Cavi</button><button data-k="etichette">Etichette</button><button data-k="collaudo">Collaudo</button>
+    <button data-k="mappa" class="attivo">Mappa</button><button data-k="tubi">Tubi</button><button data-k="cavi">Cavi</button><button data-k="etichette">Etichette</button><button data-k="collaudo" class="solo-it">Collaudo</button>
   </nav>
   <div id="c-mappa" class="c-mappa">
     <div id="c-filtri" class="c-filtri"></div>
@@ -148,6 +149,9 @@
 
 <div id="toast" class="toast"></div>
 
+<script src="js/lingua.js"></script>
+<script src="js/en.js"></script>
+<script src="js/paesi.js"></script>
 <script src="js/archivio.js"></script>
 <script src="js/editor.js"></script>
 <script src="js/icone.js"></script>
@@ -157,6 +161,7 @@
 <script src="js/norme.js"></script>
 <script src="js/dispositivi.js"></script>
 <script src="js/accessori.js"></script>
+<script src="js/inizio.js"></script>
 <script src="js/app.js"></script>
 <script src="js/quadro.js"></script>
 <script src="js/cantiere.js"></script>

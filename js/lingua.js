@@ -1,0 +1,127 @@
+/* Lingua dell'app. I testi nel codice restano in italiano; js/en.js dà la traduzione di ognuno e qui si applica a tutto
+   quello che compare: pagina, disegni su canvas, documenti. Nelle voci di en.js «{}» sta per un pezzo variabile.
+   Va caricato per primo: contiene anche Mem (memoria del telefono), usata da tutti. */
+const Mem = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, String(v)); } catch (e) { /* modalità privata */ } },
+};
+const CHIAVI = { avvertenze: "ie-avvertenze-1", backup: "ie-ultimo-backup", primo: "ie-primo-uso", home: "ie-consiglio-home", lingua: "ie-lingua", paese: "ie-paese", modo: "ie-modo" };
+const LINGUE = { it: "Italiano", en: "English" };
+
+const Lingua = {
+  /* chi usava già l'app resta in italiano; chi arriva ora ha la lingua del telefono */
+  att: LINGUE[Mem.get(CHIAVI.lingua)] ? Mem.get(CHIAVI.lingua) : Mem.get(CHIAVI.avvertenze) || /^it/i.test(navigator.language || "") ? "it" : "en",
+  loc() { return this.att === "en" ? "en-GB" : "it-IT"; },
+  imposta(l) { Mem.set(CHIAVI.lingua, l); location.reload(); },
+  diz() { return this.att === "en" && typeof DIZ_EN !== "undefined" ? DIZ_EN : null; },
+  _memo: new Map(), _mod: null, mancano: new Set(),
+  modelli() {
+    if (this._mod) return this._mod;
+    const q = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return (this._mod = Object.entries(this.diz()).filter(([k]) => k.includes("{}")).map(([k, v]) => {
+      const pezzi = k.split("{}"), fisso = pezzi.join("").length;
+      return { re: new RegExp("^" + pezzi.map(q).join("([\\s\\S]*?)") + "$"), v, fisso, primo: pezzi.reduce((a, b) => (b.length > a.length ? b : a)) };
+    }).sort((a, b) => b.fisso - a.fisso));
+  },
+  /* traduzione di un testo; quello che non è nel dizionario (nomi scritti da chi usa l'app, codici) resta com'è */
+  t(s, prof = 0) {
+    const D = this.diz();
+    if (!D || typeof s !== "string" || !/[A-Za-zÀ-ú]|\d,\d/.test(s)) return s;
+    const gia = this._memo.get(s);
+    if (gia !== undefined) return gia;
+    const [, prima, x, dopo] = /^(\s*)([\s\S]*?)(\s*)$/.exec(s), chiave = x.replace(/\s+/g, " ");
+    const r = prima + this._cerca(D, chiave, prof) + dopo;
+    if (this._memo.size > 6000) this._memo.clear();
+    this._memo.set(s, r);
+    return r;
+  },
+  _cerca(D, x, prof) {
+    if (Object.hasOwn(D, x)) return D[x];
+    if (prof < 5) {
+      const modello = corti => {   // le frasi lunghe prima di spezzare il testo, i modelli corti («{} di {}») dopo
+        for (const m of this.modelli()) {
+          if (m.fisso < 9 !== corti || !x.includes(m.primo)) continue;
+          const g = m.re.exec(x);
+          if (!g) continue;
+          let i = 0;
+          const usa = n => this.t(g[n], prof + 1);
+          return /\{\d\}/.test(m.v) ? m.v.replace(/\{(\d)\}/g, (_, n) => usa(+n)) : m.v.replace(/\{\}/g, () => usa(++i));
+        }
+        return null;
+      };
+      const lungo = modello(false);
+      if (lungo !== null) return lungo;
+      const simbolo = /^([^A-Za-zÀ-ú0-9«"'(]+)([\s\S]+)$/.exec(x);   // «⚡ Quadro elettrico», «✓ Pronta»
+      if (simbolo) { const t = this.t(simbolo[2], prof + 1); if (t !== simbolo[2]) return simbolo[1] + t; }
+      const coda = /^([\s\S]*[^\s])( ›| \d+%| [A-Z]{1,4}-[A-Z]{2,3}\d+| [CTR]\d{1,3}| QPT| CM| S[DS]-\w+)$/.exec(x);   // «Tapparella T-SO1», «Avvio… 62%»
+      if (coda) { const t = this.t(coda[1], prof + 1); if (t !== coda[1]) return t + coda[2]; }
+      // elenchi: ogni pezzo per conto suo
+      for (const sep of [" · ", "; ", " → ", ": ", ", ", " (", " + "]) if (x.includes(sep)) {
+        const i = x.indexOf(sep), pp = sep === ": " ? [x.slice(0, i), x.slice(i + 2)] : x.split(sep), tt = pp.map(p => (p.endsWith(")") && sep === " (" ? this.t(p.slice(0, -1), prof + 1) + ")" : this.t(p, prof + 1)));
+        if (tt.some((t, i) => t !== pp[i])) return tt.join(sep);
+      }
+      const corto = modello(true);
+      if (corto !== null) return corto;
+    }
+    if (prof === 0 && /[A-Za-zÀ-ú]{3}/.test(x)) this.mancano.add(x);   // lo legge la prova automatica
+    return x.replace(/(\d),(\d{1,2})(?!\d)/g, "$1.$2");
+  },
+};
+const T = s => Lingua.t(s);
+/* stanze e apparecchi si riconoscono dal nome, che qui è cercato in italiano: a un nome inglese si aggiunge la parola
+   italiana. La stessa tabella va al motore Python (py/lingua.py). */
+const PAROLE_EN = [["kitchenette", "angolo cottura"], ["kitchen", "cucina"], ["laundry", "lavanderia"], ["toilet|cloakroom", "wc"], ["bathroom|shower|en-suite", "bagno"],
+  ["hallway|hall|corridor|entrance|landing", "corridoio"], ["storage|store ?room|closet|wardrobe|pantry|larder", "ripostiglio"], ["utility room", "locale tecnico"],
+  ["cellar|basement|attic|loft", "cantina"], ["outdoors?|outside|balcony|terrace|garden|porch|patio", "esterno"], ["bedroom|nursery", "camera"],
+  ["living room|lounge|sitting room|dining room", "soggiorno"], ["study|office", "studio"], ["oven", "forno"], ["dishwasher", "lavastoviglie"],
+  ["fridge|refrigerator|freezer", "frigorifero congelatore"], ["washing machine", "lavatrice"], ["dryer", "asciugatrice"], ["water heater", "boiler scaldabagno"],
+  ["(?:car|ev) charg(?:ing|er)|charging station", "wallbox ricarica auto"], ["gate", "cancello"], ["garage door", "basculante"], ["irrigation", "irrigazione"],
+  ["submersible pump|well pump|well", "pompa sommersa"], ["cooker hood|hood", "cappa"], ["towel (?:rail|warmer)", "scaldasalviette"], ["ventilation", "ventilazione"], ["thermostat", "termostato"]];
+const inItaliano = s => PAROLE_EN.reduce((r, [en, it]) => (new RegExp("\\b(" + en + ")\\b", "i").test(s || "") ? r + " " + it : r), String(s || ""));
+/* quello che serve al motore per scrivere Excel, tavole ed etichette nella lingua e per il Paese scelti */
+const perMotore = () => JSON.stringify({ lingua: Lingua.att, diz: typeof DIZ_EN !== "undefined" ? DIZ_EN : {}, parole: PAROLE_EN, paese: Paese.codice(), presa: Paese.dati().presa });
+/* testo da mostrare: prima i nomi del Paese (spine, cavi), poi la lingua */
+const mostrato = s => T(typeof Paese !== "undefined" ? Paese.testo(s) : s);
+const daTradurre = () => !!Lingua.diz() || (typeof Paese !== "undefined" && !Paese.italia());
+
+/* tutto quello che entra nella pagina passa di qui, prima di essere disegnato */
+const Traduttore = {
+  ATTR: ["placeholder", "aria-label", "title", "alt"], fatti: new WeakMap(),
+  testo(n) {
+    if (this.fatti.get(n) === n.data || (n.parentElement && n.parentElement.closest("script, style, textarea, [data-originale]"))) return;
+    const t = mostrato(n.data);
+    this.fatti.set(n, t);
+    if (t !== n.data) n.data = t;
+  },
+  attr(el) { for (const a of this.ATTR) { const v = el.getAttribute(a); if (v) { const t = mostrato(v); if (t !== v) el.setAttribute(a, t); } } },
+  nodo(n) {
+    if (n.nodeType === 3) return this.testo(n);
+    if (n.nodeType !== 1 && n.nodeType !== 9) return;
+    if (n.nodeType === 1) this.attr(n);
+    const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+    for (let x; (x = w.nextNode());) x.nodeType === 3 ? this.testo(x) : this.attr(x);
+  },
+  /* un documento HTML intero (verbale, report) */
+  documento(html) {
+    if (!daTradurre()) return html;
+    const d = new DOMParser().parseFromString(html, "text/html");
+    this.nodo(d.documentElement); d.documentElement.lang = Lingua.att;
+    return "<!doctype html>" + d.documentElement.outerHTML;
+  },
+  avvia() {
+    document.documentElement.lang = Lingua.att;
+    new MutationObserver(mm => {
+      if (!daTradurre()) return;
+      for (const m of mm) {
+        if (m.type === "childList") m.addedNodes.forEach(n => this.nodo(n));
+        else if (m.type === "characterData") this.testo(m.target);
+        else { const v = m.target.getAttribute(m.attributeName); if (v) { const t = mostrato(v); if (t !== v) m.target.setAttribute(m.attributeName, t); } }
+      }
+    }).observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: this.ATTR });
+    if (daTradurre()) this.nodo(document.documentElement);
+    for (const f of ["fillText", "strokeText", "measureText"]) {
+      const vero = CanvasRenderingContext2D.prototype[f];
+      CanvasRenderingContext2D.prototype[f] = function (t, ...a) { return vero.call(this, typeof t === "string" && daTradurre() ? mostrato(t) : t, ...a); };
+    }
+  },
+};

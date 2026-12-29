@@ -227,7 +227,7 @@ const Logica = {
     if (r) return r.nome;
     let best = null, d = 1e18;
     for (const p of st.punti) { const dd = (p.x - x) ** 2 + (p.y - y) ** 2; if (dd < d) { d = dd; best = p; } }
-    return best ? best.locale : "Esterno";
+    return best ? best.locale : T("Esterno");
   },
   nuovoId(st, tipo, locale) {
     const lettere = (locale || "X").replace(/[^A-Za-zÀ-ú]/g, "").slice(0, 2).toUpperCase() || "X";
@@ -299,7 +299,7 @@ const Logica = {
     const locale = Logica.locale(st, x, y);
     const z = opz.z ?? TIPI[tipo][4];
     const p = { id: Logica.nuovoId(st, tipo, locale), locale, tipo, x: Math.round(x), y: Math.round(y), z, box: "", circuito: "",
-      descrizione: opz.descrizione || `${TIPI[tipo][0]} ${locale.toLowerCase()}`, extra: null,
+      descrizione: opz.descrizione ? T(opz.descrizione) : `${T(TIPI[tipo][0])} ${locale.toLowerCase()}`, extra: null,
       contenitore: contenitoreDef(tipo, z), frutti: [] };
     if (tipo === "P") { const n = opz.n || 2; p.frutti = Array.from({ length: n }, () => ({ c: "SCHUKO", f: "" })); p.contenitore = Logica.contenitorePresa(n); }
     else if (tipo === "PU") p.frutti = [{ c: opz.tapparella ? "CMD_T" : "CMD_L", f: opz.tapparella ? "tapparella" : "luce" }];

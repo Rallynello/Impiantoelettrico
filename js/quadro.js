@@ -155,15 +155,15 @@ const Quadro = {
   /* proposta: dal calcolo (foglio Quadro QPT) se c'è, altrimenti dai circuiti del progetto */
   /* circuiti che alimentano induzione, clima o lavatrice/asciugatrice: per loro serve il differenziale tipo F */
   circuitiTipoF(st = App.st) {
-    const pesanti = st.punti.filter(p => ["IND", "AC"].includes(p.tipo) || (p.tipo === "PD" && /lavatr|asciug/i.test(p.descrizione || "")));
+    const pesanti = st.punti.filter(p => ["IND", "AC"].includes(p.tipo) || (p.tipo === "PD" && /lavatr|asciug/i.test(inItaliano(p.descrizione))));
     return new Set(pesanti.map(p => p.circuito).filter(Boolean));
   },
   proponi() {
     const st = App.st, v = st.quadro || {}, q = { kw: v.kw || 3, taglia: 0, marca: v.marca || "", vista: v.vista || "disegno", acc: v.acc || {}, schema: v.schema || "rcbo", comp: [] };
     const fogli = (App.ris && App.ris.ok && App.ris.fogli) || {};
     const righe = fogli["Quadro QPT"] || [];
-    q.comp.push(this.nuovo("SEZ", { In: 63, et: "Generale" }));
-    q.comp.push(this.nuovo("SPD", { et: "Scaricatore" }));
+    q.comp.push(this.nuovo("SEZ", { In: 63, et: T("Generale") }));
+    q.comp.push(this.nuovo("SPD", { et: T("Scaricatore") }));
     const prot = Object.fromEntries(righe.filter(r => r && /^C\d/.test(r[0] || "")).map(r => [r[0], String(r[2] || "")]));
     const tipoF = this.circuitiTipoF(st);
     const gruppi = q.schema === "gruppi", da = [];
@@ -209,7 +209,7 @@ const Quadro = {
     const inFondo = x => { let i = q.comp.length; while (i && ["RIS", "MORS"].includes(q.comp[i - 1].c)) i--; q.comp.splice(i, 0, x); };
     const R = {
       "Interruttore generale": [["Aggiungi il generale", () => q.comp.unshift(this.nuovo("GEN", { In: KW_IN[q.kw] }))]],
-      "Scaricatore di sovratensione (SPD)": [["Aggiungi lo scaricatore", () => prima(this.nuovo("SPD", { et: "Scaricatore" }))]],
+      "Scaricatore di sovratensione (SPD)": [["Aggiungi lo scaricatore", () => prima(this.nuovo("SPD", { et: T("Scaricatore") }))]],
       "Ogni circuito ha la sua protezione": [["Aggiungi le protezioni che mancano", () => {
         const F = this.circuitiTipoF(st);
         for (const c of st.circuiti) if (!q.comp.some(x => isProtQ(x) && x.circ === c.id)) inFondo(this.nuovo("RCBO", { In: +c.In_A, tipo: F.has(c.id) ? "F" : c.tipo || "A", circ: c.id, et: c.descrizione }));
@@ -509,5 +509,5 @@ async function condividiQuadro() {
     delete x._n; y += 30;
   }
   const blob = await new Promise(ok => c.toBlob(ok, "image/png"));
-  condividi(blob, nomeFile(App.rec.nome) + "_quadro.png", "Quadro elettrico");
+  condividi(blob, nomeFile(App.rec.nome) + `_${T("quadro")}.png`, T("Quadro elettrico"));
 }

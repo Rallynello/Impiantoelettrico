@@ -5,7 +5,9 @@ import os
 import time
 from collections import OrderedDict, defaultdict
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageFont
+
+import lingua
 
 from modello import S_PX, categoria, fm   # senza interfaccia: funziona anche nell'app mobile
 
@@ -30,7 +32,7 @@ def font(sz, bold=False):
 
 
 def fit(txt, f, wmax):
-    txt = " ".join(str(txt).split())
+    txt = lingua.t(" ".join(str(txt).split()))
     if f.getlength(txt) <= wmax:
         return txt
     while txt and f.getlength(txt + "…") > wmax:
@@ -168,7 +170,7 @@ def _tavola(db, base, st, r):
             (max(1, int((cx1 - cx0) * k)), max(1, int((cy1 - cy0) * k))), Image.BILINEAR).convert("RGB")
         cr = Image.blend(Image.new("RGB", cr.size, "white"), cr, 0.28)
         im.paste(cr, (int(round(tf(cx0, cy0)[0])), int(round(tf(cx0, cy0)[1]))))
-    d = ImageDraw.Draw(im)
+    d = lingua.disegno(im)
     F = dict(t=font(46, True), s=font(26), id=font(24, True), q=font(22, True), p=font(20), n=font(24, True))
     # stanza e fascia 10 cm
     X0, Y0 = tf(r[0], r[1])
@@ -291,7 +293,7 @@ def _tabella_punti(db, st, pts):
 
     def nuova():
         im = Image.new("RGB", (PW, PH), "white")
-        d = ImageDraw.Draw(im)
+        d = lingua.disegno(im)
         d.text((M, M), f"Punti – {st}", font=F["t"], fill="black")
         y = M + 60
         d.rectangle((M, y, PW - M, y + 30), fill="#E8EAED")
@@ -344,7 +346,7 @@ def pagine_tiratura(db, rows, circuiti=None):
         if im is not None:
             pagine.append(im)
         im = Image.new("RGB", (PW, PH), "white")
-        d = ImageDraw.Draw(im)
+        d = lingua.disegno(im)
         d.text((M, M), "Tiratura cavi per circuito", font=F["t"], fill="black")
         d.text((M, M + 42), f"Lunghezze con +10 % e 0,5 m per i collegamenti · stampato {time.strftime('%d/%m/%Y')}"
                             " · ☐ = cavo tirato", font=F["s"], fill="#444444")
@@ -417,7 +419,7 @@ def _foglio(items, disegna, cols=3, rows=8):
     pagine = []
     for i0 in range(0, len(items), cols * rows):
         im = Image.new("RGB", (PW, PH), "white")
-        d = ImageDraw.Draw(im)
+        d = lingua.disegno(im)
         for j, it in enumerate(items[i0:i0 + cols * rows]):
             x, y = (j % cols) * lw, oy + (j // cols) * lh
             for a, b in (((x, y), (x + lw, y)), ((x, y), (x, y + lh))):

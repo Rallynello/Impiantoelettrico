@@ -1,0 +1,22 @@
+name: Prove automatiche
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  prove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: La versione in sw.js è aggiornata
+        run: python3 strumenti/versione.py --controlla
+      - run: npm install && npx playwright install --with-deps chromium
+        working-directory: prove
+      - run: npm test
+        working-directory: prove

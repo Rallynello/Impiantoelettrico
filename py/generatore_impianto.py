@@ -531,7 +531,7 @@ def db_progetto():
     dors = [d for d in dors if d[0] in box and d[1] in box]
     for p in pts:
         if p[6] not in box:
-            SENZA_CIRC.append((p[0], f"la scatola {p[6] or '(nessuna)'} non esiste: assegnala nell'editor"))
+            SENZA_CIRC.append((p[0], f"la scatola {p[6] or '(nessuna)'} non esiste"))
     ids = {p[0] for p in pts if p[6] in box}
     out = []
     for p in pts:
@@ -952,7 +952,7 @@ def righe_comandi_stella():
         rows.append([p[0], "tapparella" if t else "luce", p[7], strada(p[0]), "; ".join(com) or "solo app o scenari",
                      f"{mod}, uscita O{u}: {fili}", "; ".join(note)])
     return rows + [["(nessuna)", "luce" if ch["kind"] == "L" else "tapparella", ch["circ"], strada(ch["pu"]),
-                    f"{ch['pu']} tasto {ch['i'] + 1}", "pulsante", "pulsante da collegare nell'Editor"] for ch in canali if not ch["ut"]]
+                    f"{ch['pu']} tasto {ch['i'] + 1}", "pulsante", "pulsante da collegare sul disegno"] for ch in canali if not ch["ut"]]
 
 def a_pavimento():
     """True se tutti i tubi corrono a pavimento sotto il massetto (niente controsoffitto)."""
@@ -1359,6 +1359,12 @@ LUCI_T = ("L", "LED", "LC", "EM", "FAN", "PU", "PRS", "TIR", "T")
 PRESE_T = ("P", "PD", "AC", "CAL", "IND")
 CAVI_SELV = ("UTP", "Coax", "Allarme", "Bus Airzone", "Bus videocitofono", "Cavo casse", "HDMI", "Cavo LED")
 
+def solo_uscita_cavo(pid):
+    """Il punto ha solo un'uscita cavo: nessuna presa a spina da proteggere a 16 A."""
+    frutti = CONTENUTO.get(pid, ("-", []))[1]
+    return any(f["c"] == "USCITA" for f in frutti) and not any((CAT_F.get(f["c"]) or ("",) * 5)[3] == "presa" for f in frutti)
+
+
 def verifiche_norme(tubi, dv):
     """Righe [esito, regola, oggetto, dettaglio]; esito NO / ATTENZIONE / OK."""
     R = OrderedDict([
@@ -1388,7 +1394,7 @@ def verifiche_norme(tubi, dv):
         add("ATTENZIONE", "std", "-", a)
     for pid, motivo in SENZA_CIRC:
         add("NO", "circ", pid, f"{motivo}: il punto è ESCLUSO dal calcolo (tubi, cavi, cadute). "
-                               "Crea il circuito in ⚙ Standard e assegnalo nell'Editor")
+                               "Apri il punto sul disegno, scegli scatola e circuito e rifai Calcola")
     usati = defaultdict(list)
     for p in PUNTI:
         usati[p[7]].append(p)
@@ -1408,6 +1414,7 @@ def verifiche_norme(tubi, dv):
                 add("ATTENZIONE", "org", p[0], f"presa/utenza su {c} ({desc[:40]}), circuito quasi solo luci: verificare")
     for p in PUNTI:
         pid, t, circ = p[0], p[2], p[7]
+        cavo_fisso = t == "PD" and solo_uscita_cavo(pid)     # es. wallbox: collegata col suo cavo, senza presa
         cd = cond_punto(p)
         if not cd or circ not in CIRCUITI:
             continue
@@ -1416,13 +1423,13 @@ def verifiche_norme(tubi, dv):
         s = min(att, key=sezf)
         if IZ0[s] < In:
             add("NO", "iz", pid, f"calata {s} mm² (Iz {IZ0[s]:g} A) su {circ} protetto a {In} A")
-        if t in ("P", "PD") and In > 16:
+        if t in ("P", "PD") and not cavo_fisso and In > 16:
             alt = [c for c, v in CIRCUITI.items() if v[1] == 16 and usati.get(c)]
             add("NO", "prese", pid, f"presa 16 A su {circ} da {In} A: la presa non e' protetta dal sovraccarico. "
                 f"Spostarla su un circuito da 16 A" + (f" (es. {', '.join(alt[:3])})" if alt else ""))
         if sezf(s) < sezf("2,5" if t in ("P", "PD", "AC", "CAL") else "1,5"):
             add("NO", "sez", pid, f"calata {s} mm² sotto il minimo")
-        if t in ("P", "PD", "AC", "CAL") and sezf(s) > sezf(STD["sez_max_der"]):
+        if t in ("P", "PD", "AC", "CAL") and not cavo_fisso and sezf(s) > sezf(STD["sez_max_der"]):
             add("ATTENZIONE", "mors", pid, f"calata {s} mm²: i morsetti del frutto accettano di solito al massimo "
                 f"{STD['sez_max_der']} mm² (usare un morsetto di giunzione in scatola)")
     for tb in tubi:
@@ -1450,8 +1457,8 @@ def verifiche_norme(tubi, dv):
         comandate = {u for g in GRUPPI for u in g["ut"]}
         for p in PUNTI:
             if p[2] in CARICHI_LUCE + ("T",) and p[0] not in comandate and p[9] != "par":
-                add("ATTENZIONE", "cmd", p[0], "nessun comando collegato: nell'Editor selezionalo e premi «scegli "
-                    "l'interruttore» (senza comando la calata resta, ma manca il ritorno dal comando)")
+                add("ATTENZIONE", "cmd", p[0], "nessun comando collegato: aprilo sul disegno e premi «Scegli "
+                    "comando» (senza comando la calata resta, ma manca il ritorno dal comando)")
         for ch in CANALI:
             if ch["g"] is None:
                 add("ATTENZIONE", "cmd", f"{ch['pu']} #{ch['i'] + 1}",
@@ -2072,7 +2079,7 @@ def excel(tubi, dv, Lm, dvm, std_info=None):
         for ch in CANALI:
             if ch["g"] is None:
                 rows.append(["(nessuna)", "luce" if ch["kind"] == "L" else "tapparella", ch["circ"], P[ch["pu"]][6],
-                             f"{ch['pu']} #{ch['i'] + 1}", DISP_TXT[ch["disp"]], "comando da collegare nell'Editor"])
+                             f"{ch['pu']} #{ch['i'] + 1}", DISP_TXT[ch["disp"]], "comando da collegare sul disegno"])
         sheet(wsK, ["Utenze comandate", "Tipo", "Circuito", "Scatola di collegamento", "Comandi (pulsantiera #frutto)",
                     "Dispositivi", "Note"], rows, [28, 11, 9, 14, 34, 50, 40])
         wsK.append([])

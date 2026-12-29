@@ -1,0 +1,231 @@
+/* Prove automatiche: apre l'app in un browser (schermo di iPhone) e controlla che faccia quello che deve.
+   Tutte: node prove/prove.js    Solo alcune: node prove/prove.js wallbox backup */
+const { chromium, devices } = require("playwright");
+const http = require("http"), fs = require("fs"), path = require("path"), os = require("os"), assert = require("assert");
+const RADICE = path.resolve(__dirname, "..");
+const TIPI = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".wasm": "application/wasm", ".webmanifest": "application/manifest+json", ".png": "image/png" };
+
+/* come GitHub Pages: ogni file è dichiarato valido 10 minuti */
+function servi(radice) {
+  return new Promise(ok => {
+    const s = http.createServer((q, r) => {
+      const f = path.join(radice, decodeURIComponent(new URL(q.url, "http://x").pathname).replace(/\/$/, "/index.html"));
+      fs.readFile(f, (e, d) => {
+        if (e) { r.writeHead(404); return r.end(); }
+        r.writeHead(200, { "Content-Type": TIPI[path.extname(f)] || "application/octet-stream", "Content-Length": d.length, "Cache-Control": "max-age=600" });
+        r.end(d);
+      });
+    }).listen(0, "127.0.0.1", () => ok({ url: `http://127.0.0.1:${s.address().port}/`, chiudi: () => { s.closeAllConnections(); s.close(); } }));
+  });
+}
+let browser, URL_APP;
+async function apriApp(url = URL_APP) {
+  const c = await browser.newContext({ ...devices["iPhone 13"], deviceScaleFactor: 1, locale: "it-IT" }), p = await c.newPage();
+  p.setDefaultTimeout(20000);
+  p.errori = [];
+  p.on("pageerror", e => p.errori.push(e.message));
+  await p.goto(url);
+  await p.check("#bv-ok"); await p.click("#bv-via");
+  await p.waitForFunction(() => !document.querySelector("#foglio").classList.contains("aperto"));
+  return p;
+}
+const finito = p => p.waitForFunction(() => document.querySelector("#attesa").classList.contains("nascosto"), null, { timeout: 90000 });
+async function esempio(p) {
+  await p.click("#b-esempio");
+  await p.waitForFunction(() => App.st && document.querySelector("#editor").classList.contains("attivo") && document.querySelector("#attesa").classList.contains("nascosto"), null, { timeout: 90000 });
+}
+async function calcola(p) {
+  await p.click("#e-calcola");
+  await p.waitForFunction(() => document.querySelector("#risultati").classList.contains("attivo"), null, { timeout: 90000 });
+  assert(await p.evaluate(() => App.ris.ok), "il calcolo deve riuscire");
+}
+/* mette un elemento del menu «Altro» in mezzo al soggiorno, con un tocco sul disegno */
+const metti = (p, nome) => p.evaluate(nome => {
+  const [t, , o] = ALTRO.find(a => a[1] === nome), ed = App.editor, r = App.st.locali.find(l => l.nome === "Soggiorno"), q = ed.cv.getBoundingClientRect();
+  const prima = new Set(App.st.punti.map(x => x.id));
+  scegliStrumento(t, o);
+  const [x, y] = ed.w2s((r.x0 + r.x1) / 2 + 50, (r.y0 + r.y1) / 2 + 40);
+  for (const e of ["pointerdown", "pointerup"]) ed.cv.dispatchEvent(new PointerEvent(e, { clientX: x + q.left, clientY: y + q.top, pointerId: 1, bubbles: true }));
+  scegliStrumento("sel"); chiudiFoglio();
+  return App.st.punti.find(x => !prima.has(x.id)).id;
+}, nome);
+const verifiche = (p, id) => p.evaluate(id => Norme.tutte(App.ris.fogli).filter(v => (v.ogg + " " + v.det).includes(id)).map(v => `${v.esito} ${v.regola}: ${v.det}`), id);
+const dammiFile = async (p, bottone, file) => { const [f] = await Promise.all([p.waitForEvent("filechooser"), p.click(bottone)]); await f.setFiles(file); };
+const testoFoglio = async p => { await p.waitForSelector("#foglio.aperto"); return p.innerText("#foglio-corpo"); };
+const inMemoria = (nome, testo) => ({ name: nome, mimeType: "application/octet-stream", buffer: Buffer.from(testo) });
+
+const PROVE = {
+  /* ---- calcolo ---- */
+  async calcolo() {
+    const p = await apriApp(); await esempio(p); await calcola(p);
+    const righe = await p.evaluate(() => App.ris.fogli["Circuiti e cadute"].filter(r => r && /^C\d/.test(r[0] || "")));
+    assert.strictEqual(righe.length, 9);
+    const n = v => +String(v).replace(",", ".");
+    for (const r of righe) {   // caduta di tensione rifatta con la formula, senza usare il motore
+      const dv = 200 * 0.0225 * n(r[3]) * (n(r[7]) / n(r[4]) + n(r[8]) / n(r[5])) / 230;
+      assert(Math.abs(dv - n(r[9])) < 0.03, `${r[0]}: ${r[9]} % invece di ${dv.toFixed(2)} %`);
+    }
+    assert.deepStrictEqual(await p.evaluate(() => Norme.tutte(App.ris.fogli).filter(v => v.esito === "NO").map(v => v.regola)), []);
+    assert.deepStrictEqual(p.errori, []);
+  },
+  async domotico() {
+    const p = await apriApp(); await esempio(p);
+    await p.evaluate(() => App.editor.cambia(() => { App.st.sistema = "stella"; })); await calcola(p);
+    assert(await p.evaluate(() => App.ris.fogli.Comandi.length > 3)); assert.deepStrictEqual(p.errori, []);
+  },
+  async wallbox() {
+    const p = await apriApp(); await esempio(p);
+    const id = await metti(p, "Ricarica auto (wallbox)"); await calcola(p);
+    assert.strictEqual(await p.evaluate(id => App.st.circuiti.find(c => c.id === App.st.punti.find(x => x.id === id).circuito).In_A, id), 32);
+    const v = (await verifiche(p, id)).filter(x => /presa 16 A|morsetti/.test(x));
+    assert.deepStrictEqual(v, [], "la wallbox non è una presa");
+    // una presa vera sullo stesso circuito da 32 A deve invece essere bocciata
+    await p.evaluate(id => { mostra("editor"); App.editor.cambia(() => { App.st.punti.find(x => x.id === id).frutti = [{ c: "SCHUKO", f: "" }]; }); }, id);
+    await calcola(p);
+    assert((await verifiche(p, id)).some(x => /^NO .*presa 16 A/.test(x)), "una presa a 32 A va segnalata");
+  },
+  async termostato() {
+    const p = await apriApp(); await esempio(p);
+    const id = await metti(p, "Termostato a bus (Airzone)"); await calcola(p);
+    assert(await p.evaluate(id => App.st.punti.find(x => x.id === id).box, id), "deve avere una scatola");
+    assert.deepStrictEqual((await verifiche(p, id)).filter(x => x.startsWith("NO")), []);
+    assert(await p.evaluate(id => App.ris.cantiere.tubi.some(t => t.b === id && /Airzone/.test(t.cavi)), id), "deve avere tubo e cavo");
+  },
+  async terra() {
+    const p = await apriApp(); await esempio(p); await calcola(p);
+    const limite = () => p.evaluate(() => Collaudo.limiteTerra().reMax);
+    const prima = await limite();
+    assert.strictEqual(await p.evaluate(() => !!App.st.quadro), false, "la proposta non va salvata da sola");
+    await p.evaluate(() => apriQuadro());
+    assert.deepStrictEqual([prima, await limite()], [1666, 1666]);
+  },
+  /* ---- file ---- */
+  async backup() {
+    const p = await apriApp(); await esempio(p); await calcola(p);
+    await p.evaluate(() => { navigator.canShare = undefined; return salvaOra().then(home); });
+    const [d] = await Promise.all([p.waitForEvent("download"), p.click("#b-backup")]), f = await d.path();
+    const stato = q => q.evaluate(() => Archivio.tutti().then(l => JSON.stringify(l[0].stato)));
+    const q = await apriApp(); await dammiFile(q, "#b-ripristina", inMemoria("b.json", fs.readFileSync(f)));
+    assert.match(await testoFoglio(q), /1 progetto aggiunto/);
+    assert.strictEqual(await stato(q), await stato(p));
+
+    // lo stesso backup, preparato per far eseguire codice: ogni testo e ogni numero porta con sé un pezzo di pagina
+    const b = JSON.parse(fs.readFileSync(f)), X = "\"><img src=x data-ostile onerror=\"window.ostile=1\">";
+    const chiave = /^(id|c|key|tipo|t|__b64|fase|cat|da|a|box|circuito|ruolo|firma)$/;
+    const guasta = v => { for (const k in v) { if (v[k] && typeof v[k] === "object") { if (!v[k].__b64) guasta(v[k]); } else if (["string", "number"].includes(typeof v[k]) && !chiave.test(k) && !/^(x|y|z|x0|y0|x1|y1|aggiornato|larg|alt|sistema|posa)$/.test(k) && !(Array.isArray(v) && typeof v[k] === "number")) v[k] = v[k] + X; } };
+    const s = b.progetti[0], r = b.risultati[0]; s.id = s.stato.id = r.id = "ostile";
+    for (const l of s.stato.locali) l.nome += X;
+    for (const x of [...s.stato.punti, ...s.stato.scatole]) { x.descrizione += X; x.modello = X; if (x.locale) x.locale += X; }
+    guasta(s.stato.circuiti); s.nome += X; guasta(r.cantiere); r.report = [X];
+    for (const k in r.fogli) for (const riga of r.fogli[k]) if (Array.isArray(riga)) riga.forEach((c, i) => { if (i && typeof c === "string") riga[i] = c + X; });
+    const o = await apriApp(); await dammiFile(o, "#b-ripristina", inMemoria("o.json", JSON.stringify(b))); await testoFoglio(o);
+    const trovati = await o.evaluate(async () => {
+      const dove = [], prova = async (n, f) => {
+        try { await f(); } catch (e) { /* un dato assurdo può fermare una schermata: conta solo che non esegua niente */ }
+        await new Promise(r => setTimeout(r, 40));
+        if (window.ostile || document.querySelector("[data-ostile]")) dove.push(n);
+        window.ostile = 0; document.querySelectorAll("[data-ostile]").forEach(x => x.remove());
+      };
+      await prova("home", home); await prova("apri", () => apri("ostile"));
+      await prova("circuiti", circuiti); await prova("circuito", () => modificaCircuito(0)); await prova("cerca", cercaNelDisegno); await prova("impostazioni", impostazioni);
+      for (const t of new Set(App.st.punti.map(x => x.tipo))) await prova("punto " + t, () => pannelloPunto(App.st.punti.find(x => x.tipo === t)));
+      await prova("scatola", () => pannelloBox(App.st.scatole[2])); await prova("stanza", () => nomeStanza(App.st.locali[0], App.st.locali[0]));
+      for (const [k] of SCHEDE) await prova("risultati " + k, () => { schedaAttiva = k; mostraRisultati(); });
+      await prova("quadro", apriQuadro); await prova("cantiere", apriCantiere);
+      for (const k of ["mappa", "tubi", "cavi", "etichette", "collaudo"]) await prova("cantiere " + k, () => schedaCantiere(k));
+      for (const t of Cantiere.dati().tubi.slice(0, 3)) await prova("tubo", () => document.querySelector("[data-tubo]") || schedaCantiere("tubi"));
+      return dove;
+    });
+    assert.deepStrictEqual(trovati, [], "schermate che eseguono codice arrivato da un file");
+  },
+  async fileSbagliati() {
+    const p = await apriApp();
+    for (const [nome, testo, atteso] of [["foto.zip", "ciao", /non è un progetto/], ["vuoto.zip", "", /non è un progetto/], ["rotto.zip", "PK\x03\x04 rotto", /rovinato o incompleto/]]) {
+      await p.setInputFiles("#file-importa", inMemoria(nome, testo));
+      await p.waitForSelector("#foglio.aperto", { timeout: 90000 }); await finito(p);
+      const t = await testoFoglio(p);
+      assert.match(t, atteso, nome); assert.doesNotMatch(t, /Traceback|File "/, nome);
+      await p.click("#foglio .bottone.primario");
+    }
+    await dammiFile(p, "#b-ripristina", inMemoria("x.json", "{}")); assert.match(await testoFoglio(p), /non è un backup/);
+    assert.strictEqual(await p.evaluate(() => Archivio.tutti().then(l => l.length)), 0);
+  },
+  /* ---- salvataggio e aggiornamenti ---- */
+  async chiusura() {
+    const p = await apriApp(); await esempio(p);
+    // la ricarica parte subito dopo la modifica, ma fuori da evaluate: altrimenti la pagina sparisce prima della risposta
+    const ricaricata = () => p.waitForEvent("load");
+    let carica = ricaricata();
+    await p.evaluate(() => { App.editor.cambia(() => { App.st.punti[0].descrizione = "ULTIMA"; }); setTimeout(() => location.reload()); });
+    await carica;
+    await p.waitForSelector(".scheda-progetto");
+    assert.strictEqual(await p.evaluate(() => Archivio.tutti().then(l => l[0].stato.punti[0].descrizione)), "ULTIMA");
+    // una bozza più vecchia dell'archivio non deve cancellare il lavoro nuovo
+    carica = ricaricata();
+    await p.evaluate(async () => { const [r] = await Archivio.tutti(); localStorage.setItem("ie-bozza", JSON.stringify({ id: r.id, nome: "vecchio", aggiornato: r.aggiornato - 1, stato: {} })); setTimeout(() => location.reload()); });
+    await carica;
+    await p.waitForSelector(".scheda-progetto");
+    assert.notStrictEqual(await p.evaluate(() => Archivio.tutti().then(l => l[0].nome)), "vecchio");
+  },
+  async aggiornamento() {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "impianto-"));
+    fs.cpSync(RADICE, dir, { recursive: true, filter: f => !/node_modules|\.git$/.test(f) });
+    const s = await servi(dir);
+    try {
+      const p = await apriApp(s.url);
+      await p.waitForFunction(() => Motore.pronto, null, { timeout: 90000 });
+      await p.reload(); await p.waitForFunction(() => navigator.serviceWorker.controller);
+      fs.appendFileSync(path.join(dir, "js/aiuto.js"), "\nwindow.NUOVA = 1;");
+      const sw = path.join(dir, "sw.js"); fs.writeFileSync(sw, fs.readFileSync(sw, "utf8").replace(/VERSIONE = "\w+"/, 'VERSIONE = "aaaaaaaaaa"'));
+      await p.evaluate(() => navigator.serviceWorker.getRegistration().then(r => r.update()));
+      for (let i = 0; ; i++) {   // la cache vecchia sparisce quando la versione nuova è attiva
+        const k = await p.evaluate(() => caches.keys());
+        if (k.filter(x => /^impianto-[0-9a-f]{10}$/.test(x)).join() === "impianto-aaaaaaaaaa") break;
+        assert(i < 100, "la versione nuova non si è attivata"); await p.waitForTimeout(100);
+      }
+      await p.reload();
+      assert.strictEqual(await p.evaluate(() => window.NUOVA), 1, "dopo l'aggiornamento devono arrivare i file nuovi");
+    } finally { s.chiudi(); fs.rmSync(dir, { recursive: true, force: true }); }
+  },
+  async senzaRete() {
+    const p = await apriApp();
+    await p.waitForFunction(() => /senza rete/.test(document.querySelector("#stato-app").textContent), null, { timeout: 90000 });
+    await p.context().setOffline(true); await p.reload(); await esempio(p); await calcola(p);
+  },
+  /* ---- VoiceOver ---- */
+  async nomi() {
+    const p = await apriApp();
+    assert(!/user-scalable=no|maximum-scale/.test(await p.getAttribute("meta[name=viewport]", "content")), "lo zoom deve essere permesso");
+    const senza = () => p.evaluate(() => [...document.querySelectorAll("input:not([hidden]), select, textarea")]
+      .filter(x => x.offsetParent && !(x.labels && x.labels.length) && !x.getAttribute("aria-label")).map(x => x.id || x.outerHTML.slice(0, 80)));
+    const foglio = async n => { await p.waitForTimeout(60); assert.deepStrictEqual(await senza(), [], n); if (await p.evaluate(() => document.querySelector("#foglio").classList.contains("aperto"))) assert(await p.getAttribute("#foglio", "aria-label"), n); };
+    await p.click("#b-nuovo"); await foglio("nuovo progetto"); await p.evaluate(() => chiudiFoglio());
+    assert(await p.evaluate(() => document.querySelector("#foglio").inert), "un pannello chiuso non si deve leggere");
+    await esempio(p); await calcola(p);
+    await p.evaluate(() => mostra("editor"));
+    for (const f of ["impostazioni()", "modificaCircuito(0)", "cercaNelDisegno()", "sceltaAltro()", "CEI.scheda()", "pannelloPunto(App.st.punti[0])", "pannelloBox(App.st.scatole[2])", "nomeStanza(App.st.locali[0], App.st.locali[0])"]) { await p.evaluate(f); await foglio(f); }
+    for (const k of ["spesa", "com", "ver"]) { await p.evaluate(k => { schedaAttiva = k; mostraRisultati(); }, k); await foglio(k); }
+    await p.evaluate(() => apriQuadro()); await foglio("quadro");
+    await p.evaluate(() => { apriCantiere(); schedaCantiere("tubi"); }); await foglio("tubi");
+    await p.evaluate(() => schedaCantiere("collaudo")); await foglio("collaudo");
+    assert.deepStrictEqual(p.errori, []);
+  },
+};
+
+(async () => {
+  const chieste = process.argv.slice(2), nomi = Object.keys(PROVE).filter(n => !chieste.length || chieste.includes(n));
+  if (!nomi.length) { console.error("Prove disponibili:", Object.keys(PROVE).join(", ")); process.exit(1); }
+  const s = await servi(RADICE); URL_APP = s.url;
+  browser = await chromium.launch();
+  let male = 0; const coda = [...nomi];
+  await Promise.all(Array.from({ length: 3 }, async () => {   // tre alla volta
+    for (let n; (n = coda.shift());) {
+      const t = Date.now();
+      try { await PROVE[n](); console.log(`✓ ${n} (${((Date.now() - t) / 1000).toFixed(1)} s)`); }
+      catch (e) { male++; console.log(`✗ ${n}\n${String(e.stack || e).split("\n").slice(0, 25).join("\n")}`); }
+    }
+  }));
+  await browser.close(); s.chiudi();
+  console.log(male ? `${male} prove su ${nomi.length} non riuscite` : `Tutte le ${nomi.length} prove riuscite`);
+  process.exit(male ? 1 : 0);
+})();

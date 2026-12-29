@@ -10,6 +10,7 @@ import runpy
 import shutil
 import sqlite3
 import zipfile
+import zlib
 
 S_PX = 73.8
 BASE = "/progetti"
@@ -350,24 +351,44 @@ def esporta_zip(st_json, piantina=None):
     return out
 
 
+NON_PROGETTO = "Questo file non è un progetto di Impianto elettrico. Scegli lo .zip creato con «Esporta per PC» o un progetto.db."
+
+
+def _progetto_valido(db):
+    """Vero se il file è un database con le tabelle di un progetto (un file vuoto per SQLite è un database valido)."""
+    try:
+        con = sqlite3.connect(db)
+        try:
+            tab = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        finally:
+            con.close()
+    except sqlite3.DatabaseError:
+        return False
+    return {"meta", "punti", "scatole", "locali"} <= tab
+
+
 def importa(dati, pid):
     """Apre uno .zip esportato dal programma per PC (o un progetto.db). Ritorna JSON {stato, piantina}."""
     folder = cartella(pid)
     shutil.rmtree(folder, ignore_errors=True)
     os.makedirs(folder)
-    dati = _dati(dati)
+    dati = _dati(dati) or b""
+    db = os.path.join(folder, "progetto.db")
     if dati[:2] == b"PK":
-        with zipfile.ZipFile(io.BytesIO(dati)) as z:
-            for n in z.namelist():
-                base = os.path.basename(n)
-                if base in ("progetto.db", "piantina.png", "piantina.jpg", "piantina.jpeg"):
-                    with open(os.path.join(folder, base), "wb") as fh:
-                        fh.write(z.read(n))
+        try:
+            with zipfile.ZipFile(io.BytesIO(dati)) as z:
+                for n in z.namelist():
+                    base = os.path.basename(n)
+                    if base in ("progetto.db", "piantina.png", "piantina.jpg", "piantina.jpeg"):
+                        with open(os.path.join(folder, base), "wb") as fh:
+                            fh.write(z.read(n))
+        except (zipfile.BadZipFile, zlib.error, EOFError):
+            raise ValueError("Il file .zip è rovinato o incompleto: prova a esportarlo di nuovo.") from None
     else:
-        with open(os.path.join(folder, "progetto.db"), "wb") as fh:
+        with open(db, "wb") as fh:
             fh.write(dati)
-    if not os.path.exists(os.path.join(folder, "progetto.db")):
-        raise ValueError("nel file non c'è un progetto.db")
+    if not os.path.exists(db) or not _progetto_valido(db):
+        raise ValueError(NON_PROGETTO)
     _genera(folder)       # aggiorna lo schema se il progetto è di una versione precedente
     st = json.loads(leggi(folder))
     pl = next((os.path.join(folder, f) for f in ("piantina.jpeg", "piantina.jpg", "piantina.png")

@@ -1,5 +1,5 @@
 /* Funzionamento senza rete: l'app e il motore di calcolo restano nel telefono dopo la prima apertura. */
-const VERSIONE = "c5578d25d8";
+const VERSIONE = "f85ac3bc1e";
 const CACHE = "impianto-" + VERSIONE;
 // librerie grandi che cambiano di rado: cache separata, sopravvive agli aggiornamenti dell'app (si scaricano una volta sola)
 const CACHE_LIB = "impianto-lib-pyodide-0.26.4-pdfjs-3.11.174";
@@ -29,8 +29,10 @@ async function completaLib(daRete) {
     if (daRete) { try { const r = await fetch(u); if (r.ok) await lib.put(u, r); } catch (e) { /* senza rete: riprova la prossima volta */ } }
   }
 }
+// «reload»: i file nuovi arrivano dalla rete. Senza, il browser darebbe quelli tenuti in memoria (il sito li dichiara validi 10
+// minuti) e la versione nuova resterebbe con dentro i file vecchi
 self.addEventListener("install", e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILE)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILE.map(f => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", e => {
   e.waitUntil(completaLib(false)

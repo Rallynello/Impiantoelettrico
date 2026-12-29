@@ -325,9 +325,10 @@ const Logica = {
     const r = st.locali.find(r => r.nome === nome);
     return !!r && Stanza.contiene(r, x, y, 20);
   },
-  famiglia(tipo) { return tipo === "TZ" ? ["AZ"] : categoria(tipo) === "S" ? ["SS", "CM"] : ["SD", "Q"]; },
+  /* il termostato a bus va alla centrale AZ, se il progetto ne ha una; altrimenti è un segnale come gli altri */
+  famiglia(tipo, st) { return tipo === "TZ" && st.scatole.some(b => b.tipo === "AZ") ? ["AZ"] : categoria(tipo) === "S" ? ["SS", "CM"] : ["SD", "Q"]; },
   boxMigliore(st, p) {
-    const fam = Logica.famiglia(p.tipo), cand = st.scatole.filter(b => fam.includes(b.tipo));
+    const fam = Logica.famiglia(p.tipo, st), cand = st.scatole.filter(b => fam.includes(b.tipo));
     if (!cand.length) return "";
     // conta la strada del tubo; passare in un'altra stanza (un muro da forare) vale come 1,2 m in più, arrivare
     // direttamente al quadro da un'altra stanza 3 m: così conviene solo quando il tubo si accorcia davvero

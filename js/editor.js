@@ -501,7 +501,9 @@ class Editor {
     const ro = new ResizeObserver(() => this.ridimensiona());
     ro.observe(canvas.parentElement);
     ["pointerdown", "pointermove", "pointerup", "pointercancel"].forEach(ev => canvas.addEventListener(ev, e => this[ev](e)));
-    canvas.addEventListener("wheel", e => { e.preventDefault(); this.zoomA(e.offsetX, e.offsetY, e.deltaY < 0 ? 1.15 : 1 / 1.15); }, { passive: false });
+    // presa persa senza sollevamento (gesti di sistema dell'iPad): il dito non deve restare «appoggiato»
+    canvas.addEventListener("lostpointercapture", e => { if (this.puntatori.has(e.pointerId)) this.pointercancel(e); });
+    canvas.addEventListener("wheel", e => { e.preventDefault(); this.zoomA(e.offsetX, e.offsetY, Math.max(0.8, Math.min(1.25, Math.exp(-e.deltaY * (e.deltaMode ? 0.045 : 0.0014))))); }, { passive: false });
   }
 
   carica(st) {
@@ -696,12 +698,23 @@ class Editor {
 
   /* --- ricerca dell'oggetto sotto il dito --- */
   trova(sx, sy) {
-    const st = this.st, R = 22;
-    let best = null, d = R * R;
-    const prova = (t, id, x, y) => { const [X, Y] = this.w2s(x, y); const dd = (X - sx) ** 2 + (Y - sy) ** 2; if (dd < d) { d = dd; best = { t, id }; } };
-    st.scatole.forEach(b => prova("b", b.id, b.x, b.y));
-    st.punti.forEach(p => prova("p", p.id, p.x, p.y));
-    if (best) return best;
+    const st = this.st, R = 22, vicini = [];
+    const prova = (t, id, x, y) => { const [X, Y] = this.w2s(x, y), d = Math.hypot(X - sx, Y - sy); if (d < R) vicini.push({ t, id, d }); };
+    const c = this.collega, p0 = c && (c.luce ? st.punti.find(p => p.id === c.luce) : null);
+    if (c) {   // collegando i comandi vince l'elemento che si può collegare, anche se un altro è un po' più vicino
+      const T_ = c.kind === "T" || (p0 && p0.tipo === "T");
+      st.punti.filter(p => (c.luce ? p.tipo === "PU" : T_ ? p.tipo === "T" : CARICHI_LUCE.includes(p.tipo))).forEach(p => prova("p", p.id, p.x, p.y));
+    }
+    if (!vicini.length) {
+      st.scatole.forEach(b => prova("b", b.id, b.x, b.y));
+      st.punti.forEach(p => prova("p", p.id, p.x, p.y));
+    }
+    if (vicini.length) {
+      vicini.sort((a, b) => a.d - b.d);
+      const [{ t, id, d }] = vicini;
+      // elementi uno sull'altro: il disegno non li distingue, il tocco successivo passa a quello sotto
+      return { t, id, sovrapposti: vicini.filter(v => v.d - d < 6).map(v => ({ t: v.t, id: v.id })) };
+    }
     const r = this.sel && this.sel.t === "r" && this.oggetto(this.sel);
     if (r && !r.pt) {
       const ang = [["x0", "y0"], ["x1", "y0"], ["x0", "y1"], ["x1", "y1"]];
@@ -724,18 +737,31 @@ class Editor {
 
   /* --- gesti --- */
   pos(e) { const r = this.cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+  /* quanto può scivolare un tocco prima di diventare trascinamento: il polpastrello si allarga e su iPad scivola
+     facilmente di una decina di pixel, il mouse no */
+  static SCARTO = { touch: 16, pen: 10 };
   pointerdown(e) {
-    this.cv.setPointerCapture(e.pointerId);
+    // Apple Pencil: la mano appoggiata sullo schermo non conta. Nuovo primo dito: quelli rimasti in memoria non ci sono più
+    if (e.pointerType === "touch" && this.penna != null && this.puntatori.has(this.penna)) return;
+    if (this.puntatori.size && (e.pointerType === "pen" || (e.pointerType === "touch" && e.isPrimary))) { this.interrompi(); this.puntatori.clear(); }
+    this.penna = e.pointerType === "pen" ? e.pointerId : null;
     const [x, y] = this.pos(e);
     this.puntatori.set(e.pointerId, { x, y });
-    if (this.puntatori.size === 2) {
-      const [a, b] = [...this.puntatori.values()];
-      this.gesto = { tipo: "pinch", d: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 };
-      this.bozza = null;
-      return;
-    }
+    try { this.cv.setPointerCapture(e.pointerId); } catch (_) { /* dito già sollevato */ }
+    if (this.puntatori.size === 2) { this.interrompi(); this.iniziaPinch(); return; }
     if (this.puntatori.size > 2) return;
-    this.gesto = { tipo: "forse", x0: x, y0: y, x, y, bersaglio: this.trova(x, y), t0: Date.now() };
+    this.gesto = { tipo: "forse", x0: x, y0: y, x, y, bersaglio: this.trova(x, y), scarto: Editor.SCARTO[e.pointerType] || 7 };
+  }
+  iniziaPinch() {
+    const [a, b] = [...this.puntatori.values()];
+    this.gesto = { tipo: "pinch", d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 };
+  }
+  /* il gesto in corso finisce qui: uno spostamento già fatto resta valido (e si può annullare), un disegno a metà si butta */
+  interrompi() {
+    const g = this.gesto;
+    this.gesto = null;
+    if (g && ["sposta", "vertice", "angolo"].includes(g.tipo)) this.concludi(g, "pointercancel");
+    this.bozza = this.riga = this.lente = this.poliMira = null;
   }
   pointermove(e) {
     if (!this.puntatori.has(e.pointerId)) return;
@@ -745,13 +771,13 @@ class Editor {
     if (!g) return;
     if (g.tipo === "pinch" && this.puntatori.size >= 2) {
       const [a, b] = [...this.puntatori.values()];
-      const d = Math.hypot(a.x - b.x, a.y - b.y), cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+      const d = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
       this.ox += cx - g.cx; this.oy += cy - g.cy;
       this.zoomA(cx, cy, d / g.d);
       Object.assign(g, { d, cx, cy });
       return;
     }
-    if (g.tipo === "forse" && Math.hypot(x - g.x0, y - g.y0) > 7) {
+    if (g.tipo === "forse" && Math.hypot(x - g.x0, y - g.y0) > g.scarto) {
       const b = g.bersaglio;
       if (this.strumento === "stanza" && this.modoStanza === "punti") {
         if (!this.poli) this.poli = [];
@@ -767,7 +793,9 @@ class Editor {
       else if (this.strumento === "stanza" && this.modoStanza !== "tocca") g.tipo = "stanza";
       else if (this.strumento === "sel" && !this.collega && b && ["p", "b", "z"].includes(b.t)) {
         // mentre si trascina la piantina resta libera: niente pannello, si apre solo toccando l'elemento
-        g.tipo = "sposta"; g.prima = Logica.clona(this.st); g.metri = Logica.metri(this.st);
+        g.tipo = "sposta"; const o = this.oggetto(b), [px, py] = this.s2w(g.x0, g.y0);
+        g.dx = o.x - px; g.dy = o.y - py;   // l'elemento segue il dito da dove era, senza saltarci sotto
+        g.prima = Logica.clona(this.st); g.metri = Logica.metri(this.st);
         this.undo.push(JSON.stringify(this.datiStato())); this.redo = []; this.sel = { t: b.t, id: b.id };
         this.cb.mossa && this.cb.mossa({ fase: "inizio" });
       } else if (this.strumento === "sel" && b && b.t === "angolo") {
@@ -789,7 +817,7 @@ class Editor {
     else if (g.tipo === "sposta") {
       const o = this.oggetto(g.bersaglio);
       const [wx, wy] = this.s2w(x, y);
-      o.x = Math.round(wx); o.y = Math.round(wy);
+      o.x = Math.round(wx + g.dx); o.y = Math.round(wy + g.dy);
       if (g.bersaglio.t === "p" && Logica.auto(this.st)) {
         const loc = Logica.locale(this.st, o.x, o.y); if (loc !== o.locale) o.locale = loc;
       }
@@ -816,20 +844,25 @@ class Editor {
     g.x = x; g.y = y;
   }
   pointerup(e) {
-    this.puntatori.delete(e.pointerId);
+    if (!this.puntatori.delete(e.pointerId)) return;
     const g = this.gesto;
     if (!g) return;
     if (g.tipo === "pinch") {   // tolto un dito dopo lo zoom, con l'altro si continua a scorrere la mappa
       if (this.puntatori.size === 1) { const [q] = this.puntatori.values(); this.gesto = { tipo: "pan", x: q.x, y: q.y }; }
-      else if (!this.puntatori.size) this.gesto = null;
+      else if (this.puntatori.size) this.iniziaPinch();   // restano due dita: si riparte dalla loro distanza, senza scatti
+      else this.gesto = null;
       this.limita(); this.disegna();
       return;
     }
     this.gesto = null;
+    this.concludi(g, e.type === "pointerup" ? "pointerup" : "pointercancel");
+  }
+  pointercancel(e) { this.pointerup(e); }
+  concludi(g, evento) {
     this.lente = null;
     const riga = this.riga; this.riga = null;
-    if (g.tipo === "taglio") { this.disegna(); if (riga && e.type === "pointerup") this.cb.taglio(...riga); return; }
-    if (e.type === "pointercancel" && g.tipo !== "sposta") { if (g.tipo === "mira") { this.poliMira = null; this.disegna(); } return; }
+    if (g.tipo === "taglio") { this.disegna(); if (riga && evento === "pointerup") this.cb.taglio(...riga); return; }
+    if (evento === "pointercancel" && !["sposta", "vertice", "angolo"].includes(g.tipo)) { this.poliMira = this.bozza = null; this.disegna(); return; }
     if (g.tipo === "mira") { const q = this.poliMira; this.poliMira = null; if (q) this.poliAggiungi(q); else this.disegna(); return; }
     if (g.tipo === "vertice") {
       const r = this.oggetto({ t: "r", id: g.bersaglio.id });
@@ -884,6 +917,10 @@ class Editor {
     if (t === "sel" || t === "stanza") {
       if (b && (b.t === "angolo" || b.t === "vertice")) return;
       if (b && b.t === "meta") return this.seleziona({ t: "r", id: b.id });
+      if (b && b.sovrapposti && this.sel) {
+        const i = b.sovrapposti.findIndex(v => v.t === this.sel.t && v.id === this.sel.id);
+        if (i >= 0) b = b.sovrapposti[(i + 1) % b.sovrapposti.length];
+      }
       return this.seleziona(b ? { t: b.t, id: b.id } : null);
     }
     if (t === "SD" || t === "SS") {

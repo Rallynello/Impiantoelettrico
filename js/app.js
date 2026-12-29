@@ -824,11 +824,13 @@ function inquadra(s) {
   const k = Math.min(ed.k, (R - L) / Math.max(1, x1 - x0), (B - T) / Math.max(1, y1 - y0));
   const ox = (L + R) / 2 - (x0 + x1) / 2 * k, oy = (T + B) / 2 - (y0 + y1) / 2 * k;
   const da = [ed.k, ed.ox, ed.oy], t0 = performance.now();
+  const giro = App.giroVista = (App.giroVista || 0) + 1;   // un nuovo tocco ferma lo scorrimento di prima
   const passo = t => {
+    if (giro !== App.giroVista || ed.gesto) return;
     const u = Math.min(1, (t - t0) / 220), e = 1 - (1 - u) ** 3;
     ed.k = da[0] + (k - da[0]) * e; ed.ox = da[1] + (ox - da[1]) * e; ed.oy = da[2] + (oy - da[2]) * e;
     ed.disegna();
-    if (u < 1 && !ed.gesto) requestAnimationFrame(passo);
+    if (u < 1) requestAnimationFrame(passo);
   };
   requestAnimationFrame(passo);
 }

@@ -369,8 +369,8 @@ async function stampaEtichette(tipo, soloDaFare) {
     if (soloDaFare && !chiavi.length) { attesa(false); return toast("Tutti i tubi sono già posati"); }
     const r = await Motore.chiama("etichette", { ...d, tipo, chiavi: JSON.stringify(chiavi) });
     attesa(false);
-    const nomi = { tubi: "Etichette_tubi", scatole: "Etichette_scatole", conduttori: "Bandierine_fili", tiratura: "Tiratura_cavi" };
-    await condividi(new Blob([r.pdf], { type: "application/pdf" }), `${nomeFile(App.rec.nome)}_${nomi[tipo]}.pdf`, nomi[tipo].replace("_", " "));
+    const nomi = { tubi: "Etichette tubi", scatole: "Etichette scatole", conduttori: "Bandierine fili", tiratura: "Tiratura cavi" };
+    await condividi(new Blob([r.pdf], { type: "application/pdf" }), `${nomeFile(App.rec.nome)}_${nomeFile(T(nomi[tipo]))}.pdf`, T(nomi[tipo]));
   } catch (e) { attesa(false); errore(e); }
 }
 function mostraEtichetta(t) {
@@ -387,7 +387,7 @@ function mostraEtichetta(t) {
         attesa(true, "Preparo l'etichetta…", 30);
         const r = await Motore.chiama("etichette", { ...(await datiMotore()), tipo: "tubi", chiavi: JSON.stringify([t.key]) });
         attesa(false);
-        await condividi(new Blob([r.pdf], { type: "application/pdf" }), `Etichetta_${t.num}.pdf`, `Etichetta ${t.num}`);
+        await condividi(new Blob([r.pdf], { type: "application/pdf" }), `${T("Etichetta")}_${t.num}.pdf`, `${T("Etichetta")} ${t.num}`);
       } catch (e) { attesa(false); errore(e); }
     }; } });
 }
@@ -530,5 +530,5 @@ ${App.st.circuiti.map(c => { const r = d.circ[c.id] || {}, e = Collaudo.esitoCir
 <h2>Differenziali</h2><table><tr><th>Dispositivo</th><th>Dati</th><th>Prova</th></tr>
 ${Collaudo.differenziali().map(x => `<tr><td>${esc(x.nome)}</td><td>${esc(x.sotto)}</td><td>${d.diff[x.k] === "ok" ? '<span class="ok">scatta</span>' : d.diff[x.k] === "ko" ? '<span class="ko">non scatta</span>' : "da fare"}</td></tr>`).join("")}</table>
 <div class="firma"><div>Eseguito da: ${esc(d.chi || "______________________")}</div><div>Firma: ______________________</div></div></html>`;
-  condividi(new Blob([Traduttore.documento(html)], { type: "text/html" }), `${nomeFile(App.rec.nome)}_Verbale_collaudo.html`, "Verbale di collaudo");
+  condividi(new Blob([Traduttore.documento(html)], { type: "text/html" }), `${nomeFile(App.rec.nome)}_${nomeFile(T("Verbale di collaudo"))}.html`, T("Verbale di collaudo"));
 }

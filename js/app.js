@@ -737,7 +737,7 @@ function nomeStanza(r, vecchio) {
   const st = App.st;
   foglio(`<h3>${vecchio ? "Stanza" : "Nuova stanza"}</h3>
     <div class="campo"><label>Nome</label><input type="text" id="s-nome" value="${esc(vecchio ? vecchio.nome : "")}" placeholder="Es. Soggiorno"></div>
-    <div class="gruppo-scelte">${NOMI_STANZE.map(n => `<button class="scelta" data-n="${n}">${n}</button>`).join("")}</div>
+    <div class="gruppo-scelte">${NOMI_STANZE.map(n => `<button class="scelta" data-n="${T(n)}">${n}</button>`).join("")}</div>
     ${vecchio ? `<div class="campo"><label>Tipo di stanza</label><select id="s-tipo">${opzioni(Object.entries(CLASSI_STANZA), vecchio.classe || "")}</select></div>
       <p class="descr" style="margin-top:8px">${testoDotazione(vecchio)}</p>` : ""}
     ${vecchio && vecchio.pt ? `<p class="descr" style="margin-top:12px">Stanza di forma libera · <b>${num(Stanza.area(vecchio) / S_PX / S_PX, 1)} m²</b><br>
@@ -840,7 +840,7 @@ function pannelloPunto(p) {
     extra = `<div class="segmenti" id="pp-l"><button data-v="SOFF" class="${p.contenitore !== "APPL" ? "attivo" : ""}">A soffitto</button><button data-v="APPL" class="${p.contenitore === "APPL" ? "attivo" : ""}">A parete</button></div>`;
   } else if (p.tipo === "PD") {
     extra = `<p class="descr" style="margin:12px 0 0">Per cosa è? Sceglilo per avere il circuito giusto (se non lo scegli va sulle prese della stanza).</p>
-      <div class="gruppo-scelte">${["Forno", "Lavastoviglie", "Frigorifero", "Lavatrice", "Asciugatrice", "Boiler"].map(n => `<button class="scelta" data-d="${n}">${n}</button>`).join("")}</div>`;
+      <div class="gruppo-scelte">${["Forno", "Lavastoviglie", "Frigorifero", "Lavatrice", "Asciugatrice", "Boiler"].map(n => `<button class="scelta" data-d="${T(n)}">${n}</button>`).join("")}</div>`;
   }
   let com = "";
   if (p.tipo === "PU") {
@@ -1169,7 +1169,7 @@ function modificaCircuito(i) {
       leggi();
       el.querySelectorAll("[data-p]").forEach(b => b.onclick = () => {
         const r = CIRC_PRONTI[+b.dataset.p];
-        $("#ci-d").value = r[0]; $("#ci-in").value = r[1]; $("#ci-t").value = r[2]; $("#ci-sd").value = r[3]; $("#ci-sr").value = r[4]; $("#ci-ib").value = r[5];
+        $("#ci-d").value = T(r[0]); $("#ci-in").value = r[1]; $("#ci-t").value = r[2]; $("#ci-sd").value = r[3]; $("#ci-sr").value = r[4]; $("#ci-ib").value = r[5];
         leggi();
       });
       $("#ci-ok").onclick = () => {
@@ -1192,7 +1192,7 @@ async function datiMotore() {
   const { _img, ...d } = App.st;
   const stato = JSON.stringify(d);
   const piantina = App.rec.piantina ? new Uint8Array(await App.rec.piantina.arrayBuffer()) : null;
-  return { stato, piantina };
+  return { stato, piantina, lingua: perMotore() };
 }
 function applica(nuovo) {
   const st = App.st;
@@ -1266,7 +1266,7 @@ $("#e-calcola").onclick = async () => {
     attesa(true, "Preparo i risultati…", 95);
     const file = {};
     for (const [n, b] of Object.entries(r.dati || {})) file[n] = new Blob([b], { type: n.endsWith(".png") ? "image/png" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
-    App.ris = { id: App.rec.id, data: Date.now(), ok: r.ok, log: r.log, fogli: r.fogli, file, report, spesa: (App.ris && App.ris.spesa) || {}, cantiere: r.cantiere || null };
+    App.ris = { id: App.rec.id, data: Date.now(), ok: r.ok, log: r.log, fogli: r.fogli, file, report, spesa: (App.ris && App.ris.spesa) || {}, cantiere: r.cantiere || null, lingua: Lingua.att, paese: Paese.codice() };
     if (r.cantiere && r.cantiere.tubi_num) {   // numeri dei tubi stabili tra un calcolo e l'altro (non serve annullarli)
       App.st.tubi_num = r.cantiere.tubi_num;
       await salvaOra();
@@ -1300,6 +1300,10 @@ function traduciStato(st) {
   const loc = n => (st.locali.find(r => r.nome === n) || {}).nuovo || T(n);
   for (const r of st.locali) { r.classe = r.classe || Dotazioni.classe(r); r.nuovo = T(r.nome); }
   st.nome = T(st.nome);
+  const ids = Object.fromEntries(st.scatole.map(b => { const [, pre, n] = /^(S[DS]-)(.+)$/.exec(b.id) || []; return [b.id, n ? pre + T(n).replace(/\W/g, "") : b.id]; }));
+  for (const b of st.scatole) b.id = ids[b.id];
+  for (const p of st.punti) p.box = ids[p.box] || p.box;
+  for (const d of st.dorsali) { d.da = ids[d.da] || d.da; d.a = ids[d.a] || d.a; }
   for (const p of st.punti) { p.descrizione = T(p.descrizione); p.locale = loc(p.locale); }
   for (const x of [...st.scatole, ...st.circuiti]) x.descrizione = T(x.descrizione);
   for (const r of st.locali) { r.nome = r.nuovo; delete r.nuovo; if (Lingua.att === "it") delete r.classe; }
@@ -1350,6 +1354,9 @@ function mostraRisultati() {
   if (App.ris.firma && App.ris.firma !== firma(App.st)) {
     el.insertAdjacentHTML("afterbegin", `<div class="avviso vecchi"><span>Hai cambiato il disegno: tubi, cavi e tavole sono del calcolo di prima.</span><button class="bottone primario piccolo" data-azione="ricalcola">Ricalcola</button></div>`);
   }
+  else if ((App.ris.lingua || "it") !== Lingua.att || (App.ris.paese || "IT") !== Paese.codice()) {
+    el.insertAdjacentHTML("afterbegin", `<div class="avviso vecchi"><span>Excel, tavole ed etichette sono ancora nella lingua o per il Paese di prima.</span><button class="bottone primario piccolo" data-azione="ricalcola">Ricalcola</button></div>`);
+  }
   if (schedaAttiva === "spesa") { attivaCerca(el, "label.voce", ".riquadro"); Spesa.lega(el, f); }
   if (schedaAttiva === "ver" && Paese.italia()) Norme.lega(el);
   el.querySelectorAll("[data-vai]").forEach(b => b.onclick = () => { schedaAttiva = b.dataset.vai; mostraRisultati(); });
@@ -1366,7 +1373,7 @@ $("#r-indietro").onclick = () => mostra("editor");
 $("#r-condividi").onclick = () => azioneRisultati("excel");
 function azioneRisultati(a) {
   const xl = App.ris.file["Computo_Impianto_PT_v2.xlsx"];
-  if (a === "excel" && xl) condividi(xl, nomeFile(App.rec.nome) + "_computo.xlsx", App.rec.nome);
+  if (a === "excel" && xl) condividi(xl, nomeFile(App.rec.nome) + `_${nomeFile(T("computo"))}.xlsx`, App.rec.nome);
   if (a === "zip") esporta();
   if (a === "editor") mostra("editor");
   if (a === "quadro") apriQuadro();

@@ -118,8 +118,8 @@ const Mancanti = {
     const st = App.st;
     if (!st.locali.length) return toast("Prima disegna le stanze: da lì capisco che cosa serve");
     const el = this.elenco(st);
-    if (!el.length) return foglio(`<h3>Non manca niente</h3><p class="descr">Prese, luci, TV, rete e citofono arrivano al minimo della norma per il livello scelto.</p><div class="azioni"><button class="bottone primario" onclick="chiudiFoglio()">OK</button></div>`);
-    foglio(`<h3>➕ Aggiungi ciò che manca</h3><p class="descr">Per arrivare al minimo della norma (CEI 64-8, livello ${Dotazioni.livello(st)}) aggiungo questi punti. Poi li trascini dove preferisci.</p>
+    if (!el.length) return foglio(`<h3>Non manca niente</h3><p class="descr">Prese, luci, TV, rete e citofono arrivano al minimo della norma ${Paese.italia() ? "" : "italiana "}per il livello scelto.</p><div class="azioni"><button class="bottone primario" onclick="chiudiFoglio()">OK</button></div>`);
+    foglio(`<h3>➕ Aggiungi ciò che manca</h3><p class="descr">Per arrivare al minimo della norma ${Paese.italia() ? "" : "italiana "}(CEI 64-8, livello ${Dotazioni.livello(st)}) aggiungo questi punti. Poi li trascini dove preferisci.</p>
       <div class="riquadro">${el.map(e => `<div class="voce"><div class="testo">${esc(this.testo(e))}</div></div>`).join("")}</div>
       <div class="azioni"><button class="bottone" onclick="chiudiFoglio()">Annulla</button><button class="bottone primario" id="mn-ok">Aggiungi</button></div>`, { dopo: () => {
       $("#mn-ok").onclick = () => {

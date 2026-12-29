@@ -154,10 +154,12 @@ const Spesa = {
     el.querySelectorAll("[data-acq] button").forEach(b => b.onclick = () => { Prezzi.impostaAcquisto(b.parentElement.dataset.acq, +b.dataset.v); rifai(); });
     el.querySelectorAll("[data-wago]").forEach(b => b.onclick = () => Wago.mostra());
     $("#sp-csv", el).onclick = () => {
-      const n = v => String(Math.round(v * 100) / 100).replace(".", ","), t = v => `"${String(v || "").replace(/"/g, '""')}"`;
-      const righe = [["Gruppo", "Materiale", "Dettaglio", "Quantità", "Unità", "Prezzo unitario €", "Totale €", "Fonte", "Data"].join(";"),
-        ...this.gruppi(f).flatMap(g => g.voci.map(v => [t(g.gruppo), t(v.nome), t(v.sotto), n(v.qta), v.unita, n(v.prezzo), n(v.totale), t(Prezzi.mio(v.chiave) ? "prezzo inserito a mano" : v.fonte ? v.fonte.url : "da verificare"), t(!Prezzi.mio(v.chiave) && v.fonte ? v.fonte.data : "")].join(";"))), `"Totale";;;;;;${n(this.totale(f))}`];
-      condividi(new Blob(["\ufeff" + righe.join("\r\n")], { type: "text/csv" }), nomeFile(App.rec.nome) + "_spesa.csv", "Lista della spesa");
+      // in inglese i fogli di calcolo vogliono la virgola tra le colonne e il punto nei decimali
+      const en = Lingua.att === "en", sep = en ? "," : ";", mon = Paese.dati().moneta;
+      const n = v => String(Math.round(v * 100) / 100).replace(".", en ? "." : ","), t = v => `"${mostrato(String(v || "")).replace(/"/g, '""')}"`;
+      const righe = [["Gruppo", "Materiale", "Dettaglio", "Quantità", "Unità", "Prezzo unitario", "Totale", "Fonte", "Data"].map((x, i) => t(x).replace(/"$/, [5, 6].includes(i) && mon ? ` ${mon}"` : '"')).join(sep),
+        ...this.gruppi(f).flatMap(g => g.voci.map(v => [t(g.gruppo), t(v.nome), t(v.sotto), n(v.qta), v.unita, v.prezzo ? n(v.prezzo) : "", v.prezzo ? n(v.totale) : "", t(Prezzi.mio(v.chiave) ? "prezzo inserito a mano" : v.fonte ? v.fonte.url : "da verificare"), t(!Prezzi.mio(v.chiave) && v.fonte ? v.fonte.data : "")].join(sep))), [t("Totale"), "", "", "", "", "", n(this.totale(f))].join(sep)];
+      condividi(new Blob(["\ufeff" + righe.join("\r\n")], { type: "text/csv" }), nomeFile(App.rec.nome) + `_${nomeFile(T("spesa"))}.csv`, T("Lista della spesa"));
     };
   },
 };

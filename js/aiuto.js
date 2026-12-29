@@ -125,7 +125,7 @@ const Backup = (() => {
       const blob = new Blob([JSON.stringify(dati)], { type: "application/json" });
       attesa(false);
       const d = new Date();
-      const fatto = await condividi(blob, `Backup_Impianto_${d.getFullYear()}-${due(d.getMonth() + 1)}-${due(d.getDate())}.json`, "Backup progetti impianto");
+      const fatto = await condividi(blob, `Backup_Impianto_${d.getFullYear()}-${due(d.getMonth() + 1)}-${due(d.getDate())}.json`, T("Backup progetti impianto"));
       if (!fatto) return;
       Mem.set(CHIAVI.backup, Date.now());
       toast(`Backup di ${progetti.length} ${progetti.length === 1 ? "progetto" : "progetti"} pronto: tienilo in File o iCloud Drive`, 3500);

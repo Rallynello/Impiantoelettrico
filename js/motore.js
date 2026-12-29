@@ -3,7 +3,7 @@
 const BASE = new URL("../", self.location).href;
 importScripts(BASE + "pyodide/pyodide.js");
 
-const FILE_PY = ["generatore_impianto.py", "modello.py", "proposta.py", "stampe_cantiere.py", "bridge.py"];
+const FILE_PY = ["generatore_impianto.py", "modello.py", "proposta.py", "stampe_cantiere.py", "bridge.py", "lingua.py"];
 const FONT = ["LiberationSans-Regular.ttf", "LiberationSans-Bold.ttf"];
 const RUOTE = ["et_xmlfile-2.0.0-py3-none-any.whl", "openpyxl-3.1.5-py2.py3-none-any.whl"];
 let py = null, bridge = null, pronto = null;
@@ -82,19 +82,22 @@ function scriviTmp(nome, bytes) {
 }
 
 const COMANDI = {
-  async calcola({ stato, piantina }) {
+  async calcola({ stato, piantina, lingua }) {
+    bridge.imposta_lingua(lingua || "{}");
     const res = JSON.parse(bridge.calcola(stato, scriviTmp("piantina.bin", piantina)));
     res.dati = {};
     for (const f of res.file) res.dati[f.split("/").pop()] = file(f);
     return res;
   },
-  async completa({ stato, piantina }) {
+  async completa({ stato, piantina, lingua }) {
+    bridge.imposta_lingua(lingua || "{}");
     return JSON.parse(bridge.completa(stato, scriviTmp("piantina.bin", piantina)));
   },
   async esporta({ stato, piantina }) {
     return { zip: file(bridge.esporta_zip(stato, scriviTmp("piantina.bin", piantina))) };
   },
-  async etichette({ stato, piantina, tipo, chiavi }) {
+  async etichette({ stato, piantina, tipo, chiavi, lingua }) {
+    bridge.imposta_lingua(lingua || "{}");
     return { pdf: file(bridge.etichette(stato, tipo, chiavi || "[]", scriviTmp("piantina.bin", piantina))) };
   },
   async importa({ dati, id }) {

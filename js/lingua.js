@@ -38,27 +38,48 @@ const Lingua = {
   _cerca(D, x, prof) {
     if (Object.hasOwn(D, x)) return D[x];
     if (prof < 5) {
-      for (const m of this.modelli()) {
-        if (!x.includes(m.primo)) continue;
-        const g = m.re.exec(x);
-        if (!g) continue;
-        let i = 0;
-        const usa = n => this.t(g[n], prof + 1);
-        return /\{\d\}/.test(m.v) ? m.v.replace(/\{(\d)\}/g, (_, n) => usa(+n)) : m.v.replace(/\{\}/g, () => usa(++i));
-      }
-      // elenchi: ogni pezzo per conto suo
-      for (const sep of [" · ", "; ", " → ", ": ", ", ", " (", " + "]) if (x.includes(sep)) {
-        const pp = x.split(sep), tt = pp.map(p => (p.endsWith(")") && sep === " (" ? this.t(p.slice(0, -1), prof + 1) + ")" : this.t(p, prof + 1)));
-        if (tt.some((t, i) => t !== pp[i])) return tt.join(sep);
-      }
+      const modello = corti => {   // le frasi lunghe prima di spezzare il testo, i modelli corti («{} di {}») dopo
+        for (const m of this.modelli()) {
+          if (m.fisso < 9 !== corti || !x.includes(m.primo)) continue;
+          const g = m.re.exec(x);
+          if (!g) continue;
+          let i = 0;
+          const usa = n => this.t(g[n], prof + 1);
+          return /\{\d\}/.test(m.v) ? m.v.replace(/\{(\d)\}/g, (_, n) => usa(+n)) : m.v.replace(/\{\}/g, () => usa(++i));
+        }
+        return null;
+      };
+      const lungo = modello(false);
+      if (lungo !== null) return lungo;
       const simbolo = /^([^A-Za-zÀ-ú0-9«"'(]+)([\s\S]+)$/.exec(x);   // «⚡ Quadro elettrico», «✓ Pronta»
       if (simbolo) { const t = this.t(simbolo[2], prof + 1); if (t !== simbolo[2]) return simbolo[1] + t; }
+      const coda = /^([\s\S]*[^\s])( ›| \d+%| [A-Z]{1,4}-[A-Z]{2,3}\d+| [CTR]\d{1,3}| QPT| CM| S[DS]-\w+)$/.exec(x);   // «Tapparella T-SO1», «Avvio… 62%»
+      if (coda) { const t = this.t(coda[1], prof + 1); if (t !== coda[1]) return t + coda[2]; }
+      // elenchi: ogni pezzo per conto suo
+      for (const sep of [" · ", "; ", " → ", ": ", ", ", " (", " + "]) if (x.includes(sep)) {
+        const i = x.indexOf(sep), pp = sep === ": " ? [x.slice(0, i), x.slice(i + 2)] : x.split(sep), tt = pp.map(p => (p.endsWith(")") && sep === " (" ? this.t(p.slice(0, -1), prof + 1) + ")" : this.t(p, prof + 1)));
+        if (tt.some((t, i) => t !== pp[i])) return tt.join(sep);
+      }
+      const corto = modello(true);
+      if (corto !== null) return corto;
     }
     if (prof === 0 && /[A-Za-zÀ-ú]{3}/.test(x)) this.mancano.add(x);   // lo legge la prova automatica
     return x.replace(/(\d),(\d{1,2})(?!\d)/g, "$1.$2");
   },
 };
 const T = s => Lingua.t(s);
+/* stanze e apparecchi si riconoscono dal nome, che qui è cercato in italiano: a un nome inglese si aggiunge la parola
+   italiana. La stessa tabella va al motore Python (py/lingua.py). */
+const PAROLE_EN = [["kitchenette", "angolo cottura"], ["kitchen", "cucina"], ["laundry", "lavanderia"], ["toilet|cloakroom", "wc"], ["bathroom|shower|en-suite", "bagno"],
+  ["hallway|hall|corridor|entrance|landing", "corridoio"], ["storage|store ?room|closet|wardrobe|pantry|larder", "ripostiglio"], ["utility room", "locale tecnico"],
+  ["cellar|basement|attic|loft", "cantina"], ["outdoors?|outside|balcony|terrace|garden|porch|patio", "esterno"], ["bedroom|nursery", "camera"],
+  ["living room|lounge|sitting room|dining room", "soggiorno"], ["study|office", "studio"], ["oven", "forno"], ["dishwasher", "lavastoviglie"],
+  ["fridge|refrigerator|freezer", "frigorifero congelatore"], ["washing machine", "lavatrice"], ["dryer", "asciugatrice"], ["water heater", "boiler scaldabagno"],
+  ["(?:car|ev) charg(?:ing|er)|charging station", "wallbox ricarica auto"], ["gate", "cancello"], ["garage door", "basculante"], ["irrigation", "irrigazione"],
+  ["submersible pump|well pump|well", "pompa sommersa"], ["cooker hood|hood", "cappa"], ["towel (?:rail|warmer)", "scaldasalviette"], ["ventilation", "ventilazione"], ["thermostat", "termostato"]];
+const inItaliano = s => PAROLE_EN.reduce((r, [en, it]) => (new RegExp("\\b(" + en + ")\\b", "i").test(s || "") ? r + " " + it : r), String(s || ""));
+/* quello che serve al motore per scrivere Excel, tavole ed etichette nella lingua e per il Paese scelti */
+const perMotore = () => JSON.stringify({ lingua: Lingua.att, diz: typeof DIZ_EN !== "undefined" ? DIZ_EN : {}, parole: PAROLE_EN, paese: Paese.codice(), presa: Paese.dati().presa });
 /* testo da mostrare: prima i nomi del Paese (spine, cavi), poi la lingua */
 const mostrato = s => T(typeof Paese !== "undefined" ? Paese.testo(s) : s);
 const daTradurre = () => !!Lingua.diz() || (typeof Paese !== "undefined" && !Paese.italia());

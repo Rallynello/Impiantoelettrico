@@ -16,7 +16,9 @@ import math
 import os
 import sys
 from collections import defaultdict, OrderedDict
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageFont
+
+import lingua
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.utils import get_column_letter
@@ -1552,7 +1554,7 @@ def base_img():
     base = Image.blend(base, Image.new("RGB", base.size, "white"), 0.35)
     img = Image.new("RGB", (W * K + 860, H * K), "white")
     img.paste(base, (0, 0))
-    return img, ImageDraw.Draw(img), K, W
+    return img, lingua.disegno(img), K, W
 
 def linea(d, K, path, c, w, dash=None):
     pts = [(p[0] * K, p[1] * K) for p in path]
@@ -1815,10 +1817,10 @@ def req_locale(loc):
     if not classe:
         if loc in DOTAZ:
             return DOTAZ[loc]
-        n = loc.lower()
+        n = lingua.in_italiano(loc).lower()
         classe = next((c for c, parole in CLASSI_PAROLE if any(k in n for k in parole)), None)
     i = LIVELLO - 1
-    lav = [p[1] for p in PUNTI if "lavatrice" in str(p[8]).lower()]
+    lav = [p[1] for p in PUNTI if "lavatrice" in lingua.in_italiano(p[8]).lower()]
     if classe == "bagno" and lav and loc not in lav:
         return ("bagno", 1, 0, 2, 0)      # bagno senza attacco lavatrice: basta un punto presa (nota 11 della tabella A)
     if classe in REQ_FISSE:

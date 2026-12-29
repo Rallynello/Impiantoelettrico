@@ -21,12 +21,12 @@ const LIVELLI = { 1: ["1 · Base", "Il minimo obbligatorio per un impianto nuovo
 const Dotazioni = {
   livello: st => Math.min(3, Math.max(1, +(st.livello_cei || 1))),
   area: r => Math.round(Stanza.area(r) / S_PX / S_PX * 10) / 10,
-  classe(r) { const n = r.nome.toLowerCase(); return r.classe || (PAROLE_STANZA.find(([, pp]) => pp.some(p => n.includes(p))) || [""])[0]; },
+  classe(r) { const n = inItaliano(r.nome).toLowerCase(); return r.classe || (PAROLE_STANZA.find(([, pp]) => pp.some(p => n.includes(p))) || [""])[0]; },
   richieste(st, r) {   // {fascia, prese, piano, luci, tv} oppure null (tipo non riconosciuto) o "escludi"
     const c = this.classe(r), i = this.livello(st) - 1, o = (f, v) => ({ fascia: f, prese: v[0], piano: v[1], luci: v[2], tv: v[3] });
     if (c === "escludi") return "escludi";
     // bagno senza attacco lavatrice (lavatrice disegnata altrove): basta un punto presa (nota 11 della tabella A)
-    if (c === "bagno" && st.punti.some(p => LAVATRICE.test(p.descrizione || "")) && !st.punti.some(p => p.locale === r.nome && LAVATRICE.test(p.descrizione || ""))) return o(c, [1, 0, 2, 0]);
+    if (c === "bagno" && st.punti.some(p => LAVATRICE.test(inItaliano(p.descrizione))) && !st.punti.some(p => p.locale === r.nome && LAVATRICE.test(inItaliano(p.descrizione)))) return o(c, [1, 0, 2, 0]);
     if (REQ_FISSE[c]) return o(c, REQ_FISSE[c][i]);
     if (c === "corridoio") return Math.max(Math.abs(r.x1 - r.x0), Math.abs(r.y1 - r.y0)) / S_PX > 5 ? o("corridoio oltre 5 m", [2, 0, 2, 0]) : o("corridoio fino a 5 m", [1, 0, 1, 0]);
     if (c === "camera" || c === "ordinaria") {
@@ -166,14 +166,14 @@ const Norme = {
     for (const x of Dotazioni.righe(st)) if (!x.ok) add("Dotazione minima della stanza", x.r.nome, Dotazioni.testoManca(x), { stanza: x.r.nome, manca: x.manca });
     const liv = Dotazioni.livello(st), mq = st.locali.filter(r => !["esterno", "box", "escludi"].includes(Dotazioni.classe(r))).reduce((s, r) => s + Dotazioni.area(r), 0);
     const usati = st.circuiti.filter(c => st.punti.some(p => p.circuito === c.id));
-    const pesanti = p => p.tipo === "IND" || ["AC", "CAL"].includes(p.tipo) || /wallbox|ricarica auto|boiler|scaldabagno/i.test(p.descrizione || "");
+    const pesanti = p => p.tipo === "IND" || ["AC", "CAL"].includes(p.tipo) || /wallbox|ricarica auto|boiler|scaldabagno/i.test(inItaliano(p.descrizione));
     const dedicati = usati.filter(c => st.punti.filter(p => p.circuito === c.id && p.tipo !== "PU").every(pesanti));
     const min = CIRCUITI_MIN.find(([lim]) => mq <= lim)[1][liv - 1], n = usati.length - dedicati.length;
     if (mq && usati.length && n < min) add("Numero di circuiti", `${num(mq)} m²`, `Ce ne sono ${n} (senza le linee dedicate), al livello ${liv} ne servono almeno ${min}.`, { azioni: [["Apri i circuiti", () => { vaiEditor(); circuiti(); }]] });
     const em = st.punti.filter(p => p.tipo === "EM").length, emMin = (mq > 100 ? 2 : 1) + (liv > 1 ? 1 : 0);
     if (mq && em < emMin) add("Luce di emergenza", `${em} su ${emMin}`, `Al livello ${liv} ${emMin === 1 ? "serve almeno 1 punto" : `servono almeno ${emMin} punti`}.`, { azioni: [["Mettila sulla piantina", () => { vaiEditor(); scegliStrumento("EM"); }]] });
     for (const p of st.punti) if (["P", "PD", "LC", "MM", "LAN"].includes(p.tipo) && p.contenitore !== "PAV" && p.z < 0.175) add("Altezza delle prese", p.id, `È a ${Math.round(p.z * 100)} cm dal pavimento.`, { punto: p.id, azioni: [["Portala a 30 cm", () => { App.editor.cambia(() => { p.z = 0.3; }); toast(`${p.id} ora è a 30 cm`); mostraRisultati(); }]] });
-    for (const p of st.punti) if ((p.tipo === "IND" || /wallbox|ricarica auto|boiler|scaldabagno/i.test(p.descrizione || "")) && p.circuito && st.punti.some(q => q !== p && q.circuito === p.circuito && q.tipo !== "PU"))
+    for (const p of st.punti) if ((p.tipo === "IND" || /wallbox|ricarica auto|boiler|scaldabagno/i.test(inItaliano(p.descrizione))) && p.circuito && st.punti.some(q => q !== p && q.circuito === p.circuito && q.tipo !== "PU"))
       add("Linea dedicata", p.id, `${p.descrizione || TIPI[p.tipo][0]}: divide il circuito ${p.circuito} con altri punti.`, { punto: p.id });
     for (const c of st.circuiti) { const k = st.punti.filter(p => p.circuito === c.id && ["P", "PD"].includes(p.tipo)).length; if (k > 12) add("Tante prese sullo stesso circuito", c.id, `${k} punti presa su ${c.descrizione}.`, { circuito: c.id }); }
     if (st.sistema === "stella") for (const p of st.punti) if (p.tipo === "PU") {

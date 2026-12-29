@@ -8,7 +8,7 @@ const EMOJI_DESCR = [
 ];
 const Icone = {
   emoji(tipo, descr) {
-    if (["PD", "AUX", "FAN"].includes(tipo)) { const e = EMOJI_DESCR.find(([re]) => re.test(descr || "")); if (e) return e[1]; }
+    if (["PD", "AUX", "FAN"].includes(tipo)) { descr = inItaliano(descr); const e = EMOJI_DESCR.find(([re]) => re.test(descr)); if (e) return e[1]; }
     return (TIPI[tipo] || [, "•"])[1];
   },
   tondo(cx, x, y, w, h, r) { cx.beginPath(); if (cx.roundRect) cx.roundRect(x, y, w, h, r); else cx.rect(x, y, w, h); },

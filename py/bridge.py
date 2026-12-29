@@ -25,6 +25,25 @@ FOGLI = ("Riepilogo", "Comandi", "Circuiti e cadute", "Standard e verifiche", "S
          "Corrugati", "Quadro QPT", "Dotazioni CEI", "Avvertenze")
 
 
+def imposta_lingua(dati):
+    """Lingua, dizionario e Paese scelti nell'app (perMotore() in js/lingua.js)."""
+    import lingua
+    d = json.loads(dati or "{}")
+    lingua.imposta(d.get("diz"), d.get("paese"), d.get("presa"), d.get("lingua") or "it", d.get("parole"))
+
+
+def _tradotto(folder):
+    """Copia dell'Excel nella lingua e per il Paese scelti; l'originale italiano resta: lo legge il cantiere."""
+    import lingua
+    xl = os.path.join(folder, USCITE[0])
+    if not lingua.attiva():
+        return xl
+    os.makedirs(os.path.join(folder, "tradotto"), exist_ok=True)
+    out = os.path.join(folder, "tradotto", USCITE[0])
+    lingua.excel(xl, out)
+    return out
+
+
 def _dati(x):
     """Bytes da bytes o da un percorso di file (l'app passa i file binari tramite il filesystem di Pyodide)."""
     if not x:
@@ -262,8 +281,11 @@ def calcola(st_json, piantina=None):
         except Exception:   # noqa: BLE001  (il cantiere è un di più: il calcolo resta valido)
             import traceback
             log += "\n[cantiere] " + traceback.format_exc()
+    file = [os.path.join(folder, f) for f in USCITE if os.path.exists(os.path.join(folder, f))]
+    if ok and os.path.exists(xl):
+        file[0] = _tradotto(folder)
     return json.dumps(dict(ok=ok and os.path.exists(xl), log=log[-4000:], cartella=folder,
-                           file=[os.path.join(folder, f) for f in USCITE if os.path.exists(os.path.join(folder, f))],
+                           file=file,
                            fogli=fogli, cantiere=cant))
 
 

@@ -153,11 +153,17 @@ const PROVE = {
   /* ---- salvataggio e aggiornamenti ---- */
   async chiusura() {
     const p = await apriApp(); await esempio(p);
-    await p.evaluate(() => { App.editor.cambia(() => { App.st.punti[0].descrizione = "ULTIMA"; }); location.reload(); });
+    // la ricarica parte subito dopo la modifica, ma fuori da evaluate: altrimenti la pagina sparisce prima della risposta
+    const ricaricata = () => p.waitForEvent("load");
+    let carica = ricaricata();
+    await p.evaluate(() => { App.editor.cambia(() => { App.st.punti[0].descrizione = "ULTIMA"; }); setTimeout(() => location.reload()); });
+    await carica;
     await p.waitForSelector(".scheda-progetto");
     assert.strictEqual(await p.evaluate(() => Archivio.tutti().then(l => l[0].stato.punti[0].descrizione)), "ULTIMA");
     // una bozza più vecchia dell'archivio non deve cancellare il lavoro nuovo
-    await p.evaluate(async () => { const [r] = await Archivio.tutti(); localStorage.setItem("ie-bozza", JSON.stringify({ id: r.id, nome: "vecchio", aggiornato: r.aggiornato - 1, stato: {} })); location.reload(); });
+    carica = ricaricata();
+    await p.evaluate(async () => { const [r] = await Archivio.tutti(); localStorage.setItem("ie-bozza", JSON.stringify({ id: r.id, nome: "vecchio", aggiornato: r.aggiornato - 1, stato: {} })); setTimeout(() => location.reload()); });
+    await carica;
     await p.waitForSelector(".scheda-progetto");
     assert.notStrictEqual(await p.evaluate(() => Archivio.tutti().then(l => l[0].nome)), "vecchio");
   },

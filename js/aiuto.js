@@ -1,32 +1,50 @@
 /* Per chi usa l'app per la prima volta: avvertenze e privacy, backup dei progetti, stato del motore
    (download e uso senza rete) e guida passo passo sul primo progetto. */
-const CHIAVI = { avvertenze: "ie-avvertenze-1", backup: "ie-ultimo-backup", primo: "ie-primo-uso", home: "ie-consiglio-home" };
-const Mem = {
-  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
-  set(k, v) { try { localStorage.setItem(k, String(v)); } catch (e) { /* modalità privata */ } },
-};
 const GIORNO = 864e5;
 
 /* ===================== avvertenze e privacy ===================== */
-const AVVERTENZE = `<ul class="elenco-report">
-  <li><b>È un aiuto alla progettazione.</b> Tubi, cavi, protezioni e verifiche seguono la norma CEI 64-8, ma i risultati
-    sono <b>indicativi</b>: controllali sempre.</li>
-  <li><b>L'impianto va realizzato e certificato da un'impresa abilitata</b>, che rilascia la Dichiarazione di Conformità
-    (DM 37/08). L'app non la sostituisce e chi la usa resta responsabile delle proprie scelte.</li>
+const avvertenze = () => `<ul class="elenco-report">
+  <li><b>È un aiuto alla progettazione.</b> ${Paese.italia() ? `Tubi, cavi, protezioni e verifiche seguono la norma CEI 64-8, ma i risultati
+    sono <b>indicativi</b>: controllali sempre.` : `Per il Paese scelto l'app calcola disegno, tubi, cavi e materiali ma <b>non controlla le regole locali</b>. I risultati sono <b>indicativi</b>.`}</li>
+  <li><b>L'impianto va realizzato e certificato da un'impresa abilitata</b>${Paese.italia() ? `, che rilascia la Dichiarazione di Conformità
+    (DM 37/08)` : ""}. L'app non la sostituisce e chi la usa resta responsabile delle proprie scelte.</li>
   <li><b>I progetti restano su questo telefono.</b> Niente account, nessun dato inviato. Per non perderli fai ogni tanto un
     <b>💾 Backup</b> e salvalo in File o iCloud Drive.</li>
 </ul>`;
+const sceltaLinguaPaese = id => `<div class="campo-scelta"><label>🌐 Lingua · Language<select id="${id}-lingua" data-originale>${Object.entries(LINGUE).map(([k, n]) => `<option value="${k}" ${k === Lingua.att ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+    <label>📍 Paese<select id="${id}-paese">${Paese.opzioni(Paese.predefinito())}</select></label></div>
+    <p class="descr" style="font-size:13px;margin-top:8px">${Paese.italia({ paese: Paese.predefinito() }) ? "" : "⚠ " + esc(Paese.nota({ paese: Paese.predefinito() }))}</p>`;
+function legaLinguaPaese(id, rifai) {
+  $(`#${id}-lingua`).onchange = e => Lingua.imposta(e.target.value);
+  $(`#${id}-paese`).onchange = e => { Mem.set(CHIAVI.paese, e.target.value); Paese.applica(); rifai(); };
+}
+/* lingua, Paese dei progetti nuovi e modalità */
+function preferenze() {
+  const m = Modo.attuale();
+  foglio(`<h3>Preferenze</h3>${sceltaLinguaPaese("pf")}
+    <p class="descr" style="font-size:13px">Il Paese vale per i progetti nuovi. Per uno già fatto si cambia dal menu ⋯ › Impostazioni impianto.</p>
+    <p class="descr" style="margin-top:14px">Quante scelte vuoi vedere?</p>
+    <div class="segmenti" id="pf-modo"><button data-v="semplice" class="${m === "semplice" ? "attivo" : ""}">Semplice</button><button data-v="pro" class="${m === "pro" ? "attivo" : ""}">Professionista</button></div>
+    <p class="descr" style="font-size:13px">${m === "pro" ? "Tutte le scelte: circuiti, scatole, sezioni dei cavi, frutti e comandi." : "Solo l'essenziale: circuiti, scatole e sezioni dei cavi li sceglie l'app. Gli avvisi restano tutti."}</p>
+    <div class="azioni"><button class="bottone primario" onclick="chiudiFoglio()">Fatto</button></div>`, { dopo: el => {
+      legaLinguaPaese("pf", preferenze);
+      el.querySelectorAll("#pf-modo button").forEach(b => b.onclick = () => { Modo.imposta(b.dataset.v); preferenze(); });
+    } });
+}
 function benvenuto() {
   foglio(`<h3>Benvenuto 👋</h3>
     <p class="descr">Disegni luci, prese e interruttori della casa: tubi, cavi, quadro e materiali li calcola l'app.</p>
-    ${AVVERTENZE}
+    ${sceltaLinguaPaese("bv")}
+    ${avvertenze()}
     <label class="spunta"><input type="checkbox" id="bv-ok"> Ho letto e ho capito</label>
     <div class="azioni"><button class="bottone primario" id="bv-via" disabled>Inizia</button></div>`, {
     chiusura: () => { if (!Mem.get(CHIAVI.avvertenze)) setTimeout(benvenuto, 60); },
     dopo: () => {
+      legaLinguaPaese("bv", benvenuto);
       $("#bv-ok").onchange = e => { $("#bv-via").disabled = !e.target.checked; };
       $("#bv-via").onclick = () => {
-        Mem.set(CHIAVI.avvertenze, Date.now());
+        Mem.set(CHIAVI.lingua, Lingua.att); Mem.set(CHIAVI.paese, Paese.predefinito()); Mem.set(CHIAVI.modo, Modo.attuale());
+        Mem.set(CHIAVI.avvertenze, Date.now()); Modo.applica();
         if (!Mem.get(CHIAVI.primo)) Mem.set(CHIAVI.primo, Date.now());
         proteggiArchivio();
         chiudiFoglio();
@@ -48,7 +66,7 @@ async function info() {
   } catch (e) { /* non supportato */ }
   const ub = +Mem.get(CHIAVI.backup);
   foglio(`<h3>Info, avvertenze e privacy</h3>
-    <p class="titolo-sez">Avvertenze</p>${AVVERTENZE}
+    <p class="titolo-sez">Avvertenze</p>${avvertenze()}
     <p class="titolo-sez">Privacy</p>
     <p class="descr">L'app non chiede registrazioni e non raccoglie dati: progetti, piantine e foto restano nella memoria di questo
       telefono ed escono solo quando li condividi tu (Excel, PDF, backup, file per il PC). Nel quadro elettrico, solo se scegli la
@@ -56,7 +74,7 @@ async function info() {
       Il sito che ospita l'app, come ogni sito, può registrare per sicurezza l'indirizzo IP di chi la scarica.</p>
     <p class="titolo-sez">I tuoi dati</p>
     <p class="descr">Protetti dalla pulizia automatica: <b>${esc(protetto)}</b>${spazio ? `<br>Spazio usato: <b>${spazio}</b>` : ""}
-      <br>Ultimo backup: <b>${ub ? new Date(ub).toLocaleDateString("it-IT", { day: "numeric", month: "long", year: "numeric" }) : "mai"}</b></p>
+      <br>Ultimo backup: <b>${ub ? new Date(ub).toLocaleDateString(Lingua.loc(), { day: "numeric", month: "long", year: "numeric" }) : "mai"}</b></p>
     <div class="riga-bottoni"><button class="bottone" id="in-bk">💾 Fai il backup</button><button class="bottone" id="in-rp">⇩ Ripristina</button></div>
     <p class="titolo-sez">Software usato</p>
     <p class="descr" style="font-size:13px">Python e Pyodide (MPL 2.0), SQLite (pubblico dominio), openpyxl (MIT), Pillow (HPND),
@@ -140,7 +158,7 @@ const Backup = (() => {
         attesa(false);
         await home();
         foglio(`<h3>Backup ripristinato</h3>
-          <p class="descr">Backup del ${new Date(d.data).toLocaleDateString("it-IT", { day: "numeric", month: "long", year: "numeric" })}</p>
+          <p class="descr">Backup del ${new Date(d.data).toLocaleDateString(Lingua.loc(), { day: "numeric", month: "long", year: "numeric" })}</p>
           <ul class="elenco-report"><li>${nuovi} ${nuovi === 1 ? "progetto aggiunto" : "progetti aggiunti"}</li>
           ${aggiornati ? `<li>${aggiornati} riportati alla versione del backup</li>` : ""}
           ${tenuti ? `<li>${tenuti} lasciati come sono: sul telefono c'era già la stessa versione o una più recente</li>` : ""}</ul>
@@ -286,7 +304,7 @@ const Guida = (() => {
     foglio(`<h3>🎉 Il tuo primo impianto è pronto</h3>
       <ul class="elenco-report">
         <li><b>Tavole</b> e <b>Lista della spesa</b>: tubi, cavi, scatole e frutti da comprare.</li>
-        <li><b>⚡ Quadro elettrico</b> (menu ⋯): interruttori e differenziali proposti, da modificare come vuoi.</li>
+        <li class="solo-it"><b>⚡ Quadro elettrico</b> (menu ⋯): interruttori e differenziali proposti, da modificare come vuoi.</li>
         <li><b>🚧 Modalità cantiere</b>: tubi e cavi da posare, etichette da stampare e collaudo.</li>
         <li>Torna al disegno con ‹ per aggiungere o spostare: poi rifai Calcola.</li>
       </ul>
@@ -300,6 +318,8 @@ const Guida = (() => {
 })();
 
 /* ===================== avvio ===================== */
+Modo.applica();
+$("#b-pref").onclick = preferenze;
 $("#b-info").onclick = info;
 $("#b-backup").onclick = () => Backup.salva();
 $("#b-ripristina").onclick = () => Backup.ripristina();

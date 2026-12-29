@@ -249,7 +249,8 @@ const Norme = {
     const riga = (v, i) => `<button class="voce voce-bottone" data-ver="${i}"><span class="esito ${v.esito}">${SEGNO[v.esito] || v.esito}</span>
       <div class="testo">${esc(v.regola.replace(/<=/g, "≤").replace(/>=/g, "≥").replace("piu'", "più"))}${v.esito === "OK" ? "" : `<small>${esc(v.ogg)}: ${esc(v.det)}</small>`}</div><span class="qta">›</span></button>`;
     const ver = prob.filter(v => v.esito === "VERIFICA").length, sis = prob.length - ver;   // «da verificare» sono sempre in fondo
-    return `<div class="riga-bottoni"><button class="bottone primario" data-ceidati="1">✎ Dati per la verifica</button><button class="bottone" data-ceirep="1">⇪ Report</button></div>
+    const manca = Mancanti.elenco(st).length;
+    return `${manca ? `<button class="bottone primario largo" data-azione="manca">➕ Aggiungi ciò che manca</button>` : ""}<div class="riga-bottoni"><button class="bottone ${manca ? "" : "primario"}" data-ceidati="1">✎ Dati per la verifica</button><button class="bottone" data-ceirep="1">⇪ Report</button></div>
       ${sis ? `<div class="riquadro"><h4>Da sistemare o controllare <span class="conta">${sis}</span></h4>${prob.slice(0, sis).map(riga).join("")}</div>` : `<div class="avviso">✔ Nessun problema trovato.</div>`}
       ${ver ? `<div class="riquadro"><h4>Da verificare <span class="conta">${ver}</span></h4><p class="descr" style="padding:0 14px">Manca un dato, oppure va guardato sul posto o sulla scheda del prodotto.</p>${prob.slice(sis).map((v, i) => riga(v, sis + i)).join("")}</div>` : ""}
       <div class="riquadro"><h4>Livello dell'impianto (CEI 64-8 cap. 37)</h4><div style="padding:0 14px 12px"><div class="segmenti" id="nv-liv">${Object.entries(LIVELLI).map(([k, v]) => `<button data-v="${k}" class="${+k === liv ? "attivo" : ""}">${v[0]}</button>`).join("")}</div>

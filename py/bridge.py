@@ -143,6 +143,7 @@ def scrivi(st_json, piantina=None):
         con.executemany("INSERT INTO circuiti VALUES (?,?,?,?,?,?,?)", cir)
         meta = {"nome": st.get("nome", "Progetto"), "sistema": st.get("sistema", "tradizionale"),
                 "comandi_multipli": st.get("comandi_multipli", "rele")}
+        meta["paese"] = st.get("paese") or "IT"
         meta["livello_cei"] = str(st.get("livello_cei") or 1)
         meta["cei_app"] = json.dumps(dict(cei=st.get("cei") or {}, sanitari=st.get("sanitari") or [],
                                           mont={k: st[k] for k in STD_MONT if st.get(k)}))
@@ -195,6 +196,8 @@ def leggi(folder):
         for r in st["locali"]:
             if classi.get(r["nome"]):
                 r["classe"] = classi[r["nome"]]
+        if meta.get("paese"):
+            st["paese"] = meta["paese"]
         st["livello_cei"] = int(meta.get("livello_cei") or 1)
         if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='locali_poligoni'").fetchone():
             from modello import poligono_valido

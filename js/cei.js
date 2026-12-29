@@ -223,7 +223,7 @@ const CEI = {
       };
     } });
   },
-  conferma(v) { this.scrivi(c => { (c.ok ||= {})[v.conferma] = new Date().toLocaleDateString("it-IT"); }); },
+  conferma(v) { this.scrivi(c => { (c.ok ||= {})[v.conferma] = new Date().toLocaleDateString(Lingua.loc()); }); },
   togliConferma(v) { this.scrivi(c => { if (c.ok) delete c.ok[v.conferma]; }); },
   /* pannello di vasca o doccia sulla piantina */
   pannello(s) {
@@ -260,9 +260,9 @@ const CEI = {
     const nome = { NO: "NO", ATTENZIONE: "Attenzione", VERIFICA: "Da verificare", OK: "OK" };
     const html = `<!doctype html><html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Verifica CEI 64-8</title>
 <style>body{font:14px -apple-system,Segoe UI,sans-serif;margin:24px;color:#111}h1{font-size:20px;margin:0 0 4px}table{border-collapse:collapse;width:100%;margin-top:14px}td,th{border:1px solid #999;padding:5px 6px;text-align:left;vertical-align:top}th{background:#eee}.NO{color:#c00;font-weight:700}.ATTENZIONE,.VERIFICA{color:#8a5a00;font-weight:700}.OK{color:#080;font-weight:700}</style>
-<h1>Verifica CEI 64-8</h1><div>${esc(App.rec.nome)} · ${new Date().toLocaleDateString("it-IT")}</div>
+<h1>Verifica CEI 64-8</h1><div>${esc(App.rec.nome)} · ${new Date().toLocaleDateString(Lingua.loc())}</div>
 <p>Controllo indicativo fatto dall'app su documenti pubblici, non sul testo ufficiale in vigore. Non sostituisce progetto e dichiarazione di conformità (DM 37/08).</p>
 <table><tr><th>Esito</th><th>Verifica</th><th>Dove</th><th>Dettaglio</th><th>Articolo</th><th>Fonte</th></tr>${voci.map(v => { const r = this.rif(v); return `<tr><td class="${v.esito}">${nome[v.esito]}</td><td>${esc(v.regola)}</td><td>${esc(v.ogg)}</td><td>${esc(v.det)}</td><td>${esc(r.art)}</td><td>${r.fonte.length ? r.fonte.map(k => `<a href="${esc(FONTI[k][1])}">${esc(FONTI[k][0])}</a>`).join("<br>") : "da verificare"}</td></tr>`; }).join("")}</table></html>`;
-    condividi(new Blob([html], { type: "text/html" }), `${nomeFile(App.rec.nome)}_Verifica_CEI.html`, "Verifica CEI 64-8");
+    condividi(new Blob([Traduttore.documento(html)], { type: "text/html" }), `${nomeFile(App.rec.nome)}_Verifica_CEI.html`, "Verifica CEI 64-8");
   },
 };

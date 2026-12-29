@@ -57,6 +57,7 @@ function progressoCantiere() {
 }
 
 function schedaCantiere(k) {
+  if (k === "collaudo" && !Paese.italia()) k = "mappa";
   Cantiere.scheda = k;
   document.querySelectorAll("#c-schede button").forEach(b => b.classList.toggle("attivo", b.dataset.k === k));
   $("#c-mappa").classList.toggle("nascosto", k !== "mappa");
@@ -529,5 +530,5 @@ ${App.st.circuiti.map(c => { const r = d.circ[c.id] || {}, e = Collaudo.esitoCir
 <h2>Differenziali</h2><table><tr><th>Dispositivo</th><th>Dati</th><th>Prova</th></tr>
 ${Collaudo.differenziali().map(x => `<tr><td>${esc(x.nome)}</td><td>${esc(x.sotto)}</td><td>${d.diff[x.k] === "ok" ? '<span class="ok">scatta</span>' : d.diff[x.k] === "ko" ? '<span class="ko">non scatta</span>' : "da fare"}</td></tr>`).join("")}</table>
 <div class="firma"><div>Eseguito da: ${esc(d.chi || "______________________")}</div><div>Firma: ______________________</div></div></html>`;
-  condividi(new Blob([html], { type: "text/html" }), `${nomeFile(App.rec.nome)}_Verbale_collaudo.html`, "Verbale di collaudo");
+  condividi(new Blob([Traduttore.documento(html)], { type: "text/html" }), `${nomeFile(App.rec.nome)}_Verbale_collaudo.html`, "Verbale di collaudo");
 }

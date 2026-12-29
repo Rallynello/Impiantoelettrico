@@ -165,7 +165,7 @@ const Riconoscimento = {
         <span class="qta">${num(Stanza.area(trova(m)) / S_PX / S_PX, 1)} m²</span><button class="icona" data-via="${i}" aria-label="Togli la stanza">✕</button></div>`).join("")}</div>
       <datalist id="ric-nomi">${NOMI_STANZE.map(n => `<option value="${esc(T(n))}">`).join("")}</datalist>
       <div class="azioni"><button class="bottone" id="ric-manca">➕ Metti luci e prese</button><button class="bottone primario" id="ric-ok">Va bene</button></div>`, {
-      modale: false,
+      modale: false, chiave: "riepilogo stanze",   // il titolo cambia con il numero di stanze
       dopo: el => {
         $("#suggerimento").textContent = ""; this._inVista();
         el.querySelectorAll(".ric-nome").forEach(x => x.onchange = () => {

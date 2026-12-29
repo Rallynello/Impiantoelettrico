@@ -1,5 +1,5 @@
 /* Funzionamento senza rete: l'app e il motore di calcolo restano nel telefono dopo la prima apertura. */
-const VERSIONE = "6f237b34a6";
+const VERSIONE = "3e5f22c15d";
 const CACHE = "impianto-" + VERSIONE;
 // librerie grandi che cambiano di rado: cache separata, sopravvive agli aggiornamenti dell'app (si scaricano una volta sola)
 const CACHE_LIB = "impianto-lib-pyodide-0.26.4-pdfjs-3.11.174-tesseract-7.0.0";

@@ -56,7 +56,7 @@ function progressoCantiere() {
     <div class="prog-barra"><div style="width:${n ? fat / n * 100 : 0}%;background:${STATO_COL.fatto}"></div></div>`;
 }
 
-function schedaCantiere(k) {
+function schedaCantiere(k, resta = false) {   // resta: dopo una scelta nell'elenco si rimane alla stessa altezza
   if (k === "collaudo" && !Paese.italia()) k = "mappa";
   Cantiere.scheda = k;
   document.querySelectorAll("#c-schede button").forEach(b => b.classList.toggle("attivo", b.dataset.k === k));
@@ -72,8 +72,9 @@ function schedaCantiere(k) {
     return;
   }
   const el = $("#c-contenuto");
-  el.scrollTop = 0;
+  const y = resta ? el.scrollTop : 0;
   el.innerHTML = ({ tubi: elencoTubi, cavi: elencoCavi, etichette: paginaEtichette, collaudo: paginaCollaudo })[k]();
+  el.scrollTop = y;
   if (k === "collaudo") return legaCollaudo(el);
   if (k === "cavi") attivaCerca(el, ".riquadro .voce", ".riquadro");
   el.querySelectorAll("[data-tubo]").forEach(b => b.onclick = e => {
@@ -83,7 +84,7 @@ function schedaCantiere(k) {
   el.querySelectorAll("[data-stato]").forEach(b => b.onclick = async () => {
     const t = Cantiere.tubo(b.dataset.stato), s = Cantiere.stato(t);
     await Cantiere.imposta(t, s === "dafare" ? "posato" : s === "posato" ? "fatto" : "dafare");
-    schedaCantiere(Cantiere.scheda);
+    schedaCantiere(Cantiere.scheda, true);
   });
   const c = $("#c-cerca");
   if (c) c.oninput = () => { Cantiere.cerca = c.value; const pos = c.selectionStart; schedaCantiere("tubi"); const n = $("#c-cerca"); n.focus(); n.setSelectionRange(pos, pos); };
@@ -275,7 +276,7 @@ function dettaglioTubo(key) {
         await Cantiere.imposta(t, b.dataset.v);
         el.querySelectorAll("#t-stato button").forEach(x => x.classList.toggle("attivo", x === b));
         progressoCantiere();
-        if (Cantiere.scheda === "mappa") Cantiere.vista.disegna(); else schedaCantiere(Cantiere.scheda);
+        if (Cantiere.scheda === "mappa") Cantiere.vista.disegna(); else schedaCantiere(Cantiere.scheda, true);
       });
       $("#t-et", el).onclick = () => mostraEtichetta(t);
       $("#t-mappa", el).onclick = () => { chiudiFoglio(); centraTubo(t); };

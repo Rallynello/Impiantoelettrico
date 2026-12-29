@@ -140,7 +140,7 @@ const CEI = {
       const nome = p.descrizione || (TIPI[p.tipo] || [""])[0];
       if (AUTO.test(inItaliano(p.descrizione))) continue;   // ha la sua voce più sotto
       if (["P", "PD", "AUX", "PU", "LC"].includes(p.tipo) && p.contenitore !== "IP55") add("ATTENZIONE", "All'esterno: protezione dall'acqua", p.id, `${nome}: sul progetto non c'è una scatola stagna.`, { ...this.R.ip, punto: p.id,
-        azioni: [["Metti la scatola IP55", () => { App.editor.cambia(() => { p.contenitore = "IP55"; p.cont_fisso = true; }); toast(`${p.id} ora è in scatola IP55`); mostraRisultati(); }]] });
+        azioni: [["Metti la scatola IP55", () => { App.editor.cambia(() => { p.contenitore = "IP55"; p.cont_fisso = true; }); toast(`${p.id} ora è in scatola IP55`); mostraRisultati(true); }]] });
       else if (["L", "LED", "EM", "CAM", "CAMP", "PRS"].includes(p.tipo)) add("VERIFICA", "All'esterno: protezione dall'acqua", p.id, `${nome}: controlla sulla scheda che sia per uso esterno e abbia il grado IP giusto per quella posizione.`, { ...this.R.ip, punto: p.id, conferma: "ip " + p.id });
     }
     for (const p of st.punti) if (AUTO.test(inItaliano(p.descrizione))) {

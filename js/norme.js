@@ -195,13 +195,13 @@ const Norme = {
   tutte(f) { const o = { NO: 0, ATTENZIONE: 1, VERIFICA: 2 }; return [...this.daCalcolo(f), ...this.dalVivo(App.st), ...this.delQuadro(), ...CEI.verifiche().filter(v => v.esito !== "OK")].sort((a, b) => o[a.esito] - o[b.esito]); },
   azioni(v) {
     const st = App.st, a = [...(v.azioni || [])];
-    if (v.dati) a.push(["Inserisci i dati", () => CEI.scheda(mostraRisultati)]);
-    if (v.conferma && !v.fatta) a.push(["✔ L'ho verificato", () => { CEI.conferma(v); mostraRisultati(); }]);
+    if (v.dati) a.push(["Inserisci i dati", () => CEI.scheda(() => mostraRisultati(true))]);
+    if (v.conferma && !v.fatta) a.push(["✔ L'ho verificato", () => { CEI.conferma(v); mostraRisultati(true); }]);
     if (v.punto) a.push(["Vedi sulla piantina", () => vaiA("p", v.punto)]);
     if (v.scatola) a.push(["Vedi sulla piantina", () => vaiA("b", v.scatola)]);
     if (v.cei && !v.quadro) return a;
     if (v.quadro) {
-      for (const [t, fn] of Quadro.rimedi(v.regola)) a.push([t, () => { if (!st.quadro || !(st.quadro.comp || []).length) App.editor.cambia(() => { st.quadro = Quadro.proponi(); }); App.editor.cambia(() => { fn(); Quadro.normalizza(); }); toast("Fatto: quadro aggiornato"); if ($("#quadro").classList.contains("attivo")) disegnaQuadro(); else mostraRisultati(); }]);
+      for (const [t, fn] of Quadro.rimedi(v.regola)) a.push([t, () => { if (!st.quadro || !(st.quadro.comp || []).length) App.editor.cambia(() => { st.quadro = Quadro.proponi(); }); App.editor.cambia(() => { fn(); Quadro.normalizza(); }); toast("Fatto: quadro aggiornato"); if ($("#quadro").classList.contains("attivo")) disegnaQuadro(); else mostraRisultati(true); }]);
       if (!$("#quadro").classList.contains("attivo")) a.push(["Apri il quadro", apriQuadro]);
       return a;
     }
@@ -224,7 +224,7 @@ const Norme = {
     return a;
   },
   apri(v) {
-    const [, cosa, come] = v.cosa ? [0, v.cosa, v.come] : this.spiega(v.regola), az = v.fatta ? [["Togli la conferma", () => { CEI.togliConferma(v); mostraRisultati(); }]] : v.esito === "OK" ? [] : this.azioni(v), stanza = v.stanza && App.st.locali.find(r => r.nome === v.stanza);
+    const [, cosa, come] = v.cosa ? [0, v.cosa, v.come] : this.spiega(v.regola), az = v.fatta ? [["Togli la conferma", () => { CEI.togliConferma(v); mostraRisultati(true); }]] : v.esito === "OK" ? [] : this.azioni(v), stanza = v.stanza && App.st.locali.find(r => r.nome === v.stanza);
     foglio(`<h3><span class="esito ${v.esito}">${SEGNO[v.esito] || v.esito}</span>${esc(v.regola.replace(/<=/g, "≤").replace(/>=/g, "≥").replace("piu'", "più"))}</h3>
       ${v.esito === "OK" ? "" : `<div class="avviso ${v.esito === "NO" ? "errore" : ""}"><b>${esc(v.ogg)}</b><br>${esc(v.det)}</div>`}
       ${(v.quadro || v.cei) && v.esito === "OK" ? `<p class="descr">${esc(v.det)}</p>` : ""}
@@ -237,7 +237,7 @@ const Norme = {
       dopo: el => {
         $("#nv-chiudi", el).onclick = chiudiFoglio;
         el.querySelectorAll("[data-az]").forEach(b => b.onclick = () => { chiudiFoglio(); az[+b.dataset.az][1](); });
-        if (stanza) $("#nv-tipo", el).onchange = e => { impostaClasse(stanza, e.target.value); chiudiFoglio(); mostraRisultati(); };
+        if (stanza) $("#nv-tipo", el).onchange = e => { impostaClasse(stanza, e.target.value); chiudiFoglio(); mostraRisultati(true); };
       } });
   },
   apriQuadro(v) { this.apri({ esito: v[0], regola: v[1], ogg: "Quadro", det: v[2], quadro: true }); },

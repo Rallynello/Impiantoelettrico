@@ -797,7 +797,8 @@ class ProgettoDB:
         return not pt or nel_poligono(pt, x, y) or dist_bordo_poligono(pt, x, y) <= 20
 
     def box_auto(self, tipo, locale, x, y):
-        fam = ("AZ",) if tipo == "TZ" else ("SS", "CM") if categoria(tipo) == "S" else ("SD", "Q")
+        az = any(b["tipo"] == "AZ" for b in self.scatole.values())
+        fam = ("AZ",) if tipo == "TZ" and az else ("SS", "CM") if categoria(tipo) == "S" else ("SD", "Q")
         cand = [b for b in self.scatole.values() if b["tipo"] in fam]
         if not cand:
             return ""

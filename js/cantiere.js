@@ -30,7 +30,7 @@ const Cantiere = {
     await Archivio.salva(App.rec);
   },
   tubo(key) { return (this.dati() || { tubi: [] }).tubi.find(t => t.key === key); },
-  hex(t) { const d = this.dati(); return (d && d.colori[t.col]) || "#888"; },
+  hex(t) { const d = this.dati(), c = String((d && d.colori[t.col]) || ""); return /^#[0-9a-f]{3,8}$/i.test(c) ? c : "#888"; }   /* può arrivare da un backup altrui */,
 };
 
 async function apriCantiere() {
@@ -93,14 +93,14 @@ document.querySelectorAll("#c-schede button").forEach(b => b.onclick = () => sch
 /* ---------- mappa ---------- */
 function filtriMappa() {
   const d = Cantiere.dati();
-  const seg = (id, val, voci) => `<div class="segmenti piccoli" id="${id}">${voci.map(([v, t]) => `<button data-v="${v}" class="${v === val ? "attivo" : ""}">${t}</button>`).join("")}</div>`;
+  const seg = (id, val, voci) => `<div class="segmenti piccoli" id="${id}">${voci.map(([v, t]) => `<button data-v="${esc(v)}" class="${v === val ? "attivo" : ""}">${esc(t)}</button>`).join("")}</div>`;
   $("#c-filtri").innerHTML = seg("c-col", Cantiere.colori, [["tubo", "Colore tubi"], ["stato", "Avanzamento"]]) +
     seg("c-fase", Cantiere.fase, [["tutte", "Tutto"], ...d.fasi.map(([k, t]) => [k, t.split(" · ")[0] + " · " + t.split(" · ")[1].split(":")[0]])]);
   $("#c-filtri").querySelectorAll("#c-col button").forEach(b => b.onclick = () => { Cantiere.colori = b.dataset.v; filtriMappa(); });
   $("#c-filtri").querySelectorAll("#c-fase button").forEach(b => b.onclick = () => { Cantiere.fase = b.dataset.v; filtriMappa(); });
   const leg = Cantiere.colori === "stato" ? STATI.map(([, t, c]) => [c, t])
     : [...new Set(d.tubi.map(t => t.col))].map(c => [d.colori[c] || "#888", `${c}: ${(d.usi[c] || "").split(":")[0]}`]);
-  $("#c-legenda").innerHTML = leg.map(([c, t]) => `<span><i style="background:${c}"></i>${esc(t)}</span>`).join("");
+  $("#c-legenda").innerHTML = leg.map(([c, t]) => `<span><i style="background:${esc(c)}"></i>${esc(t)}</span>`).join("");
   Cantiere.vista.disegna();
 }
 
@@ -249,7 +249,7 @@ function contenutoHTML(t) {
     return `<div class="gruppo-cavi"><div class="gruppo-titolo">${titolo}</div>
       ${rr.map(r => { const b = RUOLO_BREVE[r.ruolo]; return `<div class="cavo">
         <span class="pallino grande" style="background:${COL_CAVO[r.col] || "#fff"}"></span>
-        <div class="testo">${esc(b ? b[0] : r.ruolo)} <b>${esc(sezMm(r.cavo))}</b>${r.n > 1 ? ` <b>× ${r.n}</b>` : ""}
+        <div class="testo">${esc(b ? b[0] : r.ruolo)} <b>${esc(sezMm(r.cavo))}</b>${r.n > 1 ? ` <b>× ${esc(r.n)}</b>` : ""}
           <small>${r.col !== "-" ? esc(r.col) : ""}${r.punti ? (r.col !== "-" ? " · " : "") + "per " + esc(r.punti) : ""}</small></div>
         <span class="codice">${esc(codiceCavo(r))}</span></div>`; }).join("")}</div>`;
   }).join("");
@@ -339,7 +339,7 @@ function elencoCavi() {
       return `<div class="riquadro"><h4>${esc(c)}${circ ? ` · ${esc(circ.descrizione)}` : ""}</h4>${rr.map(r => {
         const b = RUOLO_BREVE[r.ruolo];
         return `<div class="voce"><span class="pallino grande" style="background:${COL_CAVO[r.col] || "#fff"}"></span>
-          <div class="testo">${esc(b ? b[0] : r.ruolo)} <b>${esc(sezMm(r.cavo))}</b><small>${r.col !== "-" ? esc(r.col) + " · " : ""}${r.pezzi} ${r.pezzi === 1 ? "tratto" : "tratti"}</small></div>
+          <div class="testo">${esc(b ? b[0] : r.ruolo)} <b>${esc(sezMm(r.cavo))}</b><small>${r.col !== "-" ? esc(r.col) + " · " : ""}${esc(r.pezzi)} ${r.pezzi === 1 ? "tratto" : "tratti"}</small></div>
           <span class="codice">${esc(codiceCavo({ ...r, circ: c }))}</span><span class="qta">${num(r.metri)} m</span></div>`;
       }).join("")}</div>`;
     }).join("")}
@@ -415,7 +415,7 @@ const Collaudo = {
      differenziale più vicino alla sua sinistra nel quadro, altrimenti il generale differenziale.
      idn = null: senza differenziale; ignoto = il quadro non dice niente su quel circuito. */
   protezioni() {
-    const comp = this.comp(), gen = comp.find(x => x.c === "GEN_DIFF");
+    const comp = Quadro.attuale().comp, gen = comp.find(x => x.c === "GEN_DIFF");   // mai aperto il quadro: vale quello proposto
     return App.st.circuiti.map(c => {
       const i = comp.findIndex(x => isProtQ(x) && x.circ === c.id);
       if (i < 0) return { circ: c.id, idn: null, ignoto: true };

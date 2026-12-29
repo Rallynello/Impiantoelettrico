@@ -1,0 +1,7 @@
+{
+  "name": "prove-impianto-elettrico",
+  "private": true,
+  "description": "Prove automatiche dell'app: npm install && npx playwright install chromium && npm test",
+  "scripts": { "test": "node prove.js" },
+  "devDependencies": { "playwright": "^1.49.0" }
+}

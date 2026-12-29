@@ -34,7 +34,9 @@ function posToast() {   // con la guida aperta in alto, il messaggio in alto va 
 let suChiudiFoglio = null;
 function foglio(html, { modale = true, dopo, chiusura } = {}) {
   $("#foglio-corpo").innerHTML = html;
-  $("#foglio").classList.add("aperto");
+  const f = $("#foglio"), h = f.querySelector("h3");
+  f.inert = false; f.setAttribute("aria-label", h ? h.textContent.replace("✕", "").trim() : "Pannello"); f.setAttribute("aria-modal", modale);
+  f.classList.add("aperto");
   $("#foglio").classList.remove("mini");
   $("#velo").classList.toggle("aperto", modale);
   // pannelli non modali dell'editor: sopra la barra degli strumenti, lasciando visibile la piantina
@@ -47,7 +49,7 @@ function foglio(html, { modale = true, dopo, chiusura } = {}) {
   if (dopo) dopo($("#foglio-corpo"));
 }
 function chiudiFoglio() {
-  $("#foglio").classList.remove("aperto", "mini"); $("#velo").classList.remove("aperto");
+  $("#foglio").classList.remove("aperto", "mini"); $("#foglio").inert = true; $("#velo").classList.remove("aperto");
   const f = suChiudiFoglio; suChiudiFoglio = null; if (f) f();
 }
 $("#velo").onclick = chiudiFoglio;
@@ -154,6 +156,20 @@ function attivaCerca(el, voci, gruppi, titolo = "h4, .titolo-gruppo") {
   };
 }
 const nomeFile = s => (s || "Progetto").replace(/[^\w\- àèéìòù]/gi, "").trim().replace(/\s+/g, "_") || "Progetto";
+
+/* VoiceOver: ogni campo prende il nome dall'etichetta che ha accanto, la ricerca dal suo segnaposto */
+let nEtichette = 0;
+function nominaCampi(el) {
+  el.querySelectorAll(".campo").forEach(c => {
+    const l = c.querySelector("label"), x = c.querySelector("input, select, textarea");
+    if (l && x && !l.contains(x) && !l.htmlFor) l.htmlFor = x.id || (x.id = "campo-" + ++nEtichette);
+  });
+  el.querySelectorAll("input[placeholder]:not([aria-label])").forEach(x => {
+    if (!x.labels || !x.labels.length) x.setAttribute("aria-label", x.placeholder.replace("🔎", "").trim());
+  });
+}
+new MutationObserver(ms => { for (const p of new Set(ms.filter(m => m.addedNodes.length).map(m => m.target))) nominaCampi(p); }).observe(document.body, { childList: true, subtree: true });
+nominaCampi(document.body);
 
 /* ===================== HOME ===================== */
 async function home() {
@@ -569,6 +585,7 @@ function aggiornaBarra() {
   $("#e-ripeti").disabled = !App.editor.redo.length;
 }
 function salvaPresto() {
+  App.daSalvare = true; App.modifiche = (App.modifiche || 0) + 1;
   clearTimeout(App.timerSalva);
   App.timerSalva = setTimeout(salvaOra, 400);
 }
@@ -578,7 +595,27 @@ async function salvaOra() {
   const { _img, ...dati } = App.st;
   App.rec.stato = copia(dati);
   App.rec.aggiornato = Date.now();
+  const n = App.modifiche;
   await Archivio.salva(App.rec);
+  if (n === App.modifiche) App.daSalvare = false;   // solo a scrittura finita, e se nel frattempo non è cambiato altro
+}
+/* L'app può essere chiusa prima che l'archivio (asincrono) abbia finito: alla chiusura il disegno va anche in localStorage,
+   che scrive subito. Alla riapertura, se è più recente dell'archivio, si recupera da lì. */
+const CHIAVE_BOZZA = "ie-bozza";
+function salvaChiusura() {
+  if (!App.rec || !App.st || !App.daSalvare) return;
+  const { _img, ...stato } = App.st;
+  try { localStorage.setItem(CHIAVE_BOZZA, JSON.stringify({ id: App.rec.id, nome: App.rec.nome, aggiornato: Date.now(), stato })); } catch (e) { /* memoria piena: resta il salvataggio normale */ }
+  salvaOra();
+}
+async function recuperaBozza() {
+  try {
+    const b = JSON.parse(localStorage.getItem(CHIAVE_BOZZA) || "null");
+    if (!b) return;
+    const rec = await Archivio.leggi(b.id);
+    if (rec && b.stato && b.aggiornato > (rec.aggiornato || 0)) await Archivio.salva({ ...rec, nome: b.nome, stato: b.stato, aggiornato: b.aggiornato });
+    localStorage.removeItem(CHIAVE_BOZZA);
+  } catch (e) { /* bozza illeggibile: resta la versione dell'archivio */ }
 }
 $("#e-indietro").onclick = async () => { await salvaOra(); chiudiFoglio(); home(); };
 $("#e-annulla").onclick = () => { App.editor.annulla(); aggiornaBarra(); };
@@ -817,7 +854,7 @@ function pannelloPunto(p) {
     <div class="campo"><label>Altezza da terra (cm)</label><input id="pp-z" type="number" inputmode="numeric" value="${Math.round((p.z || 0) * 100)}"></div>
     ${ALTEZZE[p.tipo] ? `<div class="gruppo-scelte altezze">${(p.tipo === "L" ? ALTEZZE.L[p.contenitore === "APPL" ? 1 : 0] : ALTEZZE[p.tipo]).map(([z, t]) => `<button class="scelta ${Math.abs(p.z - z) < 0.005 ? "attiva" : ""}" data-z="${z}">${t} ${num(z * 100)}</button>`).join("")}</div>` : ""}
     <div class="campo"><label>Scatola di derivazione</label><select id="pp-box">${opzioni([["", `Automatica (la migliore${p.box && !p.box_fisso ? ": " + p.box : ""})`],
-      ...st.scatole.filter(b => Logica.famiglia(p.tipo).includes(b.tipo)).map(b => [b.id, b.id])], p.box_fisso ? p.box : "")}</select></div>
+      ...st.scatole.filter(b => Logica.famiglia(p.tipo, st).includes(b.tipo)).map(b => [b.id, b.id])], p.box_fisso ? p.box : "")}</select></div>
     ${categoria(p.tipo) !== "S" && p.tipo !== "PU" ? `<div class="campo"><label>Circuito</label><select id="pp-c">${opzioni(circ, st.circuiti.some(c => c.id === p.circuito) ? p.circuito : "")}</select></div>` : ""}
     <div class="azioni"><button class="bottone" id="pp-dup">⧉ Duplica</button><button class="bottone pericolo" id="pp-del">🗑 Elimina</button></div>`, {
     modale: false,
@@ -1174,7 +1211,11 @@ function errore(e) {
     return foglio(`<h3>Serve internet</h3><p class="descr">La prima volta l'app scarica il motore di calcolo (circa 18 MB). Collegati al Wi-Fi o ai dati e riprova:
       dopo funziona anche senza rete.</p><div class="azioni"><button class="bottone primario" onclick="chiudiFoglio()">OK</button></div>`);
   }
-  foglio(`<h3>Qualcosa non è andato</h3><div class="avviso errore">${esc(m)}</div>
+  // dal motore arriva tutto il percorso dell'errore Python: chi usa l'app legge solo il messaggio, il resto è a richiesta
+  const ultima = m.trim().split("\n").pop(), nostro = /^ValueError: (.+)/.exec(ultima), tecnico = /Traceback/.test(m);
+  const testo = nostro ? nostro[1] : tecnico ? "C'è stato un errore nel motore di calcolo. Il progetto è al sicuro: riprova, e se succede ancora manda il dettaglio qui sotto a chi ti ha dato l'app." : m;
+  foglio(`<h3>Qualcosa non è andato</h3><div class="avviso errore">${esc(testo)}</div>
+    ${tecnico && !nostro ? `<details><summary>Dettaglio tecnico</summary><pre class="log">${esc(m)}</pre></details>` : ""}
     <div class="azioni"><button class="bottone primario" onclick="chiudiFoglio()">OK</button></div>`);
 }
 /* impronta di quello che entra nel calcolo: se cambia, i risultati salvati sono vecchi */
@@ -1398,6 +1439,7 @@ document.addEventListener("focusout", () => setTimeout(() => {
 
 /* ===================== avvio ===================== */
 if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("sw.js").catch(() => {});
-document.addEventListener("visibilitychange", () => { if (document.hidden) salvaOra(); });
-home();
+document.addEventListener("visibilitychange", () => { if (document.hidden) salvaChiusura(); });
+addEventListener("pagehide", salvaChiusura);
+recuperaBozza().then(home);
 // il motore si prepara in sottofondo (avviaMotore in aiuto.js), così il primo «Calcola» è più veloce

@@ -2,7 +2,7 @@
    Tutte: node prove/prove.js    Solo alcune: node prove/prove.js wallbox backup */
 const { chromium, devices } = require("playwright");
 const http = require("http"), fs = require("fs"), path = require("path"), os = require("os"), assert = require("assert");
-const giraSchermate = require("./schermate.js");
+const giraSchermate = require("./schermate.js"), piantina = require("./piantine.js");
 const RADICE = path.resolve(__dirname, "..");
 const TIPI = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".wasm": "application/wasm", ".webmanifest": "application/manifest+json", ".png": "image/png" };
 
@@ -180,6 +180,56 @@ const PROVE = {
     await p.evaluate(async id => { await apri(id); mostraRisultati(); }, id);
     assert.match(await p.innerText("#r-contenuto"), /previous language/, "l'Excel vecchio va rifatto"); await p.click("[data-azione=ricalcola]"); await finito(p);
     assert.doesNotMatch(await p.innerText("#r-contenuto"), /previous language/); assert((await excel(p)).Conduits);
+  },
+  /* ---- stanze dalla piantina ---- */
+  async stanzeAutomatiche() {   // la stessa casa disegnata in modi diversi: quante stanze giuste (e con il nome) sulle 9 vere
+    const p = await apriApp();
+    const stili = { pieni: [{}, 9, 8], doppi: [{ muri: "doppi", quote: 1 }, 9, 8], arredata: [{ mobili: "pieni", colori: 1 }, 9, 6], fotoStorta: [{ foto: { gradi: 3 } }, 9, 6], schizzo: [{ muri: "linea", porte: false }, 9, 7] };
+    for (const [nome, [stile, stanze, nomi]] of Object.entries(stili)) {
+      const r = await p.evaluate(async d => {
+        const da = await caricaImmagine(await (await fetch(d.url)).blob()), img = await caricaImmagine((await immagineInScala(da, S_PX / d.pxm)).blob), m = await Riconoscimento.analisi(img);
+        const g = -d.gradi * Math.PI / 180, W = img.width / 2, H = img.height / 2;   // le stanze trovate, raddrizzate e in centimetri
+        const tt = m.a.stanze.map(s => ({ nomi: NomiStanze.insieme(s.parole).join(), x0: -1e5, y0: -1e5, x1: 1e5, y1: 1e5, pt: m.a.stanze && s.pt.map(q => m.a.dietro(q).map(v => v / m.f)).map(([x, y]) => [(x - W) * Math.cos(g) - (y - H) * Math.sin(g) + W, (x - W) * Math.sin(g) + (y - H) * Math.cos(g) + H].map(v => 100 * (v / S_PX - d.margine))) }));
+        let buone = 0, nomi = 0;
+        for (const { n, q: [x0, y0, x1, y1] } of d.stanze) for (const t of tt) {
+          let I = 0, U = 0;
+          for (let x = -50; x < d.larg * 100 + 50; x += 10) for (let y = -50; y < d.alt * 100 + 50; y += 10) { const a = x > x0 * 100 + 5 && x < x1 * 100 - 5 && y > y0 * 100 + 5 && y < y1 * 100 - 5, b = Stanza.contiene(t, x, y); I += a && b; U += a || b; }
+          if (I / U > 0.7) { buone++; nomi += t.nomi === n.replace(/ 2$/, ""); }
+        }
+        return { buone, nomi, trovate: tt.length };
+      }, await p.evaluate(`(${piantina})(${JSON.stringify(stile)})`));
+      assert(r.buone >= stanze && r.nomi >= nomi && r.trovate <= stanze + 1, `${nome}: ${JSON.stringify(r)}`);
+    }
+    assert.deepStrictEqual(p.errori, []);
+  },
+  async correggiStanze() {   // dal caricamento alla correzione a mano, come la fa chi usa l'app
+    const p = await apriApp(), fuori = []; p.on("request", r => { if (!r.url().startsWith(URL_APP) && /^http/.test(r.url())) fuori.push(r.url()); });
+    const d = await p.evaluate(`(${piantina})({ muri: "#999", quote: 1 }, "mono")`);
+    await p.evaluate(async d => { await nuovoDaPiantina(await caricaImmagine(await (await fetch(d.url)).blob()), d.pxm, "Prova", "tradizionale"); }, d);
+    await p.waitForSelector(".ric-nome", { timeout: 60000 });
+    const nomi = () => p.evaluate(() => App.st.locali.map(r => r.nome).sort()), casa = ["Angolo cottura", "Bagno", "Ingresso", "Soggiorno"];
+    assert.deepStrictEqual(await nomi(), casa); assert.match(await testoFoglio(p), /Ho trovato 4 stanze/);
+    // nome cambiato e stanza tolta dal riepilogo; un nome già usato prende il numero
+    const riga = n => p.locator(`.voce:has(input[value="${n}"])`);
+    await riga("Ingresso").locator("input").fill("Bagno"); await riga("Ingresso").locator("input").blur();
+    assert.deepStrictEqual(await nomi(), ["Angolo cottura", "Bagno", "Bagno 2", "Soggiorno"]);
+    await p.click("#e-annulla"); await p.evaluate(() => { chiudiFoglio(); Riconoscimento.riepilogo(App.st.locali.map(r => ({ nome: r.nome, letto: true }))); });
+    await riga("Bagno").locator("[data-via]").click(); assert.deepStrictEqual(await nomi(), ["Angolo cottura", "Ingresso", "Soggiorno"]);
+    // tocco dentro la stanza tolta: torna, con il suo nome
+    const tocca = async (x, y) => { const [X, Y] = await p.evaluate(([x, y]) => { const q = App.editor.cv.getBoundingClientRect(), [a, b] = App.editor.w2s(x * S_PX, y * S_PX); return [a + q.left, b + q.top]; }, [x + d.margine, y + d.margine]); return [X, Y]; };
+    await p.evaluate(() => { chiudiFoglio(); scegliStrumento("stanza"); }); await p.mouse.click(...await tocca(5.3, 3.6));
+    assert.strictEqual(await p.inputValue("#s-nome"), "Bagno"); await p.click("#s-ok"); assert.deepStrictEqual(await nomi(), casa);
+    // unire: l'area è la somma più il muro
+    const mq = n => p.evaluate(n => Stanza.area(App.st.locali.find(r => r.nome === n)) / S_PX / S_PX, n), prima = await mq("Bagno") + await mq("Ingresso");
+    await p.evaluate(() => { scegliStrumento("sel"); App.editor.seleziona({ t: "r", id: "Bagno" }); }); await p.click('[data-unisci]:text-is("Ingresso")');
+    assert.deepStrictEqual(await nomi(), ["Angolo cottura", "Bagno", "Soggiorno"]); const una = await mq("Bagno"); assert(una > prima && una < prima + 0.6, `${prima} → ${una}`);
+    // dividere con il dito
+    await p.click("#s-dividi"); await p.mouse.move(...await tocca(4.7, 4.1)); await p.mouse.down(); await p.mouse.move(...await tocca(5.8, 4.1)); await p.mouse.move(...await tocca(6.8, 4.12)); await p.mouse.up();
+    assert.deepStrictEqual(await nomi(), ["Angolo cottura", "Bagno", "Soggiorno", "Stanza"]); assert(Math.abs(await mq("Bagno") + await mq("Stanza") - una) < 0.5);
+    for (let i = 0; i < 2; i++) await p.click("#e-annulla"); assert.deepStrictEqual(await nomi(), casa);
+    // rifatto a progetto già disegnato non doppia niente
+    await p.evaluate(() => Riconoscimento.avvia()); assert.deepStrictEqual(await nomi(), casa);
+    assert.deepStrictEqual(p.errori, []); assert.deepStrictEqual(fuori, [], "la piantina non deve uscire dal telefono");
   },
   /* ---- file ---- */
   async backup() {

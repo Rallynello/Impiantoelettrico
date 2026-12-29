@@ -24,7 +24,8 @@ module.exports = async p => {
   const conta = f => p.evaluate(f);
   await vai("impostazioni", `mostra("editor"); impostazioni()`);
   for (const f of ["circuiti()", "modificaCircuito(-1)", "modificaCircuito(0)", "cercaNelDisegno()", "sceltaAltro()", "legenda()", "CEI.scheda()", "primiPassi()", `document.querySelector("#e-menu").click()`,
-    "sceltaFrutto(() => {}, () => {})", "sceltaFrutto(() => {}, () => {}, true)", "Mancanti.mostra()", "nomeStanza(App.st.locali[0], App.st.locali[0])", "menuPiantina()", "preferenze()", "offriGuida()", "info()",
+    "sceltaFrutto(() => {}, () => {})", "sceltaFrutto(() => {}, () => {}, true)", "Mancanti.mostra()", "nomeStanza(App.st.locali[0], App.st.locali[0])", "Riconoscimento.niente()", "Riconoscimento.riepilogo(App.st.locali.map((r, i) => ({ nome: r.nome, letto: i > 0, due: i > 1 })))",
+    `chiudiFoglio(); App.st._img = new Image(); menuPiantina()`, `chiudiFoglio(); scegliStrumento("stanza")`, `App.editor.impostaModoStanza("tocca")`, `delete App.st._img; App.editor.impostaModoStanza("rett"); scegliStrumento("sel"); menuPiantina()`, "preferenze()", "offriGuida()", "info()",
     `pannelloBox(App.st.scatole.find(b => b.tipo === "Q"))`, `pannelloBox(App.st.scatole.find(b => b.tipo === "SD"))`, "CEI.pannello(App.st.sanitari[0])", "chiudiFoglio(); Wago.mostra()"]) await vai(f, f);
   for (const t of await conta(() => [...new Set(App.st.punti.map(x => x.tipo))])) await vai("punto " + t, `pannelloPunto(App.st.punti.find(x => x.tipo === "${t}"))`);
   for (const t of await conta(() => Object.keys(VARIANTI))) await vai("strumento " + t, `chiudiFoglio(); scegliStrumento("${t}")`);

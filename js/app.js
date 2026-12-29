@@ -234,7 +234,7 @@ $("#b-nuovo").onclick = () => {
       <p class="descr" id="n-mod-d"></p></div>
     <div id="n-dim" class="nascosto"><div class="campo"><label>Larghezza casa (m)</label><input id="n-l" type="number" inputmode="decimal" value="12" min="3" max="60"></div>
     <div class="campo"><label>Profondità casa (m)</label><input id="n-a" type="number" inputmode="decimal" value="9" min="3" max="60"></div></div>
-    <p class="descr nascosto" id="n-foto-d">Dopo scegli la foto e indichi una misura che conosci (es. un muro).</p>
+    <p class="descr nascosto" id="n-foto-d">Scegli la foto e indichi una misura che conosci (es. un muro): le stanze provo a disegnarle io.</p>
     <div class="campo"><label>Paese</label><select id="n-paese">${Paese.opzioni(Paese.predefinito())}</select></div>
     <p class="descr" id="n-paese-d"></p>
     <div class="azioni"><button class="bottone primario" id="n-ok">Crea</button></div>`, {
@@ -398,19 +398,20 @@ async function nuovoDaPiantina(img, pxm, nome, sistema) {
   st.scatole[0].x = st.scatole[1].x = Math.round(W / 2); st.scatole[0].y = Math.round(H / 2); st.scatole[1].y = Math.round(H / 2 + S_PX * 0.8);
   await Archivio.salva({ id, nome, aggiornato: Date.now(), stato: st, piantina: blob });
   await apri(id);
-  offriGuida();
+  Riconoscimento.avvia();
 }
 /* ---------- piantina di un progetto già aperto: scala da correggere, sostituzione o aggiunta ---------- */
 function menuPiantina() {
   const st = App.st, vuoto = !st.locali.length && !st.punti.length;
   foglio(`<h3>🖼 Piantina</h3><div class="lista">
-    ${st._img ? `<button class="bottone" data-a="scala">📏 Correggi la scala</button>` : ""}
+    ${st._img ? `<button class="bottone" data-a="stanze">✨ Riconosci le stanze</button><button class="bottone" data-a="scala">📏 Correggi la scala</button>` : ""}
     <button class="bottone" data-a="nuova" ${vuoto ? "" : "disabled"}>${st._img ? "🔄 Cambia piantina" : "🖼 Usa una foto o un PDF"}</button></div>
-    <p class="descr" style="margin-top:12px">${st._img ? "«Correggi la scala» serve se le misure non tornano: rimisuri un muro e tutto il disegno (stanze, punti, scatole) si adatta. " : ""}
-    ${vuoto ? "" : "La piantina si cambia solo a progetto vuoto, per non spostare quello che hai già disegnato."}</p>`, {
+    ${st._img ? `<p class="descr" style="margin-top:12px">«Correggi la scala» serve se le misure non tornano: rimisuri un muro e tutto il disegno (stanze, punti, scatole) si adatta.</p>` : ""}
+    ${vuoto ? "" : `<p class="descr">La piantina si cambia solo a progetto vuoto, per non spostare quello che hai già disegnato.</p>`}`, {
     dopo: el => el.querySelectorAll("[data-a]").forEach(b => b.onclick = () => {
       chiudiFoglio();
-      if (b.dataset.a === "scala") calibra(st._img, pxm => riscala(S_PX / pxm), "Rimisura un muro");
+      if (b.dataset.a === "stanze") Riconoscimento.avvia();
+      else if (b.dataset.a === "scala") calibra(st._img, pxm => riscala(S_PX / pxm), "Rimisura un muro");
       else scegliPiantina(img => calibra(img, pxm => sostituisciPiantina(img, pxm)));
     }) });
 }
@@ -420,7 +421,7 @@ async function sostituisciPiantina(img, pxm) {
   st.larg = (W - 2 * M) / S_PX; st.alt = (H - 2 * M) / S_PX;
   st.scatole.forEach((q, i) => { q.x = Math.round(W / 2); q.y = Math.round(H / 2 + i * S_PX * 0.8); });
   await cambiaImmagine(blob);
-  toast("Piantina pronta: ora disegna le stanze");
+  Riconoscimento.avvia();
 }
 async function riscala(f) {
   if (Math.abs(f - 1) < 0.01) return toast("La scala era già giusta");
@@ -537,6 +538,7 @@ function barraStanza() {
   const ed = App.editor, on = ed.strumento === "stanza";
   $("#barra-stanza").classList.toggle("nascosto", !on);
   if (!on) return;
+  $("#bs-tocca").classList.toggle("nascosto", !App.st._img);
   document.querySelectorAll("#bs-modo button").forEach(b => b.classList.toggle("attivo", b.dataset.m === ed.modoStanza));
   const n = ed.poli ? ed.poli.length : 0;
   $("#bs-poli").classList.toggle("nascosto", !ed.poli);
@@ -588,9 +590,12 @@ async function apri(id) {
       avviso: t => toast(t),
       poligono: () => barraStanza(),
       mossa: m => barraMossa(m),
+      toccaStanza: (x, y) => Riconoscimento.tocca(x, y),
+      taglio: (a, b) => Riconoscimento.taglia(a, b),
       sanitario: s => { scegliStrumento("sel"); App.editor.seleziona(s); toast("Trascinala nella posizione giusta"); },
     });
   }
+  App.editor.modoStanza = st._img ? "tocca" : "rett";
   App.editor.carica(st);
   nascondiMossa();
   altroScelto = null;
@@ -734,9 +739,9 @@ function testoDotazione(r) {
   return !x ? "Questa stanza non viene controllata." : x.ok ? "✔ Prese e luci bastano per la norma." : "⚠ " + esc(Dotazioni.testoManca(x));
 }
 function nomeStanza(r, vecchio) {
-  const st = App.st;
+  const st = App.st, vicine = vecchio ? Riconoscimento.vicine(vecchio) : [];
   foglio(`<h3>${vecchio ? "Stanza" : "Nuova stanza"}</h3>
-    <div class="campo"><label>Nome</label><input type="text" id="s-nome" value="${esc(vecchio ? vecchio.nome : "")}" placeholder="Es. Soggiorno"></div>
+    <div class="campo"><label>Nome</label><input type="text" id="s-nome" value="${esc(vecchio ? vecchio.nome : r.nome || "")}" placeholder="Es. Soggiorno"></div>
     <div class="gruppo-scelte">${NOMI_STANZE.map(n => `<button class="scelta" data-n="${T(n)}">${n}</button>`).join("")}</div>
     ${vecchio ? `<div class="campo"><label>Tipo di stanza</label><select id="s-tipo">${opzioni(Object.entries(CLASSI_STANZA), vecchio.classe || "")}</select></div>
       <p class="descr" style="margin-top:8px">${testoDotazione(vecchio)}</p>` : ""}
@@ -745,6 +750,8 @@ function nomeStanza(r, vecchio) {
     ${vecchio && !vecchio.pt ? `<div class="campo"><label>Larghezza (m)</label><input id="s-l" type="number" inputmode="decimal" value="${((r.x1 - r.x0) / S_PX).toFixed(2)}"></div>
     <div class="campo"><label>Profondità (m)</label><input id="s-a" type="number" inputmode="decimal" value="${((r.y1 - r.y0) / S_PX).toFixed(2)}"></div>
     <p class="descr" style="margin-top:8px">Puoi anche trascinare gli angoli della stanza selezionata, o i <b>+</b> a metà muro per darle un'altra forma (a L, con un angolo smussato…).</p>` : ""}
+    ${vecchio ? `<div class="riga-bottoni" style="margin-top:12px"><button class="bottone piccolo" id="s-dividi">✂ Dividi in due</button></div>
+      ${vicine.length ? `<p class="descr" style="margin-top:10px">Unisci con la stanza accanto</p><div class="gruppo-scelte">${vicine.map((l, i) => `<button class="scelta" data-unisci="${i}" data-originale>${esc(l.nome)}</button>`).join("")}</div>` : ""}` : ""}
     <div class="azioni">${vecchio ? `<button class="bottone pericolo" id="s-del">Elimina</button>` : ""}<button class="bottone primario" id="s-ok">${vecchio ? "Salva" : "Aggiungi"}</button></div>`, {
     modale: !vecchio,
     dopo: el => {
@@ -754,7 +761,9 @@ function nomeStanza(r, vecchio) {
         $("#s-nome").value = n;
         if (!vecchio) $("#s-ok").click();
       });
-      if (!vecchio) setTimeout(() => $("#s-nome").focus(), 250);
+      if (!vecchio && !r.nome) setTimeout(() => $("#s-nome") && $("#s-nome").focus(), 250);
+      if (vecchio) $("#s-dividi").onclick = () => { chiudiFoglio(); Riconoscimento.iniziaTaglio(vecchio); };
+      el.querySelectorAll("[data-unisci]").forEach(b => b.onclick = () => Riconoscimento.unisci(vecchio, vicine[+b.dataset.unisci]));
       $("#s-ok").onclick = () => {
         let n = $("#s-nome").value.trim();
         if (!n) return toast("Scrivi il nome della stanza");

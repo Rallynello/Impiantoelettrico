@@ -78,7 +78,7 @@ async function info() {
     <div class="riga-bottoni"><button class="bottone" id="in-bk">💾 Fai il backup</button><button class="bottone" id="in-rp">⇩ Ripristina</button></div>
     <p class="titolo-sez">Software usato</p>
     <p class="descr" style="font-size:13px">Python e Pyodide (MPL 2.0), SQLite (pubblico dominio), openpyxl (MIT), Pillow (HPND),
-      pdf.js (Apache 2.0), font Liberation (SIL OFL 1.1).${versione ? `<br>Versione ${esc(versione)}` : ""}</p>
+      pdf.js e Tesseract (Apache 2.0), font Liberation (SIL OFL 1.1).${versione ? `<br>Versione ${esc(versione)}` : ""}</p>
     <div class="azioni"><button class="bottone primario" onclick="chiudiFoglio()">Chiudi</button></div>`, {
     dopo: () => {
       $("#in-bk").onclick = () => { chiudiFoglio(); Backup.salva(); };

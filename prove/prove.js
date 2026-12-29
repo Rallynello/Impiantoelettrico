@@ -326,22 +326,35 @@ const PROVE = {
   },
   /* ---- tocco su iPad ---- */
   async tocco() {
-    for (const d of ["iPad (gen 7)", "iPad Pro 11 landscape"]) {
+    await Promise.all(["iPad (gen 7)", "iPad Pro 11 landscape"].map(async d => {
       const p = await apriApp(URL_APP, "it-IT", d); await esempio(p);
       const cdp = await p.context().newCDPSession(p), dita = (type, ...q) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: q.map(([x, y, id = 1]) => ({ x, y, id })) });
       const daCapo = () => p.evaluate(() => { const e = App.editor; e.interrompi(); e.puntatori.clear(); chiudiFoglio(); e.sel = App.inquadrato = null; App.giroVista = (App.giroVista || 0) + 1; e.adatta(); });
       const punti = await p.evaluate(() => App.st.punti.map(q => q.id));
       const dove = id => p.evaluate(id => { const e = App.editor, q = App.st.punti.find(x => x.id === id), r = e.cv.getBoundingClientRect(), [x, y] = e.w2s(q.x, q.y); return [x + r.left, y + r.top]; }, id);
       const stato = () => p.evaluate(() => ({ sel: App.editor.sel && App.editor.sel.id, aperto: document.querySelector("#foglio").classList.contains("aperto"), pos: JSON.stringify(App.st.punti.map(q => [q.id, q.x, q.y])), dita: App.editor.puntatori.size }));
+      // la piantina scorre per mostrare l'elemento scelto: si aspetta che sia ferma da 6 fotogrammi, non un tempo fisso
+      const ferma = () => p.evaluate(() => new Promise(ok => {
+        const e = App.editor; let prima = "", n = 0;
+        const guarda = () => { const v = [e.k, e.ox, e.oy].join(); n = v === prima ? n + 1 : 0; prima = v; n >= 6 ? ok() : requestAnimationFrame(guarda); };
+        guarda();
+      }));
       const fermi = (await stato()).pos;
       for (const scivola of [0, 9, 13]) for (const id of punti) {   // il polpastrello scivola: resta un tocco
         await daCapo(); const [x, y] = await dove(id);
         await dita("touchStart", [x, y]); if (scivola) await dita("touchMove", [x + scivola, y]); await dita("touchEnd");
         let s = await stato();
-        if (s.sel !== id) { await p.waitForTimeout(260); const q = await dove(id); await dita("touchStart", q); await dita("touchEnd"); s = await stato(); }   // sovrapposto: secondo tocco
+        if (s.sel !== id) {   // ammesso solo se un altro elemento gli sta sopra: allora si sceglie con un secondo tocco
+          assert(await p.evaluate(([a, b]) => { const e = App.editor, t = x => [...App.st.punti, ...App.st.scatole].find(q => q.id === x), u = t(a), v = t(b); return u && v && Math.hypot(u.x - v.x, u.y - v.y) * e.k < 6; }, [s.sel, id]), `${d}: toccando ${id} si sceglie ${s.sel}`);
+          await ferma(); await dita("touchStart", await dove(id)); await dita("touchEnd"); s = await stato();
+        }
         assert.deepStrictEqual([s.sel, s.aperto], [id, true], `${d}: tocco su ${id} con il dito che scivola di ${scivola} px`);
         assert.strictEqual(s.pos, fermi, `${d}: toccando ${id} non si deve spostare niente`);
       }
+      // scelto e subito chiuso: la piantina non deve scorrere verso un elemento che non è più scelto
+      const vista = await p.evaluate(() => { const e = App.editor, v = () => [e.k, e.ox, e.oy].join(); chiudiFoglio(); e.adatta(); e.zoomA(0, 0, 3); const a = v(); App.inquadrato = null;
+        e.seleziona({ t: "p", id: App.st.punti[App.st.punti.length - 1].id }); e.seleziona(null); return new Promise(ok => setTimeout(() => ok([a, v()]), 400)); });
+      assert.strictEqual(vista[1], vista[0], "la piantina si muove da sola");
       // trascinamento vero: segue il dito di quanto si è mosso, e un secondo dito non lo lascia a metà
       const id = punti[0]; await daCapo(); let [x, y] = await dove(id); const n = await p.evaluate(() => App.modifiche || 0);
       await dita("touchStart", [x + 10, y]); await dita("touchMove", [x + 50, y + 40]);
@@ -366,7 +379,7 @@ const PROVE = {
       const k = await p.evaluate(() => App.editor.k); await dita("touchEnd", [400, 300, 2], [600, 700, 3]); await dita("touchMove", [402, 300, 2], [600, 700, 3]);
       const k2 = await p.evaluate(() => App.editor.k); assert(Math.abs(k2 / k - 1) < 0.05, `zoom a scatti: ${k} → ${k2}`); await dita("touchEnd");
       assert.deepStrictEqual(p.errori, []); await p.context().close();
-    }
+    }));
   },
   /* ---- VoiceOver ---- */
   async nomi() {

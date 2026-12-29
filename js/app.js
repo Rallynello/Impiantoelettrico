@@ -801,7 +801,7 @@ function pannello(s) {
   if (s.t === "z") return CEI.pannello(o);
   if (s.t === "b") pannelloBox(o); else pannelloPunto(o);
   const chiave = s.t + ":" + s.id;
-  if (chiave !== App.inquadrato) { App.inquadrato = chiave; requestAnimationFrame(() => inquadra(s)); }
+  if (chiave !== App.inquadrato) { App.inquadrato = chiave; requestAnimationFrame(() => { if (App.inquadrato === chiave) inquadra(s); }); }
 }
 /* l'elemento scelto e quello che gli è collegato (punti della scatola, luci dell'interruttore…) restano visibili
    sopra il pannello: la piantina scorre (e, se serve, si allontana) con una breve animazione */
@@ -824,12 +824,14 @@ function inquadra(s) {
   const k = Math.min(ed.k, (R - L) / Math.max(1, x1 - x0), (B - T) / Math.max(1, y1 - y0));
   const ox = (L + R) / 2 - (x0 + x1) / 2 * k, oy = (T + B) / 2 - (y0 + y1) / 2 * k;
   const da = [ed.k, ed.ox, ed.oy], t0 = performance.now();
-  const giro = App.giroVista = (App.giroVista || 0) + 1;   // un nuovo tocco ferma lo scorrimento di prima
+  // un nuovo tocco, lo zoom, «Adatta» o la chiusura del pannello fermano lo scorrimento in corso
+  const giro = App.giroVista = (App.giroVista || 0) + 1, scelto = App.inquadrato, vista = () => [ed.k, ed.ox, ed.oy].join();
+  let ultima = vista();
   const passo = t => {
-    if (giro !== App.giroVista || ed.gesto) return;
+    if (giro !== App.giroVista || ed.gesto || scelto !== App.inquadrato || vista() !== ultima) return;
     const u = Math.min(1, (t - t0) / 220), e = 1 - (1 - u) ** 3;
     ed.k = da[0] + (k - da[0]) * e; ed.ox = da[1] + (ox - da[1]) * e; ed.oy = da[2] + (oy - da[2]) * e;
-    ed.disegna();
+    ultima = vista(); ed.disegna();
     if (u < 1) requestAnimationFrame(passo);
   };
   requestAnimationFrame(passo);

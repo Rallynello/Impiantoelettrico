@@ -381,6 +381,40 @@ const PROVE = {
       assert.deepStrictEqual(p.errori, []); await p.context().close();
     }));
   },
+  async scorrimentoPannelli() {   // una scelta dentro un pannello non deve riportarlo all'inizio
+    await Promise.all(["iPhone 13", "iPad (gen 7)", "iPad Pro 11 landscape"].map(async d => {
+      const p = await apriApp(URL_APP, "it-IT", d); await esempio(p); await p.evaluate(() => Modo.imposta("pro"));
+      const giu = () => p.evaluate(() => { const c = document.querySelector("#foglio-corpo"); c.scrollTop = 60; return c.scrollTop; }), ora = () => p.evaluate(() => document.querySelector("#foglio-corpo").scrollTop);
+      const apri = tipo => p.evaluate(t => { chiudiFoglio(); App.editor.seleziona({ t: "p", id: App.st.punti.find(x => x.tipo === t).id }); }, tipo);
+      let provati = 0;
+      const premi = async (nome, sel) => {
+        const y = await giu(); if (!y) return;
+        await p.evaluate(s => document.querySelector("#foglio-corpo " + s).click(), sel);
+        const max = await p.evaluate(() => { const c = document.querySelector("#foglio-corpo"); return c.scrollHeight - c.clientHeight; });
+        assert.strictEqual(await ora(), Math.min(y, max), `${d}: ${nome}`); provati++;
+      };
+      for (const [t, n] of [["P", 3], ["PU", 3], ["L", 2]]) for (let i = 0; i < n; i++) { await apri(t); await premi(`${t}, altezza ${i}`, `[data-z]:nth-child(${i + 1})`); }
+      await apri("P"); await premi("quante prese", '#pp-n [data-v="3"]'); await premi("togli frutto", '[data-fx="0"]');
+      await apri("L"); await premi("a parete", '#pp-l [data-v="APPL"]'); await apri("PD"); await premi("presa dedicata", "[data-d]");
+      // aggiungere un frutto passa da un altro pannello e torna
+      await apri("P"); const y = await giu(); await p.evaluate(() => { document.querySelector("#pp-fadd").click(); document.querySelector("#fr-no").click(); }); assert.strictEqual(await ora(), y, `${d}: ritorno dalla scelta del frutto`);
+      // un altro elemento, o lo stesso riaperto, parte dall'inizio
+      await giu(); await p.evaluate(() => App.editor.seleziona({ t: "p", id: App.st.punti.filter(x => x.tipo === "P")[1].id })); assert.strictEqual(await ora(), 0);
+      await giu(); await apri("P"); assert.strictEqual(await ora(), 0);
+      // elenco dei tubi in cantiere e verifiche nei risultati
+      await p.evaluate(() => { chiudiFoglio(); }); await calcola(p);
+      const resta = async (cosa, sel, fai) => {
+        const y = await p.evaluate(s => { const c = document.querySelector(s); c.scrollTop = 200; return c.scrollTop; }, sel); assert(y > 0, cosa);
+        await p.evaluate(fai); await p.waitForTimeout(150); assert.strictEqual(await p.evaluate(s => document.querySelector(s).scrollTop, sel), y, `${d}: ${cosa}`);
+      };
+      await p.evaluate(() => { schedaAttiva = "ver"; mostraRisultati(); });
+      await resta("verifica confermata", "#r-contenuto", () => { const v = Norme.tutte(App.ris.fogli).find(v => v.conferma && !v.fatta); CEI.conferma(v); mostraRisultati(true); });
+      await p.evaluate(() => { apriCantiere(); schedaCantiere("tubi"); });
+      await resta("tubo posato", "#c-contenuto", () => document.querySelectorAll("#c-contenuto [data-stato]")[4].click());
+      await p.evaluate(() => schedaCantiere("cavi")); assert.strictEqual(await p.evaluate(() => document.querySelector("#c-contenuto").scrollTop), 0, "un'altra scheda parte dall'inizio");
+      assert(provati >= 5, `${d}: solo ${provati} scelte provate`); assert.deepStrictEqual(p.errori, []); await p.context().close();
+    }));
+  },
   /* ---- VoiceOver ---- */
   async nomi() {
     const p = await apriApp();

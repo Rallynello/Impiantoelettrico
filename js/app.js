@@ -35,10 +35,15 @@ function posToast() {   // con la guida aperta in alto, il messaggio in alto va 
     ? g.getBoundingClientRect().bottom + 8 + "px" : "";
 }
 let suChiudiFoglio = null;
-function foglio(html, { modale = true, dopo, chiusura } = {}) {
+/* a che altezza era ogni pannello: una scelta lo ridisegna, ma chi lo usa deve restare dov'era. Si dimentica alla chiusura o scegliendo un altro elemento */
+const altezzaFoglio = new Map();
+function foglio(html, { modale = true, dopo, chiusura, chiave } = {}) {
+  const f = $("#foglio");
+  if (f.classList.contains("aperto")) altezzaFoglio.set(f.dataset.nome, $("#foglio-corpo").scrollTop);
   $("#foglio-corpo").innerHTML = html;
-  const f = $("#foglio"), h = f.querySelector("h3");
-  f.inert = false; f.setAttribute("aria-label", h ? h.textContent.replace("✕", "").trim() : "Pannello"); f.setAttribute("aria-modal", modale);
+  const h = f.querySelector("h3"), nome = h ? h.textContent.replace("✕", "").trim() : "Pannello";
+  f.dataset.nome = chiave || nome;
+  f.inert = false; f.setAttribute("aria-label", nome); f.setAttribute("aria-modal", modale);
   f.classList.add("aperto");
   $("#foglio").classList.remove("mini");
   $("#velo").classList.toggle("aperto", modale);
@@ -47,11 +52,12 @@ function foglio(html, { modale = true, dopo, chiusura } = {}) {
   $("#foglio").classList.toggle("sopra-barra", sopra);
   $("#foglio").style.bottom = sopra ? $("#strumenti").offsetHeight + "px" : "";
   $("#toast").classList.add("in-alto"); posToast();
-  $("#foglio-corpo").scrollTop = 0;
+  $("#foglio-corpo").scrollTop = altezzaFoglio.get(chiave || nome) || 0;
   suChiudiFoglio = chiusura || null;
   if (dopo) dopo($("#foglio-corpo"));
 }
 function chiudiFoglio() {
+  altezzaFoglio.clear();
   $("#foglio").classList.remove("aperto", "mini"); $("#foglio").inert = true; $("#velo").classList.remove("aperto");
   const f = suChiudiFoglio; suChiudiFoglio = null; if (f) f();
 }
@@ -797,6 +803,8 @@ function pannello(s) {
   if (!s) { if ($("#foglio").classList.contains("aperto") && !$("#velo").classList.contains("aperto")) chiudiFoglio(); return; }
   const o = App.editor.oggetto(s);
   if (!o) return chiudiFoglio();
+  const quale = s.t + ":" + s.id;
+  if (App.pannelloDi !== quale) { App.pannelloDi = quale; altezzaFoglio.clear(); $("#foglio").dataset.nome = ""; }   // un altro elemento: dall'inizio
   if (s.t === "r") return nomeStanza(o, o);
   if (s.t === "z") return CEI.pannello(o);
   if (s.t === "b") pannelloBox(o); else pannelloPunto(o);
@@ -1352,7 +1360,7 @@ const SCHEDE = [["riep", "Riepilogo"], ["tav", "Tavole"], ["spesa", "Lista della
 /* in Semplice restano fuori comandi e circuiti; all'estero anche i circuiti, che dipendono da regole locali */
 const schede = () => SCHEDE.filter(([k]) => !(["com", "circ"].includes(k) && !Modo.pro()) && !(k === "circ" && !Paese.italia()));
 let schedaAttiva = "riep";
-function mostraRisultati() {
+function mostraRisultati(resta = false) {
   if (!App.ris) return;
   $("#r-nome").textContent = App.rec.nome;
   mostra("risultati");
@@ -1361,7 +1369,7 @@ function mostraRisultati() {
   $("#r-schede").querySelectorAll("button").forEach(b => b.onclick = () => { schedaAttiva = b.dataset.k; mostraRisultati(); });
   const f = App.ris.fogli || {};
   const el = $("#r-contenuto");
-  el.scrollTop = 0;
+  const y = resta ? el.scrollTop : 0;
   if (!App.ris.ok) { el.innerHTML = `<div class="avviso errore">Il calcolo non è riuscito.</div><pre class="log">${esc(App.ris.log)}</pre>`; return; }
   el.innerHTML = ({ riep: riepilogo, tav: tavole, spesa: spesa, com: comandi, ver: verifiche, circ: circuitiRis })[schedaAttiva](f);
   if (App.ris.firma && App.ris.firma !== firma(App.st)) {
@@ -1381,6 +1389,7 @@ function mostraRisultati() {
     await Archivio.salvaRisultati(App.ris);
   });
   el.querySelectorAll("[data-azione]").forEach(b => b.onclick = () => azioneRisultati(b.dataset.azione));
+  el.scrollTop = y;
 }
 $("#r-indietro").onclick = () => mostra("editor");
 $("#r-condividi").onclick = () => azioneRisultati("excel");

@@ -199,6 +199,57 @@ print(json.dumps([sum(len(re.findall(r"<f[ >]", x)) for x in t), sum(x.count("=1
     }
     assert.deepStrictEqual(p.errori, []);
   },
+  /* ---- porte e finestre ---- */
+  async porteFinestre() {
+    const p = await apriApp();
+    await p.click("#b-nuovo"); await p.click('#foglio [data-v="bi"]'); await p.click("#n-ok");
+    await p.waitForFunction(() => document.querySelector("#editor").classList.contains("attivo") && !document.querySelector("#foglio").classList.contains("aperto"));
+    const tocca = (tipo, x, y) => p.evaluate(([tipo, x, y]) => {
+      const ed = App.editor, q = ed.cv.getBoundingClientRect(), [X, Y] = ed.w2s(M + x * S_PX, M + y * S_PX); scegliStrumento(tipo);
+      for (const e of ["pointerdown", "pointerup"]) ed.cv.dispatchEvent(new PointerEvent(e, { clientX: X + q.left, clientY: Y + q.top, pointerId: 1, bubbles: true }));
+      return (App.st.aperture || []).length;
+    }, [tipo, x, y]);
+    // ogni interruttore delle case pronte è a meno di mezzo metro dalla maniglia di una porta
+    assert.deepStrictEqual(await p.evaluate(() => App.st.punti.filter(u => u.tipo === "PU" && !Aperture.porte(App.st).some(a => { const [x, v] = Aperture.locale(a, u.x, u.y), e = -x * a.cer - a.l / 2; return e > 0 && e < 0.6 && Math.abs(v) < 0.6; })).map(u => u.id)), []);
+    const n = await p.evaluate(() => App.st.aperture.length);
+    assert.strictEqual(await tocca("PORTA", 2.4, 2), n, "lontano dai muri non si mette niente");
+    assert.strictEqual(await tocca("FINESTRA", 6.9, 0.1), n + 1);
+    const f = await p.evaluate(() => App.st.aperture.at(-1));
+    assert.deepStrictEqual([f.tipo, f.y, f.rot], ["FINESTRA", 40, 0], "si aggancia al muro");
+    // pannello, spostamento lungo il muro, annulla
+    await p.evaluate(id => { scegliStrumento("sel"); App.editor.seleziona({ t: "a", id }); }, f.id);
+    await p.fill("#ap-l", "200"); await p.press("#ap-l", "Tab"); assert.strictEqual(await p.evaluate(() => App.st.aperture.at(-1).l), 2);
+    await p.click("#ap-x");
+    const dopo = await p.evaluate(() => {
+      const ed = App.editor, a = App.st.aperture.at(-1), q = ed.cv.getBoundingClientRect(), [X, Y] = ed.w2s(a.x, a.y), ev = (t, x, y) => ed.cv.dispatchEvent(new PointerEvent(t, { clientX: x + q.left, clientY: y + q.top, pointerId: 1, bubbles: true }));
+      ev("pointerdown", X, Y); for (let i = 1; i <= 5; i++) ev("pointermove", X + i * 6, Y + i * 2); ev("pointerup", X + 30, Y + 10);
+      const b = App.st.aperture.at(-1), r = [b.x, b.y, b.rot]; ed.annulla(); return [r[0] > App.st.aperture.at(-1).x, r[1], r[2]];
+    });
+    assert.deepStrictEqual(dopo, [true, 40, 0], "trascinata resta sul muro");
+    // il muro si sposta: la finestra lo segue; la stanza sparisce: anche la sua finestra
+    assert.deepStrictEqual(await p.evaluate(() => { const r = App.st.locali.find(r => r.nome === "Camera"), g = () => App.st.aperture.filter(a => Math.abs(a.x - r.x1) < 1).length, a = g(); App.editor.cambia(() => { r.x1 += 60; }); const b = g(); App.editor.cambia(() => { App.st.locali = App.st.locali.filter(q => q !== r); }); return [a, b, App.st.aperture.filter(a => a.y === 40 && a.x > M + 4.9 * S_PX).length]; }), [1, 1, 0]);
+    await p.evaluate(() => { App.editor.annulla(); App.editor.annulla(); });
+    // avvisi, e rimedio con un tocco
+    const id = await p.evaluate(() => { const a = Aperture.porte(App.st).find(a => Math.abs(a.x - M - 7 * S_PX) < 2), u = App.st.punti.find(q => q.id === "PU-CA1"), [c, s] = Aperture.assi(a), U = a.cer * (a.l / 2 + 0.15) * S_PX, V = a.lato * 0.1 * S_PX;
+      App.editor.cambia(() => { u.x = a.x + c * U - s * V; u.y = a.y + s * U + c * V; const q = App.st.punti.find(q => q.tipo === "P"); q.x = a.x; q.y = a.y + 5; q.z = 0.3; }); return u.id; });
+    const regole = () => p.evaluate(() => Norme.dalVivo(App.st).filter(v => /porta/.test(v.regola)).map(v => v.regola + " " + v.ogg));
+    let r = await regole(); assert.strictEqual(r.length, 2, r.join()); assert(r.includes("Interruttore dietro la porta " + id));
+    await calcola(p); await p.evaluate(() => { schedaAttiva = "ver"; mostraRisultati(); }); await p.click(".voce:has-text('Interruttore dietro la porta')"); await p.click("text=Spostalo accanto alla porta");
+    r = await regole(); assert(!r.some(x => x.includes(id)), r.join());
+    // esportate e reimportate restano uguali; le tavole le disegnano
+    const [prima, poi, bianchi] = await p.evaluate(async () => {
+      const a = JSON.stringify(App.st.aperture), z = await Motore.chiama("esporta", await datiMotore()), x = await Motore.chiama("importa", { dati: z.zip, id: uid() });
+      const firma1 = firma(App.st); App.st.aperture[0].l = 0.7; const f2 = firma(App.st); return [a, JSON.stringify(x.stato.aperture), firma1 !== f2];
+    });
+    assert.strictEqual(poi, prima); assert(bianchi, "cambiando le porte le tavole vanno rifatte"); assert.deepStrictEqual(p.errori, []);
+  },
+  async interruttoreAutomatico() {   // l'interruttore creato da «Calcola» va accanto alla porta
+    const p = await apriApp(); await esempio(p);
+    await p.evaluate(() => App.editor.cambia(() => { App.st.punti = App.st.punti.filter(q => !(q.tipo === "PU" && q.locale === "Bagno")); }));
+    await calcola(p);
+    assert(await p.evaluate(() => { const u = App.st.punti.find(q => q.tipo === "PU" && q.locale === "Bagno"), a = App.st.aperture.find(a => a.id === "A6"), [x] = Aperture.locale(a, u.x, u.y), e = -x * a.cer - a.l / 2; return e > 0 && e < 0.6; }));
+    assert.match(await p.evaluate(() => App.ris.report.join("; ")), /accanto alla porta/);
+  },
   async mancanti() {
     const p = await apriApp(); await esempio(p);
     assert.strictEqual(await p.evaluate(() => Mancanti.elenco(App.st).length), 0, "alla casa di esempio non manca niente");

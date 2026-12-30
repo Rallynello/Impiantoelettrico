@@ -462,7 +462,7 @@ async function riscala(f) {
   const st = App.st, { W, H, blob } = await immagineInScala(st._img, f);
   const r = v => Math.round(v * f * 10) / 10;
   for (const l of st.locali) { for (const k of ["x0", "y0", "x1", "y1"]) l[k] = r(l[k]); if (l.pt) l.pt = l.pt.map(q => q.map(r)); }
-  for (const o of [...st.punti, ...st.scatole]) { o.x = r(o.x); o.y = r(o.y); }
+  for (const o of [...st.punti, ...st.scatole, ...(st.sanitari || []), ...(st.aperture || [])]) { o.x = r(o.x); o.y = r(o.y); }
   for (const d of st.dorsali) if (Array.isArray(d.mid)) d.mid = d.mid.map(q => (Array.isArray(q) ? q.map(r) : q && typeof q === "object" ? { ...q, x: r(q.x), y: r(q.y) } : q));
   st.larg = (W - 2 * M) / S_PX; st.alt = (H - 2 * M) / S_PX;
   await cambiaImmagine(blob);
@@ -480,6 +480,7 @@ function primiPassi() {
   foglio(`<h3>Come si fa</h3>
     <ol class="elenco-report" style="font-size:15px;line-height:1.7">
       <li><b>▭ Stanza</b>: trascina col dito per ogni stanza e dagli il nome (o scegli <b>⬠ Per punti</b> e tocca gli angoli, per le stanze non rettangolari).</li>
+      <li><b>Porte e finestre</b> sono in <b>＋ Altro</b>: tocca il muro dove stanno, così metto gli interruttori dal lato giusto.</li>
       <li><b>Sposta il quadro</b> (rettangolo giallo) dove sarà davvero.</li>
       <li>Metti <b>luci</b> e <b>prese</b> toccando la piantina.</li>
       <li><b>Interruttore</b>: mettilo vicino alla porta, poi tocca le luci che accende.</li>
@@ -495,6 +496,7 @@ const STRUMENTI = [
 ];
 // [tipo, nome, opzioni, gruppo]: gli utilizzatori sono punti del motore con descrizione, frutti e quota tipici
 const ALTRO = [
+  ["PORTA", "Porta", {}, "Porte e finestre"], ["PORTAF", "Porta-finestra", {}, "Porte e finestre"], ["FINESTRA", "Finestra", {}, "Porte e finestre"],
   ["L", "Applique (a parete)", { z: 2.0, applique: true, descrizione: "Applique" }, "Luci"],
   ["L", "Luce esterna", { z: 2.2, applique: true, descrizione: "Luce esterna" }, "Luci"],
   ["L", "Segnapasso", { z: 0.3, applique: true, descrizione: "Segnapasso" }, "Luci"],
@@ -594,7 +596,7 @@ function scegliStrumento(t, opz) {
 function sceltaAltro() {
   const gruppi = [...new Set(ALTRO.map(a => a[3]))];
   foglio(`<h3>Altri elementi</h3>${campoCerca("Cerca: forno, wallbox, sensore…")}${gruppi.map(g => `<div class="gruppo-altro"><p class="descr titolo-gruppo" style="margin:14px 0 6px;font-weight:600">${esc(g)}</p><div class="griglia-tipi">${ALTRO.map(([t, n, o, gg], i) => gg !== g ? "" :
-    `<button data-i="${i}" data-cerca="${esc([(TIPI[t] || [""])[0], (o && o.descrizione) || ""].join(" "))}"><span class="sim">${SANITARI[t] ? (t === "VASCA" ? "🛁" : "🚿") : Icone.html(t, { parete: !!(o && o.applique), descr: (o && o.descrizione) || "" }, 30)}</span>${esc(n)}</button>`).join("")}</div></div>`).join("")}`, {
+    `<button data-i="${i}" data-cerca="${esc([(TIPI[t] || [""])[0], (o && o.descrizione) || ""].join(" "))}"><span class="sim">${Aperture.TIPI[t] ? Aperture.TIPI[t][2] : SANITARI[t] ? (t === "VASCA" ? "🛁" : "🚿") : Icone.html(t, { parete: !!(o && o.applique), descr: (o && o.descrizione) || "" }, 30)}</span>${esc(n)}</button>`).join("")}</div></div>`).join("")}`, {
     dopo: el => {
       attivaCerca(el, "[data-i]", ".gruppo-altro");
       el.querySelectorAll("[data-i]").forEach(b => b.onclick = () => {
@@ -619,7 +621,7 @@ async function apri(id) {
       cambiato: () => { salvaPresto(); aggiornaBarra(); if (typeof Guida !== "undefined") Guida.aggiorna(); },
       seleziona: s => pannello(s),
       stanzaDisegnata: r => nomeStanza(r),
-      puntoAggiunto: (p, box) => { toast(box ? `${p.id} aggiunta: si collega al quadro con una dorsale` : `${p.id} aggiunto · tocca ancora per aggiungerne un altro`); aggiornaBarra(); },
+      puntoAggiunto: (p, box) => { toast(box ? `${p.id} aggiunta: si collega al quadro con una dorsale` : Aperture.consiglio(App.st, p) || `${p.id} aggiunto · tocca ancora per aggiungerne un altro`); aggiornaBarra(); },
       suggerisci: t => { $("#suggerimento").textContent = t; clearTimeout(App.tSugg); App.tSugg = setTimeout(() => $("#suggerimento").textContent = "", 4500); },
       collegamento: c => bannerCollega(c),
       avviso: t => toast(t),
@@ -627,7 +629,7 @@ async function apri(id) {
       mossa: m => barraMossa(m),
       toccaStanza: (x, y) => Riconoscimento.tocca(x, y),
       taglio: (a, b) => Riconoscimento.taglia(a, b),
-      sanitario: s => { scegliStrumento("sel"); App.editor.seleziona(s); toast("Trascinala nella posizione giusta"); },
+      sanitario: s => { scegliStrumento("sel"); App.editor.seleziona(s); if (s.t === "z") toast("Trascinala nella posizione giusta"); },
     });
   }
   App.editor.modoStanza = st._img ? "tocca" : "rett";
@@ -914,7 +916,7 @@ function pannello(s) {
   if (App.pannelloDi !== quale) { App.pannelloDi = quale; altezzaFoglio.clear(); $("#foglio").dataset.nome = ""; }   // un altro elemento: dall'inizio
   if (s.t === "r") return nomeStanza(o, o);
   if (s.t === "z") return CEI.pannello(o);
-  if (s.t === "b") pannelloBox(o); else pannelloPunto(o);
+  if (s.t === "a") Aperture.pannello(o); else if (s.t === "b") pannelloBox(o); else pannelloPunto(o);
   const chiave = s.t + ":" + s.id;
   if (chiave !== App.inquadrato) { App.inquadrato = chiave; requestAnimationFrame(() => { if (App.inquadrato === chiave) inquadra(s); }); }
 }
@@ -1322,12 +1324,12 @@ async function datiMotore() {
   const piantina = App.rec.piantina ? new Uint8Array(await App.rec.piantina.arrayBuffer()) : null;
   return { stato, piantina, lingua: perMotore() };
 }
-function applica(nuovo) {
+function applica(nuovo, report) {
   const st = App.st;
   const boxFissi = new Map(st.punti.filter(p => p.box_fisso).map(p => [p.id, p.box]));
   const dorsFisse = new Map(st.dorsali.filter(d => d.fisso).map(d => [d.a, d.da]));
   const contFissi = new Set(st.punti.filter(p => p.cont_fisso).map(p => p.id));
-  const gia = new Set(st.circuiti.map(c => c.id)), classi = new Map(st.locali.map(r => [r.nome, r.classe]));
+  const messi = new Set(st.punti.map(p => p.id)), gia = new Set(st.circuiti.map(c => c.id)), classi = new Map(st.locali.map(r => [r.nome, r.classe]));
   App.editor.cambia(() => {
     for (const k of ["punti", "scatole", "dorsali", "circuiti", "locali"]) st[k] = nuovo[k];
     for (const r of st.locali) if (classi.get(r.nome) && !r.classe) r.classe = classi.get(r.nome);
@@ -1336,6 +1338,9 @@ function applica(nuovo) {
     for (const p of st.punti) if (boxFissi.has(p.id)) { p.box = boxFissi.get(p.id); p.box_fisso = true; }
     for (const p of st.punti) if (contFissi.has(p.id)) p.cont_fisso = true;
     for (const d of st.dorsali) if (dorsFisse.get(d.a) === d.da) d.fisso = true;
+    if (Aperture.porte(st).length) for (const p of st.punti) if (p.tipo === "PU" && !messi.has(p.id) && Aperture.accantoAllaPorta(st, p) && report) {
+      const i = report.findIndex(t => t.includes(` ${p.id} creato`)); if (i >= 0) report[i] = report[i].replace("spostalo vicino alla porta", "accanto alla porta");
+    }
     Logica.ottimizza(st);
   });
 }
@@ -1350,7 +1355,7 @@ async function completa(mostraReport) {
     ottimizzaCollegamenti();
     const r = await Motore.chiama("completa", await datiMotore());
     attesa(false);
-    if (r.report.length) applica(r.stato);
+    if (r.report.length) applica(r.stato, r.report);
     if (mostraReport) {
       foglio(r.report.length ? `<h3>✨ Fatto</h3><ul class="elenco-report">${r.report.map(x => `<li>${esc(x)}</li>`).join("")}</ul>
         <p class="descr">Controlla e sposta quello che serve. Puoi annullare con ↶.</p><div class="azioni"><button class="bottone primario" onclick="chiudiFoglio()">OK</button></div>`
@@ -1377,7 +1382,8 @@ function errore(e) {
 }
 /* impronta di quello che entra nel calcolo: se cambia, i risultati salvati sono vecchi */
 function firma(st) {
-  const { _img, quadro, tubi_num, nome, livello_cei, cei, sanitari, paese, ...d } = st;
+  const { _img, quadro, tubi_num, nome, livello_cei, cei, sanitari, paese, aperture, ...d } = st;
+  if (!_img && (aperture || []).length) d.aperture = aperture;   // senza piantina le disegnano le tavole
   const t = JSON.stringify(d); let h = 5381;
   for (let i = 0; i < t.length; i++) h = (h * 33 ^ t.charCodeAt(i)) >>> 0;
   return h.toString(36) + t.length;

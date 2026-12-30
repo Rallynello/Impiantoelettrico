@@ -5,6 +5,7 @@ scambiano con il programma per PC (export/import di progetto.db o dello .zip).""
 import contextlib
 import io
 import json
+import math
 import os
 import runpy
 import shutil
@@ -78,7 +79,31 @@ def _genera(folder):
     return ok, buf.getvalue()
 
 
-def piantina_bianca(larg_m, alt_m, locali=()):
+def _aperture(d, aperture):
+    """Porte e finestre sui muri: stesso disegno di Aperture.disegna in js/aperture.js."""
+    for a in aperture:
+        if a.get("tipo") not in ("PORTA", "PORTAF", "FINESTRA"):
+            continue
+        g, m = math.radians(a["rot"]), a["l"] * S_PX / 2
+        c, s = math.cos(g), math.sin(g)
+
+        def q(u, v, _a=a, _c=c, _s=s):
+            return _a["x"] + u * _c - v * _s, _a["y"] + u * _s + v * _c
+        d.polygon([q(-m, -4), q(m, -4), q(m, 4), q(-m, 4)], fill="white")
+        for x in (-m, m):
+            d.line([q(x, -5), q(x, 5)], fill=(70, 70, 70), width=2)
+        if a["tipo"] != "PORTA":
+            for v in (-4, 0, 4):
+                d.line([q(-m, v), q(m, v)], fill=(60, 141, 188), width=2)
+        lato = -1 if a.get("lato") == -1 else 1
+        ante = [(-1 if a.get("cer") == -1 else 1, 2 * m)] if a["tipo"] == "PORTA" else [(-1, m), (1, m)] if a["tipo"] == "PORTAF" else []
+        for k, lung in ante:
+            d.line([q(k * m, 0), q(k * m, lato * lung)], fill=(70, 70, 70), width=2)
+            arco = [i / 16 * math.pi / 2 for i in range(17)]
+            d.line([q(k * m - k * lung * math.sin(t), lato * lung * math.cos(t)) for t in arco], fill=(150, 150, 150), width=1)
+
+
+def piantina_bianca(larg_m, alt_m, locali=(), aperture=()):
     """Foglio con griglia da 1 m (come il programma per PC) e, se ci sono, i muri e i nomi delle stanze."""
     from PIL import Image, ImageDraw, ImageFont
     w, h = round(larg_m * S_PX) + 80, round(alt_m * S_PX) + 80
@@ -100,6 +125,7 @@ def piantina_bianca(larg_m, alt_m, locali=()):
             d.line([tuple(q) for q in r["pt"]] + [tuple(r["pt"][0])], fill=(70, 70, 70), width=5, joint="curve")
         else:
             d.rectangle([r["x0"], r["y0"], r["x1"], r["y1"]], outline=(70, 70, 70), width=5)
+    _aperture(d, aperture)
     for r in locali:
         x, y = (min(r["pt"], key=lambda q: (q[1], q[0])) if r.get("pt") else (r["x0"], r["y0"]))
         d.text((x + 12, y + 10), r["nome"], fill=(120, 120, 120), font=fnt)
@@ -133,7 +159,7 @@ def scrivi(st_json, piantina=None):
         with open(os.path.join(folder, "piantina.jpeg"), "wb") as fh:
             fh.write(piantina)
     else:
-        piantina_bianca(st.get("larg", 10), st.get("alt", 8), st.get("locali", [])).save(
+        piantina_bianca(st.get("larg", 10), st.get("alt", 8), st.get("locali", []), st.get("aperture") or []).save(
             os.path.join(folder, "piantina.png"))
     if not os.path.exists(db):
         con = sqlite3.connect(db)
@@ -165,6 +191,7 @@ def scrivi(st_json, piantina=None):
         meta["paese"] = st.get("paese") or "IT"
         meta["livello_cei"] = str(st.get("livello_cei") or 1)
         meta["cei_app"] = json.dumps(dict(cei=st.get("cei") or {}, sanitari=st.get("sanitari") or [],
+                                          aperture=st.get("aperture") or [],
                                           mont={k: st[k] for k in STD_MONT if st.get(k)}))
         meta["tipi_stanza"] = json.dumps({r["nome"]: r["classe"] for r in st.get("locali", []) if r.get("classe")})
         if st.get("quadro"):
@@ -195,7 +222,7 @@ def leggi(folder):
         if meta.get("cei_app"):
             extra = json.loads(meta["cei_app"])
             st.update(extra.get("mont") or {})
-            for k in ("cei", "sanitari"):
+            for k in ("cei", "sanitari", "aperture"):
                 if extra.get(k):
                     st[k] = extra[k]
         if meta.get("quadro_app"):

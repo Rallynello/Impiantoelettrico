@@ -235,6 +235,16 @@ print(json.dumps([sum(len(re.findall(r"<f[ >]", x)) for x in t), sum(x.count("=1
     assert.deepStrictEqual(await p.evaluate(tt => tt.filter(t => italiane(t).length), testi.filter(t => !codici.test(t))), [], "Excel");
     assert.deepStrictEqual(p.errori, []);
   },
+  async ingleseDomotico() {   // impianto domotico con un elemento di ogni tipo del menu «Altro»
+    const p = await apriApp(URL_APP, "en-GB"); await p.evaluate(() => { Modo.imposta("pro"); Mem.set(CHIAVI.paese, "IT"); });
+    await esempio(p);
+    await p.evaluate(() => App.editor.cambia(() => { App.st.sistema = "stella"; const L = App.st.locali; ALTRO.forEach(([t, , o], i) => { if (!TIPI[t]) return; const r = L[i % L.length]; Logica.nuovoPunto(App.st, t, r.x0 + 30 + (i * 37) % (r.x1 - r.x0 - 60), r.y0 + 30 + (i * 53) % (r.y1 - r.y0 - 60), o); }); }));
+    await calcola(p);
+    assert.deepStrictEqual(await giraSchermate(p), []);
+    assert.deepStrictEqual(await p.evaluate(() => Object.keys(App.ris.cantiere.colori).filter(c => T(c) === c)), []);
+    assert.deepStrictEqual(await p.evaluate(() => [...Object.values(Salvataggio.TESTI), "Prese zona giorno 2"].filter(t => italiane(T(t)).length)), []);
+    assert.deepStrictEqual(p.errori, []);
+  },
   async ingleseEstero() {
     const p = await apriApp(URL_APP, "en-GB"); assert.strictEqual(await p.evaluate(() => Paese.predefinito()), "GB");
     await p.evaluate(() => Modo.imposta("pro")); await esempio(p); await calcola(p);

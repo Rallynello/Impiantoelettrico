@@ -60,7 +60,8 @@ def _cerca(x, prof):
         r = _modello(x, prof, False)
         if r is not None:
             return r
-        for rx in (r"^()([^A-Za-zÀ-ú0-9«\"'(]+)(.+)$", r"^(.*\S)( [A-Z]{1,4}-[A-Z]{2,3}\d+| [CTR]\d{1,3}| \d{1,2}| QPT| CM| S[DS]-\w+)()$"):
+        for rx in (r"^()([^A-Za-zÀ-ú0-9«\"'(]+)(.+)$", r"^(.*\S)( [A-Z]{1,4}-[A-Z]{2,3}\d+| [CTR]\d{1,3}| QPT| CM| S[DS]-\w+)()$",
+                   r"^([^\d]*[^\s\d])( \d{1,2})()$"):
             m = re.match(rx, x)
             if m and (_t(m[1], prof + 1), _t(m[3], prof + 1)) != (m[1], m[3]):
                 return _t(m[1], prof + 1) + m[2] + _t(m[3], prof + 1)

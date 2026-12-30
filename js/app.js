@@ -64,7 +64,7 @@ function foglio(html, { modale = true, dopo, chiusura, chiave } = {}) {
   const f = $("#foglio");
   if (f.classList.contains("aperto")) altezzaFoglio.set(f.dataset.nome, $("#foglio-corpo").scrollTop);
   $("#foglio-corpo").innerHTML = html;
-  const h = f.querySelector("h3"), nome = h ? h.textContent.replace("✕", "").trim() : "Pannello";
+  const h = f.querySelector("h3"), nome = h ? [...h.childNodes].filter(n => !(n.classList && n.classList.contains("esito"))).map(n => n.textContent).join("").replace("✕", "").trim() : "Pannello";
   f.dataset.nome = chiave || nome;
   f.inert = false; f.setAttribute("aria-label", nome); f.setAttribute("aria-modal", modale);
   f.classList.add("aperto");

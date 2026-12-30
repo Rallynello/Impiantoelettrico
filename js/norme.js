@@ -271,7 +271,7 @@ const Norme = {
       const x = Dotazioni.righe(App.st).find(r => r.r.nome === b.dataset.stanza);
       this.apri({ esito: x.ok ? "OK" : "ATTENZIONE", regola: "Dotazione minima della stanza", ogg: x.r.nome, det: x.ok ? "" : Dotazioni.testoManca(x), stanza: x.r.nome, manca: x.manca });
     });
-    el.querySelectorAll("[data-mano]").forEach(c => c.onchange = async () => { (App.rec.controlli ||= {})[c.dataset.mano] = c.checked; await Archivio.salva(App.rec); rifai(); });
+    el.querySelectorAll("[data-mano]").forEach(c => c.onchange = async () => { (App.rec.controlli ||= {})[c.dataset.mano] = c.checked; await salvaRec(); rifai(); });
     el.querySelector("[data-ceidati]").onclick = () => CEI.scheda(rifai);
     el.querySelector("[data-ceirep]").onclick = () => CEI.report(this._voci);
     el.querySelector("[data-guida]").onclick = () => this.guida();

@@ -20,7 +20,21 @@ const Archivio = (() => {
       const tx = d.transaction(store, modo);
       const req = fn(tx.objectStore(store));
       tx.oncomplete = () => ok(req && req.result);
-      tx.onerror = () => ko(tx.error);
+      tx.onerror = tx.onabort = () => ko(tx.error || new DOMException("scrittura annullata", "AbortError"));   // la memoria piena arriva come abort
+    });
+  }
+  /* scrive il progetto solo se nell'archivio c'è ancora la versione da cui si è partiti; false = l'ha cambiato un'altra finestra */
+  async function salvaSe(p, vista) {
+    const x = await impacchetta(p), d = await db();
+    return new Promise((ok, ko) => {
+      const tx = d.transaction("progetti", "readwrite"), s = tx.objectStore("progetti"), r = s.get(p.id);
+      let fatto = false, guasto = null;
+      r.onsuccess = () => {
+        if (!r.result || r.result.aggiornato !== vista) return;
+        try { s.put(x); fatto = true; } catch (e) { guasto = e; tx.abort(); }
+      };
+      tx.oncomplete = () => ok(fatto);
+      tx.onerror = tx.onabort = () => ko(guasto || tx.error || new DOMException("scrittura annullata", "AbortError"));
     });
   }
   // Safari (WebKit) in alcune versioni non salva i Blob in IndexedDB: li converto in byte e ritorno.
@@ -49,6 +63,7 @@ const Archivio = (() => {
     tutti: () => op("progetti", "readonly", s => s.getAll()).then(spacchetta),
     leggi: id => op("progetti", "readonly", s => s.get(id)).then(spacchetta),
     salva: p => scrivi("progetti", p),
+    salvaSe,
     elimina: async id => { await op("progetti", "readwrite", s => s.delete(id)); await op("risultati", "readwrite", s => s.delete(id)); },
     leggiRisultati: id => op("risultati", "readonly", s => s.get(id)).then(spacchetta),
     salvaRisultati: r => scrivi("risultati", r),

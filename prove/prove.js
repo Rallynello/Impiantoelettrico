@@ -69,6 +69,80 @@ print(json.dumps({n: [ss[int(c.find(N + "v").text)] if c.get("t") == "s" else ""
 }
 
 const PROVE = {
+  /* ---- niente lavoro perso ---- */
+  async memoriaPiena() {
+    const p = await apriApp(); await esempio(p);
+    await p.evaluate(() => { window._put = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = () => { throw new DOMException("pieno", "QuotaExceededError"); }; App.editor.cambia(() => { App.st.punti[0].descrizione = "PIENO"; }); });
+    await p.waitForSelector("#avviso-salva:not(.nascosto)");
+    assert.match(await p.innerText("#avviso-salva"), /memoria del telefono è piena/);
+    assert(await p.evaluate(() => App.daSalvare), "le modifiche restano da salvare");
+    await p.click("#e-indietro"); assert.match(await testoFoglio(p), /Uscire senza salvare/); await p.click("#foglio [data-r='0']");
+    assert(await p.evaluate(() => App.st.punti[0].descrizione === "PIENO"), "annullando si resta nel progetto");
+    await p.evaluate(() => { navigator.canShare = undefined; });
+    const [d] = await Promise.all([p.waitForEvent("download"), p.click("[data-s=file]")]);
+    assert.strictEqual(JSON.parse(fs.readFileSync(await d.path())).progetti[0].stato.punti[0].descrizione, "PIENO");
+    await p.evaluate(() => { IDBObjectStore.prototype.put = window._put; });
+    await p.click("[data-s=riprova]"); await p.waitForSelector("#avviso-salva", { state: "hidden" });
+    assert.strictEqual(await p.evaluate(() => Archivio.leggi(App.rec.id).then(r => r.stato.punti[0].descrizione)), "PIENO");
+  },
+  async dueFinestre() {
+    const p = await apriApp(); await esempio(p);
+    const id = await p.evaluate(() => salvaOra().then(() => App.rec.id)), q = await p.context().newPage();
+    const scrive = (f, i, t) => f.evaluate(([i, t]) => { App.editor.cambia(() => { App.st.punti[i].descrizione = t; }); return salvaOra(); }, [i, t]);
+    const inArchivio = () => p.evaluate(id => Archivio.leggi(id).then(r => r.stato.punti.slice(0, 2).map(x => x.descrizione)), id);
+    await q.goto(URL_APP); await q.waitForSelector(".scheda-progetto"); await q.evaluate(id => apri(id), id);
+    assert(await scrive(q, 0, "SECONDA"));   // l'altra, senza modifiche in sospeso, si aggiorna da sola
+    await p.waitForFunction(() => App.st.punti[0].descrizione === "SECONDA");
+    // tutte e due cambiano qualcosa: la seconda a salvare non cancella la prima
+    await p.evaluate(() => { App.editor.st.punti[1].descrizione = "PRIMA"; App.daSalvare = true; });
+    assert(await scrive(q, 0, "SECONDA BIS"));
+    await p.waitForSelector("#avviso-salva:not(.nascosto)");
+    assert.strictEqual(await p.evaluate(() => salvaOra()), false);
+    assert.strictEqual((await inArchivio())[0], "SECONDA BIS");
+    await p.click("[data-s=copia]"); await p.waitForFunction(id => App.rec && App.rec.id !== id, id);
+    assert.strictEqual(await p.evaluate(() => App.st.punti[1].descrizione), "PRIMA");
+    assert.strictEqual(await p.evaluate(() => Archivio.tutti().then(l => l.length)), 2);
+    assert.strictEqual((await inArchivio())[0], "SECONDA BIS");
+  },
+  async gestoIndietro() {
+    const p = await apriApp(), dove = () => p.evaluate(() => document.querySelector(".schermo.attivo").id + ($("#foglio").classList.contains("aperto") ? "+foglio" : ""));
+    const indietro = async atteso => { await p.goBack(); await p.waitForFunction(a => document.querySelector(".schermo.attivo").id + ($("#foglio").classList.contains("aperto") ? "+foglio" : "") === a, atteso).catch(async () => assert.fail(`atteso ${atteso}, trovato ${await dove()}`)); };
+    await esempio(p); await calcola(p); await p.evaluate(() => chiudiFoglio());
+    await p.click("#r-schede [data-k=ver]"); await p.click("[data-ver='0']");
+    await indietro("risultati"); await indietro("editor");
+    await p.click("#e-menu"); await indietro("editor"); await indietro("home");
+    assert.strictEqual(await p.evaluate(() => Archivio.tutti().then(l => l.length)), 1);
+    await p.goBack().catch(() => {}); await p.waitForTimeout(300);
+    assert(!p.url().startsWith(URL_APP) || await p.evaluate(() => (history.state || {}).ie || 0) === 0, "dalla prima schermata si esce");
+  },
+  /* ---- circuiti creati da soli: mai più di 12 prese, una linea per ogni piano a induzione ---- */
+  async circuitiDivisi() {
+    const p = await apriApp(); await esempio(p);
+    await p.evaluate(() => App.editor.cambia(() => { const s = App.st, r = s.locali[0]; for (let i = 0; i < 30; i++) Logica.nuovoPunto(s, "P", r.x0 + 10 + i * 6, r.y0 + 6, {}); for (let i = 0; i < 2; i++) Logica.nuovoPunto(s, "IND", r.x0 + 30 + i * 40, r.y0 + 20, {}); }));
+    await calcola(p);
+    const c = await p.evaluate(() => App.st.circuiti.map(c => ({ d: c.descrizione, n: App.st.punti.filter(x => x.circuito === c.id && ["P", "PD"].includes(x.tipo)).length, ind: App.st.punti.filter(x => x.circuito === c.id && x.tipo === "IND").length })));
+    assert(c.every(x => x.n <= 12 && x.ind <= 1), JSON.stringify(c));
+    assert(c.some(x => / 3$/.test(x.d)), "le prese in più vanno su «… 2» e «… 3»");
+  },
+  async contrasto() {
+    const p = await apriApp();
+    const male = await p.evaluate(() => {
+      const lum = c => { const v = c.map(x => x / 255).map(x => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+      const rgb = s => s.match(/[\d.]+/g).slice(0, 3).map(Number), k = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+      const prove = [["esito OK"], ["esito ok"], ["esito meta"], ["co-prova si"], ["stato-app ok", "#F7F7F5"], ["g-ok", "#FFFFFF", "guida"], ["quadro-nome", "#DADAD4"]];
+      return prove.map(([c, fondo, dentro]) => { const d = document.createElement("div"), e = document.createElement("div"); d.className = dentro || ""; e.className = c; d.append(e); document.body.append(d); if (fondo) e.style.backgroundColor = fondo; const s = getComputedStyle(e), r = k(rgb(s.color), rgb(s.backgroundColor)); d.remove(); return [c, +r.toFixed(2)]; }).filter(x => x[1] < 4.5);
+    });
+    assert.deepStrictEqual(male, []);
+  },
+  async nomiUguale() {
+    const p = await apriApp(); await esempio(p);
+    await p.evaluate(() => App.editor.cambia(() => { App.st.nome = "=1+1"; App.st.punti[0].descrizione = "=1+1"; }));
+    const formule = async () => JSON.parse(execFileSync("python3", ["-c", `import sys, base64, io, zipfile, re, json
+z = zipfile.ZipFile(io.BytesIO(base64.b64decode(sys.stdin.read()))); t = [z.read(n).decode() for n in z.namelist() if "worksheets/sheet" in n]
+print(json.dumps([sum(len(re.findall(r"<f[ >]", x)) for x in t), sum(x.count("=1+1") for x in t)]))`], { input: await p.evaluate(async () => { const x = new Uint8Array(await App.ris.file["Computo_Impianto_PT_v2.xlsx"].arrayBuffer()); let s = ""; for (const c of x) s += String.fromCharCode(c); return btoa(s); }) }));
+    await calcola(p); let [f, n] = await formule(); assert.strictEqual(f, 0); assert(n > 0);
+    await p.evaluate(() => { Lingua.att = "en"; mostra("editor"); }); await calcola(p); [f, n] = await formule(); assert.strictEqual(f, 0); assert(n > 0);
+  },
   /* ---- calcolo ---- */
   async calcolo() {
     const p = await apriApp(); await esempio(p); await calcola(p);

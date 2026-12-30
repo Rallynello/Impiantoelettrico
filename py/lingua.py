@@ -60,7 +60,7 @@ def _cerca(x, prof):
         r = _modello(x, prof, False)
         if r is not None:
             return r
-        for rx in (r"^()([^A-Za-zÀ-ú0-9«\"'(]+)(.+)$", r"^(.*\S)( [A-Z]{1,4}-[A-Z]{2,3}\d+| [CTR]\d{1,3}| QPT| CM| S[DS]-\w+)()$"):
+        for rx in (r"^()([^A-Za-zÀ-ú0-9«\"'(]+)(.+)$", r"^(.*\S)( [A-Z]{1,4}-[A-Z]{2,3}\d+| [CTR]\d{1,3}| \d{1,2}| QPT| CM| S[DS]-\w+)()$"):
             m = re.match(rx, x)
             if m and (_t(m[1], prof + 1), _t(m[3], prof + 1)) != (m[1], m[3]):
                 return _t(m[1], prof + 1) + m[2] + _t(m[3], prof + 1)
@@ -127,7 +127,8 @@ def excel(sorgente, uscita):
     for ws in wb.worksheets:
         for riga in ws.iter_rows():
             for c in riga:
-                if isinstance(c.value, str) and not c.value.startswith("="):
+                if isinstance(c.value, str):
                     c.value = t(c.value)
+                    c.data_type = "s"      # mai una formula, anche se il nome comincia con «=»
         ws.title = re.sub(r"[\\/*?:\[\]]", "-", t(ws.title))[:31]
     wb.save(uscita)

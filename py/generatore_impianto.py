@@ -2186,6 +2186,11 @@ def excel(tubi, dv, Lm, dvm, std_info=None):
         wsA.append([t])
     wsA.column_dimensions["A"].width = 140
     wsA["A1"].font = Font(bold=True, color="C00000", size=13)
+    for ws in wb.worksheets:      # l'Excel non ha formule: un nome che comincia con «=» resta il testo scritto da chi usa l'app
+        for riga in ws.iter_rows():
+            for c in riga:
+                if c.data_type == "f":
+                    c.data_type, c.quotePrefix = "s", True
     wb.save(f"Computo_Impianto_PT_{VER}.xlsx")
 
 AVVERTENZE = [

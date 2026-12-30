@@ -27,7 +27,7 @@ const Cantiere = {
     App.rec.cantiere = App.rec.cantiere || {};
     if (s === "dafare") delete App.rec.cantiere[t.key];
     else App.rec.cantiere[t.key] = { s, data: Date.now() };
-    await Archivio.salva(App.rec);
+    await salvaRec();
   },
   tubo(key) { return (this.dati() || { tubi: [] }).tubi.find(t => t.key === key); },
   hex(t) { const d = this.dati(), c = String((d && d.colori[t.col]) || ""); return /^#[0-9a-f]{3,8}$/i.test(c) ? c : "#888"; }   /* può arrivare da un backup altrui */,
@@ -398,7 +398,7 @@ const PROVE = [["pe", "Continuità PE"], ["pol", "Polarità"], ["fun", "Funziona
 const ISO_MIN = 1;       // MΩ a 500 V per circuiti fino a 500 V
 const Collaudo = {
   d() { return App.rec.collaudo || (App.rec.collaudo = { circ: {}, diff: {}, re: "", chi: "", data: "" }); },
-  async salva() { await Archivio.salva(App.rec); },
+  async salva() { await salvaRec(); },
   comp() { return (App.st.quadro && App.st.quadro.comp) || []; },
   /* I∆n in ampere di un componente del quadro (RCBO e differenziale puro sono sempre da 30 mA); null = non differenziale */
   idnDi(x) {

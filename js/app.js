@@ -19,8 +19,31 @@ function mostra(id) {
   // un pannello dell'editor rimasto aperto coprirebbe la schermata nuova (e i suoi tocchi)
   if (!$("#" + id).classList.contains("attivo")) { chiudiFoglio(); nascondiMossa(); }
   document.querySelectorAll(".schermo").forEach(s => s.classList.toggle("attivo", s.id === id));
+  if (id !== "home") Indietro.copri();
   if (id === "editor" && App.editor) setTimeout(() => App.editor.ridimensiona(), 0);
 }
+/* gesto o tasto «indietro» del telefono: chiude quello che è aperto o torna alla schermata prima, invece di uscire dall'app.
+   Davanti alla pagina si tengono alcune voci di cronologia; ogni «indietro» ne consuma una e fa un passo */
+const Indietro = {
+  n: (history.state && history.state.ie) || 0,
+  inCima() { return $("#home").classList.contains("attivo") && !$("#foglio").classList.contains("aperto") && $("#visore").classList.contains("nascosto"); },
+  copri() { while (this.n < 4) history.pushState({ ie: ++this.n }, ""); },
+  passo() {
+    if (!$("#attesa").classList.contains("nascosto")) return;   // calcolo in corso: si aspetta
+    if (!$("#visore").classList.contains("nascosto")) return $("#visore-chiudi").click();
+    if ($("#foglio").classList.contains("aperto")) return chiudiFoglioUtente();
+    if ($("#editor").classList.contains("attivo") && App.editor.collega) return App.editor.fineCollega();
+    const b = $(".schermo.attivo .testata .icona[id$='indietro']"); if (b) b.click();
+  },
+};
+addEventListener("popstate", e => {
+  const n = (e.state && e.state.ie) || 0, avanti = n > Indietro.n;
+  Indietro.n = n;
+  if (avanti) return;
+  if (Indietro.inCima()) return n ? history.go(-n) : history.back();   // dalla prima schermata si esce davvero
+  Indietro.passo(); Indietro.copri();
+});
+document.addEventListener("click", () => { if (!Indietro.inCima()) Indietro.copri(); });
 let tToast = null;
 function toast(t, ms = 2600) {
   const el = $("#toast"); el.textContent = t; el.classList.add("visibile");
@@ -41,12 +64,13 @@ function foglio(html, { modale = true, dopo, chiusura, chiave } = {}) {
   const f = $("#foglio");
   if (f.classList.contains("aperto")) altezzaFoglio.set(f.dataset.nome, $("#foglio-corpo").scrollTop);
   $("#foglio-corpo").innerHTML = html;
-  const h = f.querySelector("h3"), nome = h ? h.textContent.replace("✕", "").trim() : "Pannello";
+  const h = f.querySelector("h3"), nome = h ? [...h.childNodes].filter(n => !(n.classList && n.classList.contains("esito"))).map(n => n.textContent).join("").replace("✕", "").trim() : "Pannello";
   f.dataset.nome = chiave || nome;
   f.inert = false; f.setAttribute("aria-label", nome); f.setAttribute("aria-modal", modale);
   f.classList.add("aperto");
   $("#foglio").classList.remove("mini");
   $("#velo").classList.toggle("aperto", modale);
+  Indietro.copri();
   // pannelli non modali dell'editor: sopra la barra degli strumenti, lasciando visibile la piantina
   const sopra = !modale && $("#editor").classList.contains("attivo");
   $("#foglio").classList.toggle("sopra-barra", sopra);
@@ -215,7 +239,11 @@ function menuProgetto(r) {
     const a = b.dataset.a; chiudiFoglio();
     if (a === "apri") return apri(r.id);
     if (a === "dup") { const c = { ...r, id: uid(), nome: r.nome + " (copia)", aggiornato: Date.now(), stato: { ...copia(r.stato) } }; c.stato.id = c.id; await Archivio.salva(c); return home(); }
-    if (a === "ren") { const n = prompt(T("Nuovo nome"), r.nome); if (n) { r.nome = n.trim(); r.stato.nome = r.nome; await Archivio.salva(r); home(); } return; }
+    if (a === "ren") {
+      const n = prompt(T("Nuovo nome"), r.nome), ora = n && await Archivio.leggi(r.id);   // l'elenco può essere vecchio: si rinomina la versione di adesso
+      if (ora) { ora.nome = n.trim(); ora.stato.nome = ora.nome; ora.aggiornato = Date.now(); await Archivio.salva(ora); Finestre.avvisa(ora); home(); }
+      return;
+    }
     if (a === "del" && await conferma("Eliminare il progetto?", `«${r.nome}» verrà cancellato da questo telefono.`, "Elimina", true)) { await Archivio.elimina(r.id); home(); }
   }) });
 }
@@ -434,7 +462,7 @@ async function riscala(f) {
   const st = App.st, { W, H, blob } = await immagineInScala(st._img, f);
   const r = v => Math.round(v * f * 10) / 10;
   for (const l of st.locali) { for (const k of ["x0", "y0", "x1", "y1"]) l[k] = r(l[k]); if (l.pt) l.pt = l.pt.map(q => q.map(r)); }
-  for (const o of [...st.punti, ...st.scatole]) { o.x = r(o.x); o.y = r(o.y); }
+  for (const o of [...st.punti, ...st.scatole, ...(st.sanitari || []), ...(st.aperture || [])]) { o.x = r(o.x); o.y = r(o.y); }
   for (const d of st.dorsali) if (Array.isArray(d.mid)) d.mid = d.mid.map(q => (Array.isArray(q) ? q.map(r) : q && typeof q === "object" ? { ...q, x: r(q.x), y: r(q.y) } : q));
   st.larg = (W - 2 * M) / S_PX; st.alt = (H - 2 * M) / S_PX;
   await cambiaImmagine(blob);
@@ -452,6 +480,7 @@ function primiPassi() {
   foglio(`<h3>Come si fa</h3>
     <ol class="elenco-report" style="font-size:15px;line-height:1.7">
       <li><b>▭ Stanza</b>: trascina col dito per ogni stanza e dagli il nome (o scegli <b>⬠ Per punti</b> e tocca gli angoli, per le stanze non rettangolari).</li>
+      <li><b>Porte e finestre</b> sono in <b>＋ Altro</b>: tocca il muro dove stanno, così metto gli interruttori dal lato giusto.</li>
       <li><b>Sposta il quadro</b> (rettangolo giallo) dove sarà davvero.</li>
       <li>Metti <b>luci</b> e <b>prese</b> toccando la piantina.</li>
       <li><b>Interruttore</b>: mettilo vicino alla porta, poi tocca le luci che accende.</li>
@@ -467,6 +496,7 @@ const STRUMENTI = [
 ];
 // [tipo, nome, opzioni, gruppo]: gli utilizzatori sono punti del motore con descrizione, frutti e quota tipici
 const ALTRO = [
+  ["PORTA", "Porta", {}, "Porte e finestre"], ["PORTAF", "Porta-finestra", {}, "Porte e finestre"], ["FINESTRA", "Finestra", {}, "Porte e finestre"],
   ["L", "Applique (a parete)", { z: 2.0, applique: true, descrizione: "Applique" }, "Luci"],
   ["L", "Luce esterna", { z: 2.2, applique: true, descrizione: "Luce esterna" }, "Luci"],
   ["L", "Segnapasso", { z: 0.3, applique: true, descrizione: "Segnapasso" }, "Luci"],
@@ -566,7 +596,7 @@ function scegliStrumento(t, opz) {
 function sceltaAltro() {
   const gruppi = [...new Set(ALTRO.map(a => a[3]))];
   foglio(`<h3>Altri elementi</h3>${campoCerca("Cerca: forno, wallbox, sensore…")}${gruppi.map(g => `<div class="gruppo-altro"><p class="descr titolo-gruppo" style="margin:14px 0 6px;font-weight:600">${esc(g)}</p><div class="griglia-tipi">${ALTRO.map(([t, n, o, gg], i) => gg !== g ? "" :
-    `<button data-i="${i}" data-cerca="${esc([(TIPI[t] || [""])[0], (o && o.descrizione) || ""].join(" "))}"><span class="sim">${SANITARI[t] ? (t === "VASCA" ? "🛁" : "🚿") : Icone.html(t, { parete: !!(o && o.applique), descr: (o && o.descrizione) || "" }, 30)}</span>${esc(n)}</button>`).join("")}</div></div>`).join("")}`, {
+    `<button data-i="${i}" data-cerca="${esc([(TIPI[t] || [""])[0], (o && o.descrizione) || ""].join(" "))}"><span class="sim">${Aperture.TIPI[t] ? Aperture.TIPI[t][2] : SANITARI[t] ? (t === "VASCA" ? "🛁" : "🚿") : Icone.html(t, { parete: !!(o && o.applique), descr: (o && o.descrizione) || "" }, 30)}</span>${esc(n)}</button>`).join("")}</div></div>`).join("")}`, {
     dopo: el => {
       attivaCerca(el, "[data-i]", ".gruppo-altro");
       el.querySelectorAll("[data-i]").forEach(b => b.onclick = () => {
@@ -578,7 +608,8 @@ function sceltaAltro() {
 async function apri(id) {
   const rec = await Archivio.leggi(id);
   if (!rec) return home();
-  App.rec = rec;
+  App.rec = rec; App.vista = rec.aggiornato; App.daSalvare = false;
+  Salvataggio.nascondi();
   const st = copia(rec.stato);
   st.id = rec.id;
   if (rec.piantina) st._img = await caricaImmagine(rec.piantina);
@@ -590,7 +621,7 @@ async function apri(id) {
       cambiato: () => { salvaPresto(); aggiornaBarra(); if (typeof Guida !== "undefined") Guida.aggiorna(); },
       seleziona: s => pannello(s),
       stanzaDisegnata: r => nomeStanza(r),
-      puntoAggiunto: (p, box) => { toast(box ? `${p.id} aggiunta: si collega al quadro con una dorsale` : `${p.id} aggiunto · tocca ancora per aggiungerne un altro`); aggiornaBarra(); },
+      puntoAggiunto: (p, box) => { toast(box ? `${p.id} aggiunta: si collega al quadro con una dorsale` : Aperture.consiglio(App.st, p) || `${p.id} aggiunto · tocca ancora per aggiungerne un altro`); aggiornaBarra(); },
       suggerisci: t => { $("#suggerimento").textContent = t; clearTimeout(App.tSugg); App.tSugg = setTimeout(() => $("#suggerimento").textContent = "", 4500); },
       collegamento: c => bannerCollega(c),
       avviso: t => toast(t),
@@ -598,7 +629,7 @@ async function apri(id) {
       mossa: m => barraMossa(m),
       toccaStanza: (x, y) => Riconoscimento.tocca(x, y),
       taglio: (a, b) => Riconoscimento.taglia(a, b),
-      sanitario: s => { scegliStrumento("sel"); App.editor.seleziona(s); toast("Trascinala nella posizione giusta"); },
+      sanitario: s => { scegliStrumento("sel"); App.editor.seleziona(s); if (s.t === "z") toast("Trascinala nella posizione giusta"); },
     });
   }
   App.editor.modoStanza = st._img ? "tocca" : "rett";
@@ -620,23 +651,91 @@ function salvaPresto() {
   clearTimeout(App.timerSalva);
   App.timerSalva = setTimeout(salvaOra, 400);
 }
+/* false = non salvato: il lavoro resta aperto, con un avviso fisso finché non si risolve */
 async function salvaOra() {
   clearTimeout(App.timerSalva);
-  if (!App.rec || !App.st) return;
+  if (!App.rec || !App.st) return true;
   const { _img, ...dati } = App.st;
   App.rec.stato = copia(dati);
-  App.rec.aggiornato = Date.now();
-  const n = App.modifiche;
-  await Archivio.salva(App.rec);
-  if (n === App.modifiche) App.daSalvare = false;   // solo a scrittura finita, e se nel frattempo non è cambiato altro
+  return salvaRec();
 }
+/* ogni scrittura del progetto aperto passa da qui, una alla volta */
+let codaSalva = Promise.resolve();
+function salvaRec() {
+  const rec = App.rec;
+  return codaSalva = codaSalva.then(async () => {
+    if (rec !== App.rec || Salvataggio.problema === "altrove") return false;
+    const n = App.modifiche, vista = App.vista, quando = Math.max(Date.now(), (vista || 0) + 1);
+    try {
+      if (!await Archivio.salvaSe({ ...rec, aggiornato: quando }, vista)) { if (rec === App.rec) Salvataggio.avviso("altrove"); return false; }
+    } catch (e) {
+      if (rec === App.rec) { App.daSalvare = true; Salvataggio.avviso(e && e.name === "QuotaExceededError" ? "piena" : "guasto"); }
+      return false;
+    }
+    rec.aggiornato = quando;
+    Finestre.avvisa(rec);
+    if (rec !== App.rec) return true;
+    App.vista = quando;
+    if (n === App.modifiche) App.daSalvare = false;   // solo a scrittura finita, e se nel frattempo non è cambiato altro
+    Salvataggio.nascondi();
+    return true;
+  });
+}
+/* avviso fisso quando il progetto aperto non si salva */
+const Salvataggio = {
+  problema: null,
+  TESTI: {
+    piena: "La memoria del telefono è piena: le ultime modifiche non sono salvate. Libera spazio e riprova, oppure salva questo progetto in un file.",
+    guasto: "Le ultime modifiche non sono salvate. Riprova, oppure salva questo progetto in un file.",
+    altrove: "Questo progetto è stato cambiato in un'altra finestra: qui le modifiche non vengono più salvate, per non cancellare le altre.",
+  },
+  avviso(tipo) {
+    if (this.problema === tipo) return;
+    this.problema = tipo;
+    const el = $("#avviso-salva");
+    el.innerHTML = `<p>${this.TESTI[tipo]}</p><div class="riga-bottoni">${tipo === "altrove"
+      ? `<button class="bottone piccolo" data-s="apri">Apri l'altra versione</button><button class="bottone primario piccolo" data-s="copia">Tieni questa come copia</button>`
+      : `<button class="bottone piccolo" data-s="file">Salva in un file</button><button class="bottone primario piccolo" data-s="riprova">Riprova</button>`}</div>`;
+    el.classList.remove("nascosto");
+    el.querySelectorAll("[data-s]").forEach(b => b.onclick = () => this[b.dataset.s]());
+  },
+  nascondi() { this.problema = null; $("#avviso-salva").classList.add("nascosto"); },
+  async riprova() { this.problema = null; if (await salvaOra()) toast("Salvato"); },
+  file() { return Backup.uno(); },
+  async apri() {
+    if (App.daSalvare && !(await conferma("Aprire l'altra versione?", "Le modifiche fatte in questa finestra dopo l'altra andranno perse.", "Apri l'altra", true))) return;
+    dimenticaBozza(); apri(App.rec.id);
+  },
+  async copia() {
+    const { _img, ...dati } = App.st, id = uid(), nome = App.rec.nome + T(" (copia)");
+    try {
+      await Archivio.salva({ ...App.rec, id, nome, aggiornato: Date.now(), stato: { ...copia(dati), id, nome } });
+      if (App.ris) await Archivio.salvaRisultati({ ...App.ris, id });
+      dimenticaBozza(); await apri(id); toast("Ora lavori sulla copia");
+    } catch (e) { this.problema = null; this.avviso("piena"); }
+  },
+};
+/* più finestre sullo stesso progetto: chi salva lo dice alle altre. Chi non ha niente in sospeso si aggiorna da solo */
+const Finestre = (() => {
+  const canale = "BroadcastChannel" in window ? new BroadcastChannel("impianto-elettrico") : null;
+  if (canale) canale.onmessage = ({ data }) => {
+    if (!App.rec || !data || data.id !== App.rec.id || data.aggiornato === App.vista) return;
+    const libera = !App.daSalvare && $("#editor").classList.contains("attivo") && !$("#foglio").classList.contains("aperto") && $("#attesa").classList.contains("nascosto") && !App.editor.gesto && !App.editor.collega && !App.editor.poli;
+    if (libera) { clearTimeout(Finestre.t); Finestre.t = setTimeout(() => { if (App.rec && App.rec.id === data.id && !App.daSalvare) apri(data.id).then(() => toast("Aggiornato con le modifiche dell'altra finestra")); }, 600); }
+    else Salvataggio.avviso("altrove");
+  };
+  return { avvisa(rec) { if (canale) canale.postMessage({ id: rec.id, aggiornato: rec.aggiornato }); } };
+})();
+/* spazio finito mentre si crea, si copia o si importa qualcosa */
+addEventListener("unhandledrejection", e => { if (e.reason && e.reason.name === "QuotaExceededError") { attesa(false); errore(e.reason); } });
 /* L'app può essere chiusa prima che l'archivio (asincrono) abbia finito: alla chiusura il disegno va anche in localStorage,
    che scrive subito. Alla riapertura, se è più recente dell'archivio, si recupera da lì. */
 const CHIAVE_BOZZA = "ie-bozza";
+function dimenticaBozza() { try { localStorage.removeItem(CHIAVE_BOZZA); } catch (e) { /* modalità privata */ } }
 function salvaChiusura() {
   if (!App.rec || !App.st || !App.daSalvare) return;
   const { _img, ...stato } = App.st;
-  try { localStorage.setItem(CHIAVE_BOZZA, JSON.stringify({ id: App.rec.id, nome: App.rec.nome, aggiornato: Date.now(), stato })); } catch (e) { /* memoria piena: resta il salvataggio normale */ }
+  try { localStorage.setItem(CHIAVE_BOZZA, JSON.stringify({ id: App.rec.id, nome: App.rec.nome, aggiornato: Date.now(), base: App.vista, stato })); } catch (e) { /* memoria piena: resta il salvataggio normale */ }
   salvaOra();
 }
 async function recuperaBozza() {
@@ -644,11 +743,21 @@ async function recuperaBozza() {
     const b = JSON.parse(localStorage.getItem(CHIAVE_BOZZA) || "null");
     if (!b) return;
     const rec = await Archivio.leggi(b.id);
-    if (rec && b.stato && b.aggiornato > (rec.aggiornato || 0)) await Archivio.salva({ ...rec, nome: b.nome, stato: b.stato, aggiornato: b.aggiornato });
+    if (rec && b.stato && b.aggiornato > (rec.aggiornato || 0)) {
+      if (b.base === undefined || b.base === rec.aggiornato) await Archivio.salva({ ...rec, nome: b.nome, stato: b.stato, aggiornato: b.aggiornato });
+      else {   // nel frattempo l'ha cambiato un'altra finestra: si tengono tutte e due
+        const id = uid(), nome = b.nome + T(" (copia)");
+        await Archivio.salva({ ...rec, id, nome, stato: { ...b.stato, id, nome }, aggiornato: b.aggiornato });
+      }
+    }
     localStorage.removeItem(CHIAVE_BOZZA);
   } catch (e) { /* bozza illeggibile: resta la versione dell'archivio */ }
 }
-$("#e-indietro").onclick = async () => { await salvaOra(); chiudiFoglio(); home(); };
+$("#e-indietro").onclick = async () => {
+  if (!(await salvaOra()) && App.daSalvare && !(await conferma("Uscire senza salvare?", "Le ultime modifiche a questo progetto non sono salvate e andranno perse.", "Esci lo stesso", true))) return;
+  if (App.daSalvare) dimenticaBozza();
+  App.daSalvare = false; Salvataggio.nascondi(); chiudiFoglio(); home();
+};
 $("#e-annulla").onclick = () => { App.editor.annulla(); aggiornaBarra(); };
 $("#e-ripeti").onclick = () => { App.editor.ripeti(); aggiornaBarra(); };
 $("#z-piu").onclick = () => App.editor.zoomA(App.editor.W / 2, App.editor.H / 2, 1.4);
@@ -807,7 +916,7 @@ function pannello(s) {
   if (App.pannelloDi !== quale) { App.pannelloDi = quale; altezzaFoglio.clear(); $("#foglio").dataset.nome = ""; }   // un altro elemento: dall'inizio
   if (s.t === "r") return nomeStanza(o, o);
   if (s.t === "z") return CEI.pannello(o);
-  if (s.t === "b") pannelloBox(o); else pannelloPunto(o);
+  if (s.t === "a") Aperture.pannello(o); else if (s.t === "b") pannelloBox(o); else pannelloPunto(o);
   const chiave = s.t + ":" + s.id;
   if (chiave !== App.inquadrato) { App.inquadrato = chiave; requestAnimationFrame(() => { if (App.inquadrato === chiave) inquadra(s); }); }
 }
@@ -1215,12 +1324,12 @@ async function datiMotore() {
   const piantina = App.rec.piantina ? new Uint8Array(await App.rec.piantina.arrayBuffer()) : null;
   return { stato, piantina, lingua: perMotore() };
 }
-function applica(nuovo) {
+function applica(nuovo, report) {
   const st = App.st;
   const boxFissi = new Map(st.punti.filter(p => p.box_fisso).map(p => [p.id, p.box]));
   const dorsFisse = new Map(st.dorsali.filter(d => d.fisso).map(d => [d.a, d.da]));
   const contFissi = new Set(st.punti.filter(p => p.cont_fisso).map(p => p.id));
-  const gia = new Set(st.circuiti.map(c => c.id)), classi = new Map(st.locali.map(r => [r.nome, r.classe]));
+  const messi = new Set(st.punti.map(p => p.id)), gia = new Set(st.circuiti.map(c => c.id)), classi = new Map(st.locali.map(r => [r.nome, r.classe]));
   App.editor.cambia(() => {
     for (const k of ["punti", "scatole", "dorsali", "circuiti", "locali"]) st[k] = nuovo[k];
     for (const r of st.locali) if (classi.get(r.nome) && !r.classe) r.classe = classi.get(r.nome);
@@ -1229,6 +1338,9 @@ function applica(nuovo) {
     for (const p of st.punti) if (boxFissi.has(p.id)) { p.box = boxFissi.get(p.id); p.box_fisso = true; }
     for (const p of st.punti) if (contFissi.has(p.id)) p.cont_fisso = true;
     for (const d of st.dorsali) if (dorsFisse.get(d.a) === d.da) d.fisso = true;
+    if (Aperture.porte(st).length) for (const p of st.punti) if (p.tipo === "PU" && !messi.has(p.id) && Aperture.accantoAllaPorta(st, p) && report) {
+      const i = report.findIndex(t => t.includes(` ${p.id} creato`)); if (i >= 0) report[i] = report[i].replace("spostalo vicino alla porta", "accanto alla porta");
+    }
     Logica.ottimizza(st);
   });
 }
@@ -1243,7 +1355,7 @@ async function completa(mostraReport) {
     ottimizzaCollegamenti();
     const r = await Motore.chiama("completa", await datiMotore());
     attesa(false);
-    if (r.report.length) applica(r.stato);
+    if (r.report.length) applica(r.stato, r.report);
     if (mostraReport) {
       foglio(r.report.length ? `<h3>✨ Fatto</h3><ul class="elenco-report">${r.report.map(x => `<li>${esc(x)}</li>`).join("")}</ul>
         <p class="descr">Controlla e sposta quello che serve. Puoi annullare con ↶.</p><div class="azioni"><button class="bottone primario" onclick="chiudiFoglio()">OK</button></div>`
@@ -1254,6 +1366,8 @@ async function completa(mostraReport) {
 }
 function errore(e) {
   const m = String(e && e.message || e);
+  if (e && e.name === "QuotaExceededError") return foglio(`<h3>Memoria piena</h3><p class="descr">Sul telefono non c'è più spazio per salvare. Libera spazio, oppure elimina i progetti che non servono dopo averne fatto il backup.</p>
+    <div class="azioni"><button class="bottone primario" onclick="chiudiFoglio()">OK</button></div>`);
   if (/download non riuscito|failed to fetch|networkerror|load failed/i.test(m)) {
     if (typeof StatoApp !== "undefined") StatoApp.erroreRete();
     return foglio(`<h3>Serve internet</h3><p class="descr">La prima volta l'app scarica il motore di calcolo (circa 18 MB). Collegati al Wi-Fi o ai dati e riprova:
@@ -1268,7 +1382,8 @@ function errore(e) {
 }
 /* impronta di quello che entra nel calcolo: se cambia, i risultati salvati sono vecchi */
 function firma(st) {
-  const { _img, quadro, tubi_num, nome, livello_cei, cei, sanitari, paese, ...d } = st;
+  const { _img, quadro, tubi_num, nome, livello_cei, cei, sanitari, paese, aperture, ...d } = st;
+  if (!_img && (aperture || []).length) d.aperture = aperture;   // senza piantina le disegnano le tavole
   const t = JSON.stringify(d); let h = 5381;
   for (let i = 0; i < t.length; i++) h = (h * 33 ^ t.charCodeAt(i)) >>> 0;
   return h.toString(36) + t.length;
@@ -1294,7 +1409,7 @@ $("#e-calcola").onclick = async () => {
     }
     App.ris.firma = firma(App.st);
     await Archivio.salvaRisultati(App.ris);
-    if (file["Tavola_1_Energia_v2.png"]) { App.rec.anteprima = await miniatura(file["Tavola_1_Energia_v2.png"]); await Archivio.salva(App.rec); }
+    if (file["Tavola_1_Energia_v2.png"]) { App.rec.anteprima = await miniatura(file["Tavola_1_Energia_v2.png"]); await salvaRec(); }
     attesa(false);
     mostraRisultati();
     if (typeof Guida !== "undefined") Guida.calcolato();
@@ -1477,7 +1592,7 @@ function circuitiRis(f) {
 /* ---------- visore immagini con zoom ---------- */
 function visore(src) {
   const v = $("#visore"), img = $("#visore-img"), area = $("#visore-area");
-  v.classList.remove("nascosto");
+  v.classList.remove("nascosto"); Indietro.copri();
   let k = 1, x = 0, y = 0;
   const pt = new Map(); let g = null;
   const applica = () => img.style.transform = `translate(${x}px,${y}px) scale(${k})`;

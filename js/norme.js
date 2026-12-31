@@ -81,6 +81,8 @@ const SPIEGA = [
     "Aggiungi i punti che mancano. Se la stanza è di un altro tipo, cambialo qui sotto."],
   [/Numero di circuiti/, "Con più circuiti un guasto spegne solo una parte della casa. Il minimo dipende dai metri quadri e dal livello. Le linee dedicate (induzione, wallbox, boiler…) non contano.", "Dividi luci e prese in più circuiti, per esempio zona giorno e zona notte."],
   [/Luce di emergenza/, "Se va via la corrente, una luce che si accende da sola fa trovare il quadro e l'uscita. Il minimo è 1 punto fino a 100 m² e 2 oltre (uno in più ai livelli 2 e 3).", "Aggiungi una lampada di emergenza, per esempio nel corridoio vicino al quadro."],
+  [/Interruttore dietro la porta/, "Con la porta aperta l'anta copre l'interruttore: per accendere la luce bisogna entrare al buio e richiudere.", "Mettilo accanto alla porta, dalla parte della maniglia."],
+  [/nel vuoto di una porta/, "Dove c'è una porta o una finestra non c'è muro, quindi non si può montare niente.", "Sposta il punto sul muro accanto, oppure sposta la porta o la finestra se è disegnata nel posto sbagliato."],
   [/Altezza delle prese/, "Il centro della presa va ad almeno 17,5 cm dal pavimento, per tenerla lontana da acqua e urti.", "Alza la presa: di solito si mette a 30 cm."],
   [/Linea dedicata/, "Gli apparecchi che assorbono molto vanno su un circuito tutto loro, altrimenti la protezione scatta quando ne usi due insieme.", "Crea un circuito solo per questo apparecchio."],
   [/Tante prese/, "Non è un limite di norma, ma con molti punti presa sullo stesso circuito è facile superare i 16 A.", "Dividi le prese in due circuiti."],
@@ -173,6 +175,7 @@ const Norme = {
     const em = st.punti.filter(p => p.tipo === "EM").length, emMin = (mq > 100 ? 2 : 1) + (liv > 1 ? 1 : 0);
     if (mq && em < emMin) add("Luce di emergenza", `${em} su ${emMin}`, `Al livello ${liv} ${emMin === 1 ? "serve almeno 1 punto" : `servono almeno ${emMin} punti`}.`, { azioni: [["Mettila sulla piantina", () => { vaiEditor(); scegliStrumento("EM"); }]] });
     for (const p of st.punti) if (["P", "PD", "LC", "MM", "LAN"].includes(p.tipo) && p.contenitore !== "PAV" && p.z < 0.175) add("Altezza delle prese", p.id, `È a ${Math.round(p.z * 100)} cm dal pavimento.`, { punto: p.id, azioni: [["Portala a 30 cm", () => { App.editor.cambia(() => { p.z = 0.3; }); toast(`${p.id} ora è a 30 cm`); mostraRisultati(); }]] });
+    for (const v of Aperture.verifiche(st)) add(v.regola, v.ogg, v.det, v.extra);
     for (const p of st.punti) if ((p.tipo === "IND" || /wallbox|ricarica auto|boiler|scaldabagno/i.test(inItaliano(p.descrizione))) && p.circuito && st.punti.some(q => q !== p && q.circuito === p.circuito && q.tipo !== "PU"))
       add("Linea dedicata", p.id, `${p.descrizione || TIPI[p.tipo][0]}: divide il circuito ${p.circuito} con altri punti.`, { punto: p.id });
     for (const c of st.circuiti) { const k = st.punti.filter(p => p.circuito === c.id && ["P", "PD"].includes(p.tipo)).length; if (k > 12) add("Tante prese sullo stesso circuito", c.id, `${k} punti presa su ${c.descrizione}.`, { circuito: c.id }); }
@@ -271,7 +274,7 @@ const Norme = {
       const x = Dotazioni.righe(App.st).find(r => r.r.nome === b.dataset.stanza);
       this.apri({ esito: x.ok ? "OK" : "ATTENZIONE", regola: "Dotazione minima della stanza", ogg: x.r.nome, det: x.ok ? "" : Dotazioni.testoManca(x), stanza: x.r.nome, manca: x.manca });
     });
-    el.querySelectorAll("[data-mano]").forEach(c => c.onchange = async () => { (App.rec.controlli ||= {})[c.dataset.mano] = c.checked; await Archivio.salva(App.rec); rifai(); });
+    el.querySelectorAll("[data-mano]").forEach(c => c.onchange = async () => { (App.rec.controlli ||= {})[c.dataset.mano] = c.checked; await salvaRec(); rifai(); });
     el.querySelector("[data-ceidati]").onclick = () => CEI.scheda(rifai);
     el.querySelector("[data-ceirep]").onclick = () => CEI.report(this._voci);
     el.querySelector("[data-guida]").onclick = () => this.guida();

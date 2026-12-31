@@ -548,7 +548,9 @@ class Editor {
     this.undo.push(JSON.stringify(this.datiStato()));
     if (this.undo.length > 60) this.undo.shift();
     this.redo = [];
+    const muri = (this.st.aperture || []).length ? copia(this.st.locali) : null;
     fn();
+    Aperture.segui(this.st, muri);
     this.cb.cambiato();
     this.disegna();
   }
@@ -570,6 +572,7 @@ class Editor {
     if (s.t === "b") return this.st.scatole.find(b => b.id === s.id);
     if (s.t === "r") return this.st.locali.find(r => r.nome === s.id);
     if (s.t === "z") return (this.st.sanitari || []).find(z => z.id === s.id);   // vasca o doccia
+    if (s.t === "a") return Aperture.lista(this.st).find(a => a.id === s.id);   // porta o finestra
     return null;
   }
   seleziona(s) { this.sel = s; this.cb.seleziona(s); this.disegna(); }
@@ -729,6 +732,8 @@ class Editor {
       }
     }
     const [wx, wy] = this.s2w(sx, sy);
+    const a = Aperture.lista(st).find(a => { const [u, v] = Aperture.locale(a, wx, wy); return Math.abs(u) <= a.l / 2 && Math.abs(v) * S_PX * this.k <= Math.max(14, 0.15 * S_PX * this.k); });
+    if (a) return { t: "a", id: a.id };
     const z = [...(st.sanitari || [])].reverse().find(z => CEI.distanza(z, wx, wy) <= (z.tipo === "DOCCIAF" ? z.l / 2 : 0));
     if (z) return { t: "z", id: z.id };
     const stanza = [...st.locali].reverse().find(r => Stanza.contiene(r, wx, wy));
@@ -791,7 +796,7 @@ class Editor {
         g.tipo = "vertice";
       } else if (this.strumento === "taglio") g.tipo = "taglio";
       else if (this.strumento === "stanza" && this.modoStanza !== "tocca") g.tipo = "stanza";
-      else if (this.strumento === "sel" && !this.collega && b && ["p", "b", "z"].includes(b.t)) {
+      else if (this.strumento === "sel" && !this.collega && b && ["p", "b", "z", "a"].includes(b.t)) {
         // mentre si trascina la piantina resta libera: niente pannello, si apre solo toccando l'elemento
         g.tipo = "sposta"; const o = this.oggetto(b), [px, py] = this.s2w(g.x0, g.y0);
         g.dx = o.x - px; g.dy = o.y - py;   // l'elemento segue il dito da dove era, senza saltarci sotto
@@ -817,6 +822,7 @@ class Editor {
     else if (g.tipo === "sposta") {
       const o = this.oggetto(g.bersaglio);
       const [wx, wy] = this.s2w(x, y);
+      if (g.bersaglio.t === "a") { Aperture.trascina(this.st, o, wx + g.dx, wy + g.dy); g.x = x; g.y = y; return this.disegna(); }
       o.x = Math.round(wx + g.dx); o.y = Math.round(wy + g.dy);
       if (g.bersaglio.t === "p" && Logica.auto(this.st)) {
         const loc = Logica.locale(this.st, o.x, o.y); if (loc !== o.locale) o.locale = loc;
@@ -871,7 +877,7 @@ class Editor {
         this.ripristina(this.undo.pop());
         return this.cb.avviso("Così i muri si incrociano: angolo rimesso dov'era");
       }
-      Logica.aggiornaLocali(this.st);
+      this.muriSpostati();
       if (Logica.auto(this.st)) Logica.ottimizza(this.st);
       this.cb.cambiato(); this.cb.seleziona(this.sel); this.disegna();
       return;
@@ -879,7 +885,7 @@ class Editor {
     if (g.tipo === "forse") return this.tap(g.x0, g.y0, g.bersaglio);
     if (g.tipo === "sposta") {
       const o = this.oggetto(g.bersaglio);
-      if (g.bersaglio.t === "z") { this.cb.cambiato(); this.disegna(); return; }
+      if (g.bersaglio.t === "z" || g.bersaglio.t === "a") { this.cb.cambiato(); this.disegna(); return; }
       if (g.bersaglio.t === "p") {
         const loc = Logica.locale(this.st, o.x, o.y); if (loc !== o.locale) o.locale = loc;
         if (!o.box_fisso) o.box = "";
@@ -887,10 +893,11 @@ class Editor {
       Logica.ottimizza(this.st);
       this.cb.cambiato(); this.disegna();
       this.cb.mossa && this.cb.mossa({ fase: "fine", t: g.bersaglio.t, id: o.id, prima: g.metri, dopo: Logica.metri(this.st), cambi: Logica.differenze(g.prima, this.st) });
+      const c = g.bersaglio.t === "p" && Aperture.consiglio(this.st, o); if (c) this.cb.avviso(c);
     } else if (g.tipo === "angolo") {
       const r = this.oggetto({ t: "r", id: g.bersaglio.id });
       [r.x0, r.x1] = [Math.min(r.x0, r.x1), Math.max(r.x0, r.x1)]; [r.y0, r.y1] = [Math.min(r.y0, r.y1), Math.max(r.y0, r.y1)];
-      Logica.aggiornaLocali(this.st);
+      this.muriSpostati();
       this.cb.cambiato();
     } else if (g.tipo === "stanza" && this.bozza) {
       const b = this.bozza; this.bozza = null;
@@ -898,6 +905,8 @@ class Editor {
       this.disegna();
     }
   }
+  /* fine del trascinamento di un muro: punti e aperture si rimettono al loro posto */
+  muriSpostati() { Logica.aggiornaLocali(this.st); if (this.undo.length) Aperture.segui(this.st, JSON.parse(this.undo[this.undo.length - 1]).locali); }
   tap(sx, sy, b) {
     const [wx, wy] = this.s2w(sx, sy);
     if (this.collega) {
@@ -943,6 +952,14 @@ class Editor {
       this.cambia(() => { (st.sanitari ||= []).push({ id: t + n, tipo: t, x: Math.round(wx), y: Math.round(wy), l, p, rot: 0 }); });
       this.cb.sanitario && this.cb.sanitario({ t: "z", id: t + n });
       return;
+    }
+    if (Aperture.TIPI[t]) {
+      if (b && b.t === "a") return this.cb.sanitario({ t: "a", id: b.id });
+      if (!this.st.locali.length) return this.cb.avviso("Prima disegna le stanze: porte e finestre vanno sui muri");
+      const o = Aperture.nuova({ ...this.st, aperture: copia(this.st.aperture || []) }, t, wx, wy);   // di prova: se non c'è un muro non si tocca niente
+      if (!o) return this.cb.avviso("Tocca un muro: porte e finestre vanno lì");
+      this.cambia(() => { (this.st.aperture ||= []).push(o); });
+      return this.cb.avviso(`${Aperture.TIPI[t][0]} aggiunta · tocca un altro muro, oppure toccala per cambiarla`);
     }
     if (!TIPI[t]) return;
     let p;
@@ -997,6 +1014,7 @@ class Editor {
       cx.font = `${fM}px -apple-system, Segoe UI, sans-serif`;
       cx.fillText(`${mq} m²`, r.x0 + 10, r.y0 + Math.max(40, 36 / k));
     }
+    Aperture.disegna(cx, k, st, this.sel);
     CEI.disegna(cx, k, st, this.sel);
     if (this.sel && this.sel.t === "r" && !this.collega) {   // maniglie della stanza selezionata
       const r = this.oggetto(this.sel);

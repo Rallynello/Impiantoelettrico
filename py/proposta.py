@@ -8,6 +8,8 @@
 
 Le funzioni lavorano sui dati in memoria di ProgettoDB (editor): l'editor le chiama dentro «modifica», quindi
 tutto si annulla con Ctrl+Z (tranne i circuiti creati, che restano nell'elenco di ⚙ Standard)."""
+import re
+
 import lingua
 from modello import (CIRCUITI_SPECIALI, CIRCUITI_TIPICI, S_PX, TIPI, bordo_poligono, categoria, centro_poligono, man,
                      nel_poligono)
@@ -57,13 +59,31 @@ def circuito_tipico(tipo, locale, descrizione=""):
     return "Luci zona notte" if _ha(locale, NOTTE) else "Luci zona giorno"
 
 
-def trova_o_crea_circuito(db, desc, report):
-    """Id del circuito con quella descrizione; se manca lo crea (salvato subito nel progetto)."""
+PRESE_MAX = 12      # punti presa per circuito: lo stesso limite dell'avviso in js/norme.js
+DA_SOLI = ("Piano induzione", "Ricarica auto (wallbox)", "Boiler / scaldabagno")      # un circuito per ogni apparecchio
+
+
+def _pieno(db, cid, desc, tipo):
+    dentro = [p["tipo"] for p in db.punti.values() if p["circuito"] == cid and p["tipo"] != "PU"]
+    if desc in DA_SOLI:
+        return bool(dentro)
+    return tipo in ("P", "PD") and sum(t in ("P", "PD") for t in dentro) >= PRESE_MAX
+
+
+def trova_o_crea_circuito(db, desc, report, tipo=""):
+    """Id del circuito con quella descrizione dove c'è ancora posto («Prese zona giorno», «Prese zona giorno 2»…); se manca
+    lo crea (salvato subito nel progetto)."""
     nomi = {desc.lower(), lingua.NOMI.get(desc, desc).lower()}      # creato con l'app in italiano o in inglese
+    simili = {}
     for cid, c in db.circuiti.items():
-        if (c["desc"] or "").strip().lower() in nomi:
-            return cid
-    riga = next((lingua.t(c[0]),) + tuple(c[1:]) for c in CIRCUITI_TIPICI + CIRCUITI_SPECIALI if c[0] == desc)
+        m = re.match(r"(.*?)(?: (\d{1,2}))?$", (c["desc"] or "").strip().lower())
+        if m[1] in nomi:
+            simili[cid] = int(m[2] or 1)
+    libero = next((cid for cid in simili if not _pieno(db, cid, desc, tipo)), None)
+    if libero:
+        return libero
+    num = f" {max(simili.values()) + 1}" if simili else ""
+    riga = next((lingua.t(c[0]) + num,) + tuple(c[1:]) for c in CIRCUITI_TIPICI + CIRCUITI_SPECIALI if c[0] == desc)
     k = 1
     while f"C{k:02d}" in db.circuiti:
         k += 1
@@ -71,7 +91,7 @@ def trova_o_crea_circuito(db, desc, report):
     with db.con as c:
         c.execute("INSERT OR REPLACE INTO circuiti VALUES (?,?,?,?,?,?,?)", (cid,) + tuple(riga))
     db.circuiti[cid] = dict(desc=riga[0], In=riga[1], sez=riga[3])
-    report.append(f"Circuito {cid} «{desc}» creato ({riga[1]} A, dorsale {riga[3]} mm²)")
+    report.append(f"Circuito {cid} «{desc}{num}» creato ({riga[1]} A, dorsale {riga[3]} mm²)")
     return cid
 
 
@@ -160,7 +180,7 @@ def circuiti_punti(db, report):
         if desc is None:
             p["circuito"] = "-"
             continue
-        p["circuito"] = trova_o_crea_circuito(db, desc, report)
+        p["circuito"] = trova_o_crea_circuito(db, desc, report, p["tipo"])
         n += 1
     for p in db.punti.values():   # comandi: circuito delle utenze che comandano (o delle luci della zona)
         if p["tipo"] != "PU" or p["circuito"] in db.circuiti:

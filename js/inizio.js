@@ -25,12 +25,15 @@ const Posti = {
     });
     return out;
   },
-  vietato(st, x, y, z) { return (st.sanitari || []).some(s => CEI.zona(s, x, y, z)); },
+  vietato(st, x, y, z) { return (st.sanitari || []).some(s => CEI.zona(s, x, y, z)) || !!Aperture.problema(st, { x, y, z }, 0.1); },
   /* il posto più lontano dai punti già messi (e dalle porte, se si sanno) */
   muro(st, r, z, { porte = [], lato = null, vicino = null } = {}) {
     const altri = [...st.punti.filter(p => p.locale === r.nome && p.z < 2.3), ...st.scatole], dist = (c, q) => Math.hypot(c.x - q.x, c.y - q.y);
     let cc = this.muri(r).filter(c => !this.vietato(st, c.x, c.y, z));
     const senzaPorte = cc.filter(c => porte.every(q => dist(c, q) > 0.75 * S_PX)); if (senzaPorte.length) cc = senzaPorte;
+    const comandi = z < 2.2 ? Aperture.porte(st).filter(a => a.tipo === "PORTA" && Stanza.distBordo(r, a.x, a.y) < 0.35 * S_PX).map(a => Aperture.postoInterruttore(st, r, a)).filter(Boolean) : [];   // accanto alla porta resta libero per l'interruttore
+    const liberi = cc.filter(c => comandi.every(q => dist(c, q) > 0.3 * S_PX)); if (liberi.length) cc = liberi;
+    const senzaFinestre = z < 2.2 ? cc.filter(c => !Aperture.sottoFinestra(st, c.x, c.y)) : cc; if (senzaFinestre.length) cc = senzaFinestre;
     if (lato != null) { const l = cc.filter(c => c.lato === lato); if (l.length) cc = l; }
     if (!cc.length) return null;
     const voto = c => { const d = Math.min(3 * S_PX, ...altri.map(q => dist(c, q))); return vicino ? (d < 0.35 * S_PX ? -1e6 : 0) - dist(c, vicino) : d; };
@@ -77,7 +80,7 @@ const Mancanti = {
     const q = st.scatole.find(b => b.tipo === "Q"), dentro = st.locali.filter(r => !["esterno", "box", "escludi", "bagno", "wc"].includes(Dotazioni.classe(r)));
     return dentro.find(r => /ingresso|entrance|hall/i.test(r.nome)) || (q && dentro.find(r => Stanza.contiene(r, q.x, q.y))) || dentro.find(r => Dotazioni.classe(r) === "corridoio") || dentro[0] || null;
   },
-  applica(st, porte = []) {
+  applica(st, porte = Aperture.porte(st)) {
     const fatto = [], el = this.elenco(st), trova = n => st.locali.find(r => r.nome === n), q = st.scatole.find(b => b.tipo === "Q");
     const metti = (r, tipo, c, opz) => { if (!c) return false; Logica.nuovoPunto(st, tipo, c.x, c.y, opz); return true; };
     const casa = this.ingresso(st);
@@ -135,21 +138,24 @@ const Mancanti = {
 };
 
 /* ===================== case modello =====================
-   Misure in metri. Ogni porta: [x, y, stanza dove sta l'interruttore]. Gli apparecchi: [tipo, x, y, opzioni]. */
+   Misure in metri. Ogni porta: [x, y, stanza dove sta l'interruttore e verso cui si apre, larghezza]; finestre: [x, y, stanza, larghezza, tipo]. Gli apparecchi: [tipo, x, y, opzioni]. */
 const MODELLI = {
   mono: { nome: "Monolocale", larg: 7, alt: 5.5, quadro: [6.6, 4.25],
     stanze: [["Soggiorno", 0, 0, 4.6, 5.5], ["Angolo cottura", 4.6, 0, 7, 2], ["Bagno", 4.6, 2, 7, 4.1], ["Ingresso", 4.6, 4.1, 7, 5.5]],
-    porte: [[6, 5.5, "Ingresso"], [4.6, 4.8, "Soggiorno"], [5.2, 4.1, "Bagno"], [4.6, 1, "Angolo cottura"]],
+    porte: [[6, 5.5, "Ingresso", 0.9], [4.6, 4.8, "Soggiorno"], [5.2, 4.1, "Bagno"], [4.6, 1, "Angolo cottura"]],
+    finestre: [[2.3, 0, "Soggiorno", 1.6, "PORTAF"], [0, 3, "Soggiorno", 1.2], [7, 3.4, "Bagno", 0.6]],
     sanitari: [["DOCCIA", 6.55, 2.45]],
     altri: [["IND", 6.2, 0.1, {}], ["PD", 5.4, 0.1, { descrizione: "Forno" }], ["PD", 6.9, 1.2, { descrizione: "Frigorifero" }], ["PD", 4.7, 3.6, { descrizione: "Lavatrice" }]] },
   bi: { nome: "Bilocale", larg: 9, alt: 6.5, quadro: [3.35, 6.1],
     stanze: [["Soggiorno", 0, 0, 4.8, 4], ["Cucina", 0, 4, 3.2, 6.5], ["Ingresso", 3.2, 4, 4.8, 6.5], ["Camera", 4.8, 0, 9, 3.6], ["Disimpegno", 4.8, 3.6, 9, 4.7], ["Bagno", 4.8, 4.7, 7.2, 6.5], ["Ripostiglio", 7.2, 4.7, 9, 6.5]],
-    porte: [[4.1, 6.5, "Ingresso"], [4, 4, "Soggiorno"], [3.2, 5, "Cucina"], [4.8, 4.2, "Disimpegno"], [7, 3.6, "Camera"], [5.6, 4.7, "Bagno"], [8.1, 4.7, "Ripostiglio"]],
+    porte: [[4.3, 6.5, "Ingresso", 0.9], [4, 4, "Soggiorno"], [3.2, 5, "Cucina"], [4.8, 4.2, "Disimpegno"], [7, 3.6, "Camera"], [5.6, 4.7, "Bagno"], [8.1, 4.7, "Ripostiglio"]],
+    finestre: [[2.4, 0, "Soggiorno", 1.6, "PORTAF"], [0, 2, "Soggiorno", 1.2], [0, 5.6, "Cucina", 1], [9, 1.8, "Camera", 1.4], [6, 6.5, "Bagno", 0.6]],
     sanitari: [["DOCCIA", 6.75, 6.05]],
     altri: [["IND", 1.4, 6.4, {}], ["PD", 0.7, 6.4, { descrizione: "Forno" }], ["PD", 2.2, 6.4, { descrizione: "Lavastoviglie" }], ["PD", 0.1, 4.6, { descrizione: "Frigorifero" }], ["PD", 4.9, 5.9, { descrizione: "Lavatrice" }]] },
   tri: { nome: "Trilocale", larg: 11.5, alt: 8.5, quadro: [3.75, 8.1],
     stanze: [["Soggiorno", 0, 0, 5.5, 4.8], ["Cucina", 0, 4.8, 3.6, 8.5], ["Ingresso", 3.6, 4.8, 5.5, 8.5], ["Camera", 5.5, 0, 8.7, 4.8], ["Cameretta", 8.7, 0, 11.5, 4.8], ["Disimpegno", 5.5, 4.8, 11.5, 6], ["Bagno", 5.5, 6, 8.1, 8.5], ["Bagno 2", 8.1, 6, 10, 8.5], ["Ripostiglio", 10, 6, 11.5, 8.5]],
-    porte: [[4.6, 8.5, "Ingresso"], [4.6, 4.8, "Soggiorno"], [3.6, 6, "Cucina"], [5.5, 5.4, "Disimpegno"], [7.1, 4.8, "Camera"], [10, 4.8, "Cameretta"], [6.3, 6, "Bagno"], [9, 6, "Bagno 2"], [10.7, 6, "Ripostiglio"]],
+    porte: [[4.6, 8.5, "Ingresso", 0.9], [4.6, 4.8, "Soggiorno"], [3.6, 6, "Cucina"], [5.5, 5.4, "Disimpegno"], [7.1, 4.8, "Camera"], [10, 4.8, "Cameretta"], [6.3, 6, "Bagno"], [9, 6, "Bagno 2"], [10.7, 6, "Ripostiglio"]],
+    finestre: [[2.6, 0, "Soggiorno", 1.8, "PORTAF"], [0, 2.4, "Soggiorno", 1.2], [0, 6.8, "Cucina", 1.2], [7.1, 0, "Camera", 1.4], [10.1, 0, "Cameretta", 1.2], [6, 8.5, "Bagno", 0.6], [8.6, 8.5, "Bagno 2", 0.6]],
     sanitari: [["VASCA", 7.2, 8.1], ["DOCCIA", 9.55, 8.05]],
     altri: [["IND", 1.6, 8.4, {}], ["PD", 0.8, 8.4, { descrizione: "Forno" }], ["PD", 2.5, 8.4, { descrizione: "Lavastoviglie" }], ["PD", 0.1, 5.4, { descrizione: "Frigorifero" }], ["PD", 8.2, 7, { descrizione: "Lavatrice" }]] },
 };
@@ -167,20 +173,19 @@ const Modelli = {
       Logica.nuovoPunto(st, tipo, px(x), px(y), o.descrizione ? { descrizione: `${T(o.descrizione)} ${loc}` } : {});
     }
     st.quadro = { kw: 6, taglia: 0, comp: [] };   // piano a induzione: 3 kW non bastano
-    const porte = m.porte.map(([x, y]) => ({ x: px(x), y: px(y) }));
+    const stanza = n => st.locali.find(r => r.nome === T(n));
+    const porte = m.porte.map(([x, y, n, l]) => Aperture.nuova(st, "PORTA", px(x), px(y), { r: stanza(n), l }));
+    for (const [x, y, n, l, tipo] of m.finestre) Aperture.nuova(st, tipo || "FINESTRA", px(x), px(y), { r: stanza(n), l });
     Mancanti.applica(st, porte);
-    m.porte.forEach(([, , stanza], i) => this.interruttore(st, st.locali.find(r => r.nome === T(stanza)), porte[i]));
+    m.porte.forEach(([, , n], i) => this.interruttore(st, stanza(n), porte[i]));
     return st;
   },
   /* accanto alla porta; una luce per tasto */
   interruttore(st, r, porta) {
     const luci = st.punti.filter(p => p.locale === r.nome && CARICHI_LUCE.includes(p.tipo)).map(p => p.id);
     if (!luci.length) return;
-    const cc = Posti.muri(r).filter(c => { const d = Math.hypot(c.x - porta.x, c.y - porta.y); return d > 0.5 * S_PX && !Posti.vietato(st, c.x, c.y, 1.1); });
-    if (!cc.length) return;
-    const altri = st.punti.filter(p => p.locale === r.nome && p.z < 2.3);
-    const voto = c => Math.hypot(c.x - porta.x, c.y - porta.y) + (altri.some(p => Math.hypot(p.x - c.x, p.y - c.y) < 0.25 * S_PX) ? 1e4 : 0);
-    const c = cc.reduce((a, b) => (voto(b) < voto(a) ? b : a)), p = Logica.nuovoPunto(st, "PU", c.x, c.y, {});
+    const c = Aperture.postoInterruttore(st, r, porta); if (!c) return;
+    const p = Logica.nuovoPunto(st, "PU", c.x, c.y, {});
     p.frutti = luci.map(u => ({ c: "CMD_L", f: "luce", u: [u] }));
     p.extra = Logica.extra(p); p.contenitore = Logica.contenitoreComandi(luci.length);
   },

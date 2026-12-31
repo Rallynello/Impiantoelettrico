@@ -113,6 +113,14 @@ const Backup = (() => {
     }
     return v;
   }
+  const pacco = async (progetti, risultati) => new Blob([JSON.stringify({ formato: FORMATO, versione: 1, data: Date.now(), progetti: await inTesto(progetti), risultati: await inTesto(risultati), prezzi: Prezzi.esporta(), foto: Dispositivi.mie() })], { type: "application/json" });
+  /* solo il progetto aperto, com'è adesso sullo schermo: serve quando non si riesce a salvarlo */
+  async function uno() {
+    try {
+      const { _img, ...stato } = App.st;
+      await condividi(await pacco([{ ...App.rec, aggiornato: Date.now(), stato }], App.ris ? [App.ris] : []), nomeFile(App.rec.nome) + ".json", App.rec.nome);
+    } catch (e) { errore(e); }
+  }
   const due = n => String(n).padStart(2, "0");
   async function salva() {
     try {
@@ -121,8 +129,7 @@ const Backup = (() => {
       if (!progetti.length) return toast("Nessun progetto da salvare");
       attesa(true, "Preparo il backup…", 30);
       const risultati = (await Promise.all(progetti.map(p => Archivio.leggiRisultati(p.id)))).filter(Boolean);
-      const dati = { formato: FORMATO, versione: 1, data: Date.now(), progetti: await inTesto(progetti), risultati: await inTesto(risultati), prezzi: Prezzi.esporta(), foto: Dispositivi.mie() };
-      const blob = new Blob([JSON.stringify(dati)], { type: "application/json" });
+      const blob = await pacco(progetti, risultati);
       attesa(false);
       const d = new Date();
       const fatto = await condividi(blob, `Backup_Impianto_${d.getFullYear()}-${due(d.getMonth() + 1)}-${due(d.getDate())}.json`, T("Backup progetti impianto"));
@@ -167,7 +174,7 @@ const Backup = (() => {
     };
     inp.click();
   }
-  return { salva, ripristina };
+  return { salva, uno, ripristina };
 })();
 
 /* ===================== home: promemoria backup, consiglio «schermata Home», stato del motore ===================== */

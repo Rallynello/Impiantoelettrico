@@ -7,6 +7,7 @@ import io
 import json
 import math
 import os
+import re
 import runpy
 import shutil
 import sqlite3
@@ -16,8 +17,14 @@ import zlib
 S_PX = 73.8
 BASE = "/progetti"
 GENERATORE = "/app/generatore_impianto.py"
-USCITE = ("Computo_Impianto_PT_v2.xlsx", "Tavola_1_Energia_v2.png", "Tavola_2_Segnali_v2.png",
-          "Tavola_3_Velette_LED_v2.png")
+USCITE = ("Computo_Impianto_PT_v2.xlsx",)      # più le tavole: Tavola_*.png, una serie per piano
+
+
+def _uscite(folder):
+    return [f for f in USCITE if os.path.exists(os.path.join(folder, f))] + \
+        sorted(f for f in os.listdir(folder) if f.startswith("Tavola_") and f.endswith(".png"))
+
+
 # impostazioni dell'app che il motore legge dalla tabella «standard» (stessi nomi del programma per PC)
 STD_APP = ("posa", "percorso_tubi", "z_soffitto", "neutro_comandi", "sez_luci", "sez_prese", "sez_ritorni",
            "d_min", "d_min_dorsali", "dv_max")
@@ -53,6 +60,13 @@ def _dati(x):
         with open(x, "rb") as fh:
             return fh.read()
     return bytes(x)
+
+
+def _piantine(x):
+    """{piano: bytes} dall'immagine del solo piano 0 oppure dal testo JSON {"0": percorso, "1": percorso…}."""
+    if isinstance(x, str) and x.startswith("{"):
+        return {int(n): _dati(p) for n, p in json.loads(x).items() if p}
+    return {0: _dati(x)} if x else {}
 
 
 def cartella(pid):
@@ -145,22 +159,37 @@ def _righe(st):
     return pts, box, dor, loc, cir
 
 
+RE_PIANTINA = r"piantina(?:_(\d+))?\.(?:jpeg|jpg|png)"
+
+
+def _sul_foglio(st, n):
+    """Stanze e aperture del piano n, nelle coordinate del suo foglio."""
+    from modello import PASSO_PIANO, imposta_piani, piano_di
+    imposta_piani(json.dumps(st.get("piani") or []))
+    dx = n * PASSO_PIANO
+    loc = [dict(r, x0=r["x0"] - dx, x1=r["x1"] - dx, **(dict(pt=[[x - dx, y] for x, y in r["pt"]]) if r.get("pt") else {}))
+           for r in st.get("locali", []) if piano_di(r["x0"]) == n]
+    return loc, [dict(a, x=a["x"] - dx) for a in st.get("aperture") or [] if piano_di(a["x"]) == n]
+
+
 def scrivi(st_json, piantina=None):
     """Scrive il progetto (JSON) in progetto.db; crea il progetto al primo uso. piantina: bytes JPEG/PNG o None."""
     st = json.loads(st_json)
     folder = cartella(st["id"])
     os.makedirs(folder, exist_ok=True)
     db = os.path.join(folder, "progetto.db")
-    for f in ("piantina.jpeg", "piantina.jpg", "piantina.png"):
-        if os.path.exists(os.path.join(folder, f)):
+    for f in os.listdir(folder):
+        if re.fullmatch(RE_PIANTINA, f):
             os.remove(os.path.join(folder, f))
-    piantina = _dati(piantina)
-    if piantina:
-        with open(os.path.join(folder, "piantina.jpeg"), "wb") as fh:
-            fh.write(piantina)
-    else:
-        piantina_bianca(st.get("larg", 10), st.get("alt", 8), st.get("locali", []), st.get("aperture") or []).save(
-            os.path.join(folder, "piantina.png"))
+    piantine = _piantine(piantina)
+    for p in st.get("piani") or [dict(n=0)]:
+        n, nome = p["n"], f"piantina_{p['n']}" if p["n"] else "piantina"
+        if piantine.get(n):
+            with open(os.path.join(folder, nome + ".jpeg"), "wb") as fh:
+                fh.write(piantine[n])
+        else:
+            m = p if n else st      # le misure del piano 0 sono quelle del progetto
+            piantina_bianca(m.get("larg") or 10, m.get("alt") or 8, *_sul_foglio(st, n)).save(os.path.join(folder, nome + ".png"))
     if not os.path.exists(db):
         con = sqlite3.connect(db)
         with con:
@@ -189,6 +218,7 @@ def scrivi(st_json, piantina=None):
         meta = {"nome": st.get("nome", "Progetto"), "sistema": st.get("sistema", "tradizionale"),
                 "comandi_multipli": st.get("comandi_multipli", "rele")}
         meta["paese"] = st.get("paese") or "IT"
+        meta["piani"] = json.dumps(st.get("piani") or [])
         meta["livello_cei"] = str(st.get("livello_cei") or 1)
         meta["cei_app"] = json.dumps(dict(cei=st.get("cei") or {}, sanitari=st.get("sanitari") or [],
                                           aperture=st.get("aperture") or [],
@@ -229,6 +259,8 @@ def leggi(folder):
             for k in ("cei", "sanitari", "aperture"):
                 if extra.get(k):
                     st[k] = extra[k]
+        if json.loads(meta.get("piani") or "[]"):
+            st["piani"] = json.loads(meta["piani"])
         if meta.get("quadro_app"):
             st["quadro"] = json.loads(meta["quadro_app"])
         st["punti"] = [dict(id=r[0], locale=r[2], tipo=r[3], x=r[4], y=r[5], z=r[6], box=r[7] or "",
@@ -294,9 +326,8 @@ def _valore(v):
 def calcola(st_json, piantina=None):
     """Calcolo completo. Ritorna JSON {ok, log, file: [percorsi], fogli: {nome: righe}}."""
     folder = scrivi(st_json, piantina)
-    for f in USCITE:
-        if os.path.exists(os.path.join(folder, f)):
-            os.remove(os.path.join(folder, f))
+    for f in _uscite(folder):
+        os.remove(os.path.join(folder, f))
     ok, log = _genera(folder)
     fogli = {}
     xl = os.path.join(folder, USCITE[0])
@@ -322,7 +353,7 @@ def calcola(st_json, piantina=None):
         except Exception:   # noqa: BLE001  (il cantiere è un di più: il calcolo resta valido)
             import traceback
             log += "\n[cantiere] " + traceback.format_exc()
-    file = [os.path.join(folder, f) for f in USCITE if os.path.exists(os.path.join(folder, f))]
+    file = [os.path.join(folder, f) for f in _uscite(folder)]
     if ok and os.path.exists(xl):
         file[0] = _tradotto(folder)
     return json.dumps(dict(ok=ok and os.path.exists(xl), log=log[-4000:], cartella=folder,
@@ -434,7 +465,7 @@ def _progetto_valido(db):
 
 
 def importa(dati, pid):
-    """Apre uno .zip esportato dal programma per PC (o un progetto.db). Ritorna JSON {stato, piantina}."""
+    """Apre uno .zip esportato dal programma per PC (o un progetto.db). Ritorna JSON {stato, piantine: {piano: percorso}}."""
     folder = cartella(pid)
     shutil.rmtree(folder, ignore_errors=True)
     os.makedirs(folder)
@@ -445,7 +476,7 @@ def importa(dati, pid):
             with zipfile.ZipFile(io.BytesIO(dati)) as z:
                 for n in z.namelist():
                     base = os.path.basename(n)
-                    if base in ("progetto.db", "piantina.png", "piantina.jpg", "piantina.jpeg"):
+                    if base == "progetto.db" or re.fullmatch(RE_PIANTINA, base):
                         with open(os.path.join(folder, base), "wb") as fh:
                             fh.write(z.read(n))
         except (zipfile.BadZipFile, zlib.error, EOFError):
@@ -457,13 +488,17 @@ def importa(dati, pid):
         raise ValueError(NON_PROGETTO)
     _genera(folder)       # aggiorna lo schema se il progetto è di una versione precedente
     st = json.loads(leggi(folder))
-    pl = next((os.path.join(folder, f) for f in ("piantina.jpeg", "piantina.jpg", "piantina.png")
-               if os.path.exists(os.path.join(folder, f))), None)
-    img = None
-    if pl:
-        from PIL import Image
-        with Image.open(pl) as im:
-            st["larg"], st["alt"] = round((im.width - 80) / S_PX, 2), round((im.height - 80) / S_PX, 2)
-            img = folder + "_piantina.jpg"
-            im.convert("RGB").save(img, "JPEG", quality=85)
-    return json.dumps(dict(stato=st, piantina=img))
+    from PIL import Image
+    img = {}
+    fogli = {p["n"]: p for p in st.get("piani") or []}
+    for f in sorted(os.listdir(folder)):
+        g = re.fullmatch(RE_PIANTINA, f)
+        n = int(g[1] or 0) if g else 0
+        if not g or n and n not in fogli:
+            continue
+        with Image.open(os.path.join(folder, f)) as im:
+            m = fogli[n] if n else st
+            m["larg"], m["alt"] = round((im.width - 80) / S_PX, 2), round((im.height - 80) / S_PX, 2)
+            img[n] = f"{folder}_piantina_{n}.jpg"
+            im.convert("RGB").save(img[n], "JPEG", quality=85)
+    return json.dumps(dict(stato=st, piantine=img))

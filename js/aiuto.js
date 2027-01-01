@@ -117,7 +117,7 @@ const Backup = (() => {
   /* solo il progetto aperto, com'è adesso sullo schermo: serve quando non si riesce a salvarlo */
   async function uno() {
     try {
-      const { _img, ...stato } = App.st;
+      const stato = Piani.puro(App.st);
       await condividi(await pacco([{ ...App.rec, aggiornato: Date.now(), stato }], App.ris ? [App.ris] : []), nomeFile(App.rec.nome) + ".json", App.rec.nome);
     } catch (e) { errore(e); }
   }

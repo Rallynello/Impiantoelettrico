@@ -38,7 +38,7 @@ async function esempio(p) {
 async function calcola(p) {
   await p.click("#e-calcola");
   await p.waitForFunction(() => document.querySelector("#risultati").classList.contains("attivo"), null, { timeout: 90000 });
-  assert(await p.evaluate(() => App.ris.ok), "il calcolo deve riuscire");
+  assert(await p.evaluate(() => App.ris.ok), "il calcolo deve riuscire: " + await p.evaluate(() => String(App.ris.errore || App.ris.log || "").slice(-900)));
 }
 /* mette un elemento del menu «Altro» in mezzo al soggiorno, con un tocco sul disegno */
 const metti = (p, nome) => p.evaluate(nome => {
@@ -50,6 +50,15 @@ const metti = (p, nome) => p.evaluate(nome => {
   scegliStrumento("sel"); chiudiFoglio();
   return App.st.punti.find(x => !prima.has(x.id)).id;
 }, nome);
+/* aggiunge dal menu un primo piano con gli stessi muri e ci mette luce, comando e prese */
+const duePiani = async p => {
+  await p.click("#e-menu"); await p.click('[data-a="piani"]'); await p.click("#pi-nuovo"); await p.click("#pn-ok");
+  await p.waitForFunction(() => Piani.piu(App.st) && !document.querySelector("#foglio").classList.contains("aperto"));
+  await p.evaluate(() => {
+    const st = App.st, n = Piani.att(st), r = Piani.stanze(st, n).sort((a, b) => Stanza.area(b) - Stanza.area(a))[0], x = (r.x0 + r.x1) / 2, y = (r.y0 + r.y1) / 2;
+    App.editor.cambia(() => { const l = Logica.nuovoPunto(st, "L", x, y), pu = Logica.nuovoPunto(st, "PU", r.x0 + 10, y); Logica.nuovoPunto(st, "P", r.x1 - 10, y); Logica.nuovoPunto(st, "P", x, r.y1 - 10); Logica.setUtenze(pu, 0, 0, [l.id]); });
+  });
+};
 const verifiche = (p, id) => p.evaluate(id => Norme.tutte(App.ris.fogli).filter(v => (v.ogg + " " + v.det).includes(id)).map(v => `${v.esito} ${v.regola}: ${v.det}`), id);
 const dammiFile = async (p, bottone, file) => { const [f] = await Promise.all([p.waitForEvent("filechooser"), p.click(bottone)]); await f.setFiles(file); };
 const testoFoglio = async p => { await p.waitForSelector("#foglio.aperto"); return p.innerText("#foglio-corpo"); };
@@ -662,6 +671,103 @@ print(json.dumps([sum(len(re.findall(r"<f[ >]", x)) for x in t), sum(x.count("=1
       await p.evaluate(() => schedaCantiere("cavi")); assert.strictEqual(await p.evaluate(() => document.querySelector("#c-contenuto").scrollTop), 0, "un'altra scheda parte dall'inizio");
       assert(provati >= 5, `${d}: solo ${provati} scelte provate`); assert.deepStrictEqual(p.errori, []); await p.context().close();
     }));
+  },
+  /* ---- case su più piani ---- */
+  async piani() {
+    const p = await apriApp(); await esempio(p);
+    const prima = await p.evaluate(() => ({ vecchio: JSON.stringify(Piani.puro(App.st)), firma: firma(App.st), barra: $("#piani").offsetHeight, punti: App.st.punti.length, stanze: App.st.locali.length }));
+    assert(!prima.vecchio.includes('"piani"') && prima.barra === 0, "con un piano solo non cambia niente");
+    await duePiani(p);
+    const dopo = await p.evaluate(() => ({ attivi: [...document.querySelectorAll("#piani .attivo")].map(b => b.textContent), n: Piani.att(App.st), qui: Piani.vista(App.st).punti.length, stanze: Piani.stanze(App.st, 1).length, doppie: App.st.locali.length - new Set(App.st.locali.map(r => r.nome)).size }));
+    assert.deepStrictEqual(dopo, { attivi: ["Primo piano"], n: 1, qui: 4, stanze: prima.stanze, doppie: 0 });
+    // luce delle scale: si comanda dai due piani, toccando la luce sull'altro
+    const scale = await p.evaluate(() => {
+      const ed = App.editor, pu = App.st.punti.find(x => x.tipo === "PU" && Piani.di(x.x) === 1), luce = App.st.punti.find(x => x.tipo === "L" && Piani.di(x.x) === 0);
+      const c = Logica.canali(pu)[0]; ed.iniziaCollega(pu.id, c.i, c.ch);
+      Piani.vai(0); if (!ed.collega) return "collegamento perso cambiando piano";
+      const [x, y] = ed.w2s(luce.x, luce.y); ed.tap(x, y, ed.trova(x, y));
+      return Logica.comandiDi(App.st, luce.id).map(q => Piani.di(App.st.punti.find(z => z.id === q.pu).x)).sort().join();
+    });
+    assert(/0.*1/.test(scale), scale + ": " + "la luce deve avere un comando per piano");
+    await p.evaluate(() => { App.editor.fineCollega && App.editor.fineCollega(); App.editor.collega = null; App.editor.seleziona(null); chiudiFoglio(); });
+    // annulla torna al piano della modifica
+    const undo = await p.evaluate(() => {
+      Piani.vai(1); const q = App.st.punti.find(x => Piani.di(x.x) === 1), id = q.id, n = App.st.punti.length, id0 = () => App.st.punti.some(x => x.id === id);
+      App.editor.cambia(() => { App.st.punti = App.st.punti.filter(x => x.id !== id); }); Piani.vai(0);
+      App.editor.annulla(); const r = [Piani.att(App.st), id0()]; Piani.vai(0); App.editor.ripeti(); r.push(Piani.att(App.st), id0()); App.editor.annulla(); return [...r, App.st.punti.length === n];
+    });
+    assert.deepStrictEqual(undo, [1, true, 1, false, true]);
+    await calcola(p);
+    const r = await p.evaluate(async () => {
+      const st = App.st, f = App.ris.fogli, fam = new Map(st.punti.map(q => [q.id, q])), box = new Map(st.scatole.map(b => [b.id, b])), A = Piani.salita(st, 0), B = Piani.salita(st, 1);
+      const senza = st.punti.filter(q => !box.has(q.box)).length, incroci = st.punti.filter(q => box.has(q.box) && Piani.di(box.get(q.box).x) !== Piani.di(q.x)).length;
+      const tra = st.dorsali.map(d => [box.get(d.da), box.get(d.a)]).filter(([a, b]) => Piani.di(a.x) !== Piani.di(b.x));
+      // a mano: fino alla salita del piano terra, 3 m di dislivello, dalla salita alla scatola di sopra
+      const mano = ([a, b]) => { const [g, s] = Piani.di(a.x) ? [b, a] : [a, b]; return (Math.abs(g.x - A.x) + Math.abs(g.y - A.y) + Math.abs(s.x - B.x) + Math.abs(s.y - B.y)) / S_PX + 3; };
+      const tt = App.ris.cantiere.tubi, sale = tt.filter(t => t.path && Piani.pezzi(t.path, 0).length && Piani.pezzi(t.path, 1).length);
+      const L = t => t.L - Piani.dist(st, ...[t.a, t.b].map(k => { const b = k === "QPT" ? st.scatole.find(q => q.tipo === "Q") : box.get(k); return [b.x, b.y]; })) / S_PX;   // metri oltre alla distanza (calata al quadro)
+      const qui = tt.find(t => t.a === "QPT" && t.dorsale && !sale.includes(t) && box.has(t.b));
+      return { quadri: st.scatole.filter(b => b.tipo === "Q").length, senza, incroci, tra: tra.map(mano), dist: tra.map(([a, b]) => Piani.dist(st, [a.x, a.y], [b.x, b.y]) / S_PX), calata: L(qui), sale: sale.map(t => [L(t), t.posa]),
+        circ: st.circuiti.map(c => c.descrizione).filter(x => x.includes(" · ")).sort(), tavole: Object.keys(App.ris.file).filter(n => /^Tavola/.test(n)).sort(), no: Norme.tutte(f).filter(v => v.esito === "NO").map(v => v.regola) };
+    });
+    assert.deepStrictEqual([r.quadri, r.senza, r.incroci, r.no], [1, 0, 0, []], "un quadro solo, ogni punto sulla scatola del suo piano");
+    assert(r.tra.length && r.sale.length, "ci devono essere tubi che salgono");
+    r.tra.forEach((m, i) => assert(Math.abs(m - r.dist[i]) < 0.01, `${m} m a mano, ${r.dist[i]} nell'app`));
+    for (const [piu, posa] of r.sale) { assert(Math.abs(piu - r.calata) < 0.02, `tubo che sale: ${piu} invece di ${r.calata}`); assert(/con salita da Piano terra a Primo piano/.test(posa), posa); }
+    assert.deepStrictEqual(r.circ, ["Luci zona giorno · Primo piano", "Prese zona giorno · Primo piano"]); assert((await excel(p)).Punti.includes("Primo piano"), "il foglio Punti dice il piano");
+    assert.deepStrictEqual(r.tavole.filter(n => n.includes("_P1")).map(n => n.replace("_P1", "")), r.tavole.filter(n => !n.includes("_P1")), "le stesse tavole per ogni piano");
+    for (const k of await p.evaluate(() => schede().map(s => s[0]))) await p.evaluate(k => { schedaAttiva = k; mostraRisultati(); }, k);
+    // mappa di cantiere: un tubo che sale si vede su tutti e due i piani
+    const mappa = await p.evaluate(() => { apriCantiere(); schedaCantiere("mappa"); const v = Cantiere.vista, n = () => v.tubiVisibili().filter(t => t.tratto.startsWith("QPT->SD") && t.posa.includes("con salita")).length, o = []; for (const b of ["0", "1"]) { document.querySelector(`#c-piani [data-piano="${b}"]`).click(); o.push(n()); } return o; });
+    assert(mappa[0] > 0 && mappa[0] === mappa[1], String(mappa));
+    // chiudere e riaprire, esportare e importare: stessi piani, stesse piantine
+    const foto = await p.evaluate(async () => {
+      const c = document.createElement("canvas"); c.width = 900; c.height = 700; c.getContext("2d").fillRect(50, 50, 300, 200);
+      const blob = await new Promise(ok => c.toBlob(ok, "image/jpeg")), da = App.st;
+      await Piani.aggiungi({ nome: "Mansarda", h: 2.7, come: "foto", W: 900, H: 700, blob }); await salvaOra();
+      const id = App.rec.id, prima = JSON.stringify(Piani.puro(App.st));
+      await apri(id); const uguale = JSON.stringify(Piani.puro(App.st)) === prima, img = Object.keys(App.st._imgs).join(), vista = [App.st._img && App.st._img.width, Logica.dimensioni(App.st).join()];
+      const z = await Motore.chiama("esporta", await datiMotore()), r = await Motore.chiama("importa", { dati: z.zip, nome: "x.zip" });
+      return { uguale, img, vista, piani: r.stato.piani.map(q => [q.nome, q.h]), tutte: Object.keys(r.piantineDati).join(), larg: r.stato.piani[2].larg, punti: r.stato.punti.length - App.st.punti.length };
+    });
+    assert.deepStrictEqual(foto, { uguale: true, img: "2", vista: [900, "900,700"], piani: [["Piano terra", 3], ["Primo piano", 2.7], ["Mansarda", 2.7]], tutte: "0,1,2", larg: 11.11, punti: 0 });
+    // quadro portato su un altro piano, piano tolto, annulla
+    const via = await p.evaluate(async () => {
+      const st = App.st, q = st.scatole.find(b => b.tipo === "Q"); Piani.sposta(q, 1); const o = [Piani.att(st), Piani.di(st.scatole.find(b => b.tipo === "Q").x)];
+      App.editor.annulla(); window.conferma = async () => true; const n = st.punti.length; await Piani.togli(1);
+      o.push(st.piani.map(x => x.nome).join(), n - st.punti.length, st.dorsali.every(d => [d.da, d.a].every(k => st.scatole.some(b => b.id === k))), st.punti.every(x => Piani.di(x.x) === 0)); App.editor.annulla(); o.push(st.piani.length, st.punti.length === n); chiudiFoglio(); return o;
+    });
+    assert.deepStrictEqual(via, [1, 1, "Piano terra,Mansarda", 4, true, true, 3, true]);
+    assert.deepStrictEqual(p.errori, []);
+  },
+  async pianiDaFoto() {   // le stanze riconosciute sulla piantina di sopra finiscono al piano di sopra
+    const p = await apriApp(), d = await p.evaluate(`(${piantina})({ muri: "#999", quote: 1 }, "mono")`);
+    const nuovo = () => p.evaluate(async d => { const x = await immagineInScala(await caricaImmagine(await (await fetch(d.url)).blob()), S_PX / d.pxm); await Piani.aggiungi({ base: "Piano terra", nome: "Primo piano", h: 3, come: "foto", ...x }); Riconoscimento.avvia(); }, d);
+    await p.evaluate(async d => { await nuovoDaPiantina(await caricaImmagine(await (await fetch(d.url)).blob()), d.pxm, "Prova", "tradizionale"); }, d); await p.waitForSelector(".ric-nome", { timeout: 60000 });
+    await p.evaluate(() => chiudiFoglio()); await nuovo(); await p.waitForFunction(() => Piani.stanze(App.st, 1).length, null, { timeout: 60000 }); await finito(p);
+    const piani = () => p.evaluate(() => [0, 1].map(n => Piani.stanze(App.st, n).map(r => r.nome).sort().join())), giusti = ["Angolo cottura,Bagno,Ingresso,Soggiorno", "Angolo cottura 2,Bagno 2,Ingresso 2,Soggiorno 2"];
+    assert.deepStrictEqual(await piani(), giusti);
+    const scarto = await p.evaluate(() => Math.max(...Piani.stanze(App.st, 0).map(r => { const s = App.st.locali.find(q => q.nome === r.nome + " 2"); return Math.abs(s.x0 - Piani.PASSO - r.x0) + Math.abs(s.y1 - r.y1); }))); assert(scarto < 2, `stanze spostate di ${scarto}`);
+    // stanza tolta e rimessa con un tocco, al piano giusto
+    await p.evaluate(() => { chiudiFoglio(); App.editor.cambia(() => { App.st.locali = App.st.locali.filter(r => r.nome !== "Bagno 2"); }); scegliStrumento("stanza"); });
+    const q = await p.evaluate(([x, y]) => { const q = App.editor.cv.getBoundingClientRect(), [a, b] = App.editor.w2s(Piani.PASSO + x * S_PX, y * S_PX); return [a + q.left, b + q.top]; }, [5.3 + d.margine, 3.6 + d.margine]);
+    await p.mouse.click(...q); assert.strictEqual(await p.inputValue("#s-nome"), "Bagno 2"); await p.click("#s-ok"); assert.deepStrictEqual(await piani(), giusti);
+    // la scala corretta sopra non tocca il piano di sotto
+    const lati = () => p.evaluate(() => ["Soggiorno", "Soggiorno 2"].map(n => App.st.locali.find(r => r.nome === n)).map(r => (r.x1 - r.x0) / S_PX)), prima = await lati();
+    await p.evaluate(() => riscala(1.1)); const dopo = await lati(); assert(Math.abs(dopo[0] - prima[0]) < 0.001 && Math.abs(dopo[1] / prima[1] - 1.1) < 0.01, `${prima} → ${dopo}`);
+    assert.deepStrictEqual(p.errori, []);
+  },
+  async inglesePiani() {
+    const p = await apriApp(URL_APP, "en-GB"); await p.evaluate(() => { Modo.imposta("pro"); Mem.set(CHIAVI.paese, "IT"); }); await esempio(p); await duePiani(p); await p.evaluate(() => Piani.gestisci()); const t = [await p.innerText("#foglio-corpo")];
+    await p.click("#pi-nuovo"); t.push(await p.innerText("#foglio-corpo")); await p.evaluate(() => { chiudiFoglio(); App.editor.seleziona({ t: "s", id: 1 }); }); t.push(await p.innerText("#foglio-corpo"));
+    await p.evaluate(() => { App.editor.seleziona(null); chiudiFoglio(); }); await calcola(p);
+    assert.deepStrictEqual(await p.evaluate(() => App.st.piani.map(x => x.nome)), ["Ground floor", "First floor"]);
+    assert.deepStrictEqual(await giraSchermate(p), [], "testi rimasti in italiano");
+    assert.deepStrictEqual(await p.evaluate(t => t.filter(x => italiane(x).length), t), []);
+    assert.strictEqual(await p.evaluate(() => T("TAVOLA 1 - ENERGIA - PRIMO PIANO")), "DRAWING 1 - POWER - FIRST FLOOR");
+    const testi = Object.values(await excel(p)).flat(), codici = /^[a-z]\w*(_\w+)+$|^posa$/;
+    assert.deepStrictEqual(await p.evaluate(tt => [...new Set(tt.filter(t => italiane(t).length))], testi.filter(t => !codici.test(t))), [], "Excel");
+    assert.deepStrictEqual(p.errori, []);
   },
   /* ---- VoiceOver ---- */
   async nomi() {

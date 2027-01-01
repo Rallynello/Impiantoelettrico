@@ -14,7 +14,7 @@ const REQ_FISSE = { cottura: [[2, 1, 0, 0], [2, 1, 1, 0], [3, 2, 1, 0]], cucina:
   tecnico: tre([1, 0, 1, 0]), wc: tre([1, 0, 1, 0]), bagno: tre([2, 0, 2, 0]), ripostiglio: tre([0, 0, 1, 0]), box: tre([1, 0, 1, 0]), esterno: tre([1, 0, 1, 0]) };
 const REQ_AREA = [[8, "sotto 8 m²", tre([1, 0, 1, 0])], [12, "8-12 m²", [[4, 0, 1, 1], [5, 0, 2, 1], [5, 0, 2, 1]]],
   [20, "12-20 m²", [[5, 0, 1, 1], [7, 0, 2, 1], [8, 0, 3, 1]]], [1e9, "oltre 20 m²", [[6, 0, 2, 1], [8, 0, 3, 1], [10, 0, 4, 1]]]];
-const LAVATRICE = /lavatrice/i;
+const LAVATRICE = /lavatrice/i, PRESE_230 = /^(SCHUKO|BIP|P11|P17|P10|P16)/;
 /* apparecchi fissi che vogliono un circuito dedicato (nota 8 della tabella A: oltre 1.000 W collegati in modo permanente) */
 const Dedicati = {
   sicuri: p => p.tipo === "IND" || /wallbox|ricarica auto|colonnina|induzione|piano cottura elettrico/i.test(inItaliano(p.descrizione)),   // superano sempre 1.000 W
@@ -32,11 +32,12 @@ const Dotazioni = {
     if (c === "escludi") return "escludi";
     // bagno senza attacco lavatrice (lavatrice disegnata altrove): basta un punto presa (nota 11 della tabella A)
     if (c === "bagno" && st.punti.some(p => LAVATRICE.test(inItaliano(p.descrizione))) && !st.punti.some(p => p.locale === r.nome && LAVATRICE.test(inItaliano(p.descrizione)))) return o(c, [1, 0, 2, 0]);
+    if (c === "esterno" && this.area(r) < 10) return o("esterno sotto 10 m²", [0, 0, 0, 0]);   // la tabella A parte da 10 m²
     if (REQ_FISSE[c]) return o(c, REQ_FISSE[c][i]);
     if (c === "corridoio") return Math.max(Math.abs(r.x1 - r.x0), Math.abs(r.y1 - r.y0)) / S_PX > 5 ? o("corridoio oltre 5 m", [2, 0, 2, 0]) : o("corridoio fino a 5 m", [1, 0, 1, 0]);
     if (c === "camera" || c === "ordinaria") {
       const a = this.area(r), [, f, liv] = REQ_AREA.find(([lim]) => a <= lim), v = [...liv[i]];
-      if (c === "camera" && i === 0 && v[0] > 1) v[0]--;
+      if (c === "camera" && v[0] > 1) v[0]--;   // nota 10: vale per tutti i livelli
       return o(f, v);
     }
     return null;
@@ -83,7 +84,7 @@ const SPIEGA = [
   [/Interruttori non assegnati/, "Un interruttore senza circuito occupa posto e può far credere protetta una linea che non lo è.", "Assegnalo a un circuito o toglilo."],
   [/Comandi luci/, "Ogni luce e ogni tapparella deve avere almeno un comando, e ogni tasto deve comandare qualcosa.", "Apri il punto e scegli l'interruttore."],
   [/Standard impianto/, "Le impostazioni generali (sezioni, tubi, caduta di tensione) devono stare nei limiti di norma.", "Controlla le impostazioni dell'impianto."],
-  [/Dotazione/, "La CEI 64-8 (cap. 37) chiede un numero minimo di prese, luci e prese TV per ogni stanza, secondo i metri quadri e il livello dell'impianto. Conta il punto (la scatola), non quante prese ci sono dentro.",
+  [/Dotazione/, "La CEI 64-8 (cap. 37) chiede un numero minimo di prese, luci e prese TV per ogni stanza, secondo i metri quadri e il livello dell'impianto. Conta il punto (la scatola), non quante prese ci sono dentro. Per le stanze sotto 8 m² e i locali tecnici la norma non dà numeri: l'app chiede almeno 1 presa e 1 luce.",
     "Aggiungi i punti che mancano. Se la stanza è di un altro tipo, cambialo qui sotto."],
   [/Numero di circuiti/, "Con più circuiti un guasto spegne solo una parte della casa. Il minimo dipende dai metri quadri e dal livello. Le linee dedicate (induzione, wallbox, boiler…) e quelle di box, cantina e soffitta non contano.", "Dividi luci e prese in più circuiti, per esempio zona giorno e zona notte."],
   [/Luce di emergenza/, "Se va via la corrente, una luce che si accende da sola fa trovare il quadro e l'uscita. Il minimo è 1 punto fino a 100 m² e 2 oltre (uno in più ai livelli 2 e 3).", "Aggiungi una lampada di emergenza, per esempio nel corridoio vicino al quadro."],
@@ -92,6 +93,7 @@ const SPIEGA = [
   [/Altezza delle prese/, "Il centro della presa va ad almeno 17,5 cm dal pavimento, per tenerla lontana da acqua e urti.", "Alza la presa: di solito si mette a 30 cm."],
   [/Linea dedicata/, "La norma chiede un circuito dedicato per ogni apparecchio fisso oltre 1.000 W: piano a induzione, scaldacqua, condizionatore. Così la protezione non scatta quando ne usi due insieme.", "Crea un circuito solo per questo apparecchio."],
   [/Tubo delle dorsali/, "Con tubi più larghi i cavi si infilano meglio e resta posto per aggiungerne altri. Per i tratti finali, fino a prese e luci, basta Ø 20."],
+  [/Presa accanto a TV/, "TV, modem e computer hanno bisogno di corrente nello stesso punto: la norma chiede una presa accanto a ogni presa TV, dati o telefono. La distanza di 1 m è una scelta dell'app.", "Metti una presa vicino."],
   [/Tante prese/, "Non è un limite di norma, ma con molti punti presa sullo stesso circuito è facile superare i 16 A.", "Dividi le prese in due circuiti."],
   [/Interruttore generale/, "Serve un solo comando per togliere corrente a tutta la casa in caso di pericolo o di lavori."],
   [/Scaricatore/, "Lo scaricatore manda a terra le sovratensioni dei fulmini e della rete prima che arrivino agli apparecchi."],
@@ -154,6 +156,8 @@ const A_MANO = [
   ["cassette", "Scatole di derivazione con spazio libero", "Dopo cavi e morsetti deve restare libero circa il 30 % del volume (art. 37.2)."],
   ["porte", "Interruttori dal lato di apertura della porta", "Controlla sulla piantina che nessun interruttore finisca dietro una porta aperta."],
   ["entraesci", "Prese collegate una all'altra", "Se una presa prende corrente dai morsetti di un'altra, si può fare fino a 2 punti presa. Dentro la stessa stanza non c'è limite (art. 37.3.3)."],
+  ["tv6", "Una postazione TV pronta per 6 prese", "Accanto ad almeno una presa TV della casa servono tubi e scatole già pronti per 6 prese di corrente (art. 37.5)."],
+  ["spia", "Spia sui comandi delle luci esterne", "Il comando interno di una luce esterna, o di una luce che da lì non si vede, deve avere una spia che dice se è accesa (art. 37.5)."],
   ["gas", "Prese e comandi lontani dai tubi del gas", "Controlla sulla pianta degli impianti idraulici dove passano gas e acqua prima di fare le tracce."],
   ["mobili", "Prese raggiungibili con i mobili al loro posto", "Quelle di forno, lavastoviglie e frigorifero devono restare raggiungibili, o avere un comando accessibile."],
 ];
@@ -192,6 +196,8 @@ const Norme = {
       const sicuro = Dedicati.sicuri(p), nome = p.descrizione || TIPI[p.tipo][0];
       add("Linea dedicata", p.id, sicuro ? `${nome}: divide il circuito ${p.circuito} con altri punti, ma vuole un circuito tutto suo.` : `${nome}: divide il circuito ${p.circuito} con altri punti. Se supera 1.000 W vuole un circuito tutto suo.`, { punto: p.id, ...(sicuro ? { esito: "NO" } : {}) });
     }
+    const sole = st.punti.filter(p => ["MM", "LAN"].includes(p.tipo) && p.z < 1.5 && !(p.frutti || []).some(f => PRESE_230.test(f.c || f)) && !st.punti.some(q => ["P", "PD"].includes(q.tipo) && q.locale === p.locale && Math.hypot(q.x - p.x, q.y - p.y) / S_PX <= 1));
+    if (casa && sole.length) add("Presa accanto a TV e rete", sole.map(p => p.id).join(", "), "Entro 1 m non vedo una presa di corrente: accanto a ogni presa TV o dati ne serve almeno una.", { azioni: [["＋ Presa", () => { vaiEditor(); scegliStrumento("P"); }]] });
     if (+st.d_min_dorsali === 20) add("Tubo delle dorsali", "Ø 20", "Nelle impostazioni il tubo minimo delle dorsali è Ø 20, ma per montanti e dorsali la norma parte da Ø 25.", { azioni: [["Passa a Ø 25", () => { App.editor.cambia(() => { App.st.d_min_dorsali = 25; }); toast("Dorsali da Ø 25: premi Calcola"); mostraRisultati(); }]] });
     for (const c of st.circuiti) { const k = st.punti.filter(p => p.circuito === c.id && ["P", "PD"].includes(p.tipo)).length; if (k > 12) add("Tante prese sullo stesso circuito", c.id, `${k} punti presa su ${c.descrizione}.`, { circuito: c.id }); }
     if (st.sistema === "stella") for (const p of st.punti) if (p.tipo === "PU") {

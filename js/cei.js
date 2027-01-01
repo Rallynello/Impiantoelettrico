@@ -7,6 +7,7 @@
 const FONTI = {
   p3: ["Progetto CEI 64-8 parte 3, cap. 37 (inchiesta pubblica CEI, ottobre 2023)", "https://static.ceinorme.it/inchieste-pubbliche/pdf/C1325.pdf"],
   p4: ["Progetto CEI 64-8 parte 4 (inchiesta pubblica CEI, ottobre 2023)", "https://static.ceinorme.it/inchieste-pubbliche/pdf/C1326.pdf"],
+  p5: ["Progetto CEI 64-8 parte 5 (inchiesta pubblica CEI, ottobre 2023)", "https://static.ceinorme.it/inchieste-pubbliche/pdf/C1327.pdf"],
   p7: ["Progetto CEI 64-8 parte 7 (inchiesta pubblica CEI, ottobre 2023)", "https://static.ceinorme.it/inchieste-pubbliche/pdf/C1329.pdf"],
   nt24: ["NT24, la nona edizione in vigore: capitolo 37 e note alla tabella A", "https://nt24.it/2024/11/in-vigore-la-nuova-edizione-della-norma-cei-64-8-parte-2/"],
   unae4: ["UNAE, nuova CEI 64-8:2024, parti da 1 a 4 (novembre 2024)", "https://www.unae.it/wp-content/uploads/2024/11/NUOVA-CEI-64-8-1-2-3-4.pdf"],
@@ -33,15 +34,15 @@ const FONTI = {
 };
 /* articolo e fonte delle verifiche già presenti (calcolo e quadro); [] = soglia ripresa dal programma per PC, non ritrovata in una fonte consultabile */
 const RIF = [
-  [/Ib <= In <= Iz|Protezione adatta|Protezione troppo/, "433.2", ["sovr", "portate"]], [/raggruppamento/, "523", ["ragg", "portate"]],
-  [/caduta di tensione/, "525", ["portate"]], [/PE >=/, "543.1", ["terra2"]], [/interno tubo/, "37.2", ["p3"]],
+  [/Ib <= In <= Iz|Protezione adatta|Protezione troppo/, "433.2", ["p4", "sovr", "portate"]], [/raggruppamento/, "523", ["ragg", "portate"]],
+  [/caduta di tensione/, "525", ["p5"]], [/PE >=/, "543.1.2, tabella 54F", ["p5", "terra2"]], [/interno tubo/, "37.2", ["p3"]],
   [/prese 16 A protette/, "433", ["sovr"]], [/Dotazione minima/, "37, tabella A", ["tabA", "p3"]], [/Numero di circuiti/, "37, tabella A (nota 8)", ["nt24", "hager", "tabA"]],
   [/Luce di emergenza/, "37, tabella A", ["tabA"]], [/Almeno 2 salvavita/, "37.4.1", ["p3", "hager"]], [/riserva|troppo piccolo/, "37.4.1", ["p3"]],
   [/Fasi equilibrate|Componenti e fornitura|[Ll]inee trifase|Sezionatore e potenza/, "", []],
   [/Scaricatore/, "37, tabella A (note 15 e 16)", ["nt24", "p3", "hager"]], [/Differenziale a monte/, "411.3.3 e 411.3.4", ["unae4", "p4"]],
   [/tipo F/, "37.4.1", ["p3"]], [/tipo B/, "722.531.3.101", ["cni24", "ev"]], [/Generale sotto/, "37.2", ["nt24", "p3", "hager"]], [/Linea dedicata/, "37, tabella A (nota 8)", ["nt24", "p3"]], [/Tubo delle dorsali/, "37.2", ["p3"]], [/Generale non selettivo/, "37.4.1", ["p3"]],
-  [/sezione minima/, "524.1", []], [/neutro con la stessa/, "524.2", []], [/tubi separati/, "528.1", []], [/blu solo neutro/, "514.3", []],
-  [/Altezza delle prese|Interruttore generale/, "", []],
+  [/sezione minima/, "524.1, tabella 52E", ["p5"]], [/neutro con la stessa/, "524.2", ["p5"]], [/tubi separati/, "528.1.1", ["p5"]], [/blu solo neutro/, "514.3", ["p5"]],
+  [/Presa accanto a TV e rete/, "37.5", ["p3"]], [/Altezza delle prese|Interruttore generale/, "", []],
 ];
 /* vasca e doccia sulla piantina: [nome, lunghezza, larghezza in m] */
 const SANITARI = { VASCA: ["Vasca da bagno", 1.7, 0.7], DOCCIA: ["Doccia con piatto", 0.8, 0.8], DOCCIAF: ["Doccia a filo pavimento", 0.9, 0.9] };
@@ -167,6 +168,10 @@ const CEI = {
       const x = i < 0 ? null : ruoloQ(c[i]) === "rcbo" ? c[i] : c.slice(0, i).reverse().find(isDiffQ), tipo = x && x.tipo;
       if (x && tipo !== "B") add(tipo === "AC" ? "NO" : d.rdc === "si" ? "OK" : d.rdc === "no" ? "NO" : "VERIFICA", "Ricarica auto: correnti continue di guasto", p.id,
         tipo === "AC" ? "Il tipo AC non è ammesso: serve almeno il tipo A." : d.rdc === "si" ? `Tipo ${tipo} con protezione 6 mA nella wallbox` : d.rdc === "no" ? "La wallbox non ha la protezione da 6 mA in continua: serve un differenziale di tipo B." : "Guarda sulla scheda della wallbox se ha la protezione da 6 mA in continua (RDC-DD). Se non c'è, serve un differenziale di tipo B.", { ...this.R.ev, punto: p.id, dati: d.rdc !== "si" });
+      if (x) {   // il suo differenziale: da 30 mA e non condiviso con altri circuiti
+        const k = c.indexOf(x), sotto = ruoloQ(x) === "rcbo" ? [] : c.slice(k + 1, c.findIndex((y, n) => n > k && isDiffQ(y)) < 0 ? undefined : c.findIndex((y, n) => n > k && isDiffQ(y))).filter(y => isMtQ(y) && y.circ && y.circ !== p.circuito).map(y => y.circ);
+        add(sotto.length || !salvavitaQ(x) ? "NO" : "OK", "Ricarica auto: differenziale dedicato", p.id, sotto.length ? `Lo stesso differenziale protegge anche ${sotto.join(", ")}.` : salvavitaQ(x) ? "Ha un differenziale da 30 mA solo per sé." : "Il differenziale è da 300 mA: ne serve uno da 30 mA.", { ...this.R.evSolo, punto: p.id, quadro: !!(sotto.length || !salvavitaQ(x)) });
+      }
       if (["esterno", "box"].includes(cl[p.locale])) add("VERIFICA", "Ricarica auto: grado IP", p.id, "All'aperto la stazione deve essere almeno IP44.", { ...this.R.ev2, punto: p.id, conferma: "ip " + p.id });
     }
     for (const [k, t, art] of ALTRI_IMPIANTI) if ((d.altri || []).includes(k))
@@ -177,16 +182,17 @@ const CEI = {
   R: {
     bagno: { art: "701", fonte: ["bagni", "p7"], cosa: "Acqua e corrente insieme sono pericolose. Attorno a vasca e doccia ci sono zone, alte fino a 2,25 m. La zona 1 è sopra la vasca o il piatto, la zona 2 arriva a 60 cm dal bordo. Senza piatto doccia la zona 1 arriva a 1,20 m dal soffione.",
       come: "Sposta prese e interruttori fuori dalle zone. L'app misura in linea d'aria sulla piantina e non conta pareti o box doccia fissi, che possono ridurre le zone." },
-    icn: { art: "434.3 e CEI 0-21 5.1.3", fonte: ["cc", "sovr"], cosa: "In un cortocircuito la corrente è enorme. L'interruttore deve riuscire a interromperla senza rompersi. Al contatore si considerano 6 kA tra fase e neutro, e 10 kA tra le tre fasi con una fornitura trifase (15 kA oltre 33 kW); poi il cavo la riduce.", come: "Usa interruttori con un valore più alto, oppure verifica il coordinamento con l'interruttore a monte." },
-    i2t: { art: "434.3", fonte: ["sovr"], cosa: "Prima che l'interruttore scatti, il cavo si scalda. L'energia che lascia passare deve restare sotto quella che l'isolante sopporta: K²S², con K = 115 per il PVC.", come: "Cerca il grafico «energia specifica passante» sulla scheda dell'interruttore. Se il valore è troppo alto, aumenta la sezione o cambia interruttore." },
+    icn: { art: "434.3.1 e CEI 0-21 5.1.3", fonte: ["p4", "cc", "sovr"], cosa: "In un cortocircuito la corrente è enorme. L'interruttore deve riuscire a interromperla senza rompersi. Al contatore si considerano 6 kA tra fase e neutro, e 10 kA tra le tre fasi con una fornitura trifase (15 kA oltre 33 kW); poi il cavo la riduce.", come: "Usa interruttori con un valore più alto, oppure verifica il coordinamento con l'interruttore a monte." },
+    i2t: { art: "434.3.2", fonte: ["p4", "sovr"], cosa: "Prima che l'interruttore scatti, il cavo si scalda. L'energia che lascia passare deve restare sotto quella che l'isolante sopporta: K²S², con K = 115 per il PVC.", come: "Cerca il grafico «energia specifica passante» sulla scheda dell'interruttore. Se il valore è troppo alto, aumenta la sezione o cambia interruttore." },
     re: { art: "411.5.3", fonte: ["unae7", "p4", "terra"], cosa: "Con il contatore in bassa tensione la terra di casa lavora insieme al differenziale: resistenza per corrente di scatto non deve superare 50 V. Nella resistenza si conta anche il filo di terra fino all'apparecchio.", come: "Aggiungi un dispersore, oppure usa differenziali più sensibili." },
-    ct: { art: "542.3", fonte: ["terra", "terra2"], cosa: "È il cavo che collega il quadro o il nodo di terra al dispersore. Isolato e senza protezione meccanica deve essere almeno 16 mm² in rame.", come: "Sostituiscilo con uno da 16 mm² o più." },
-    eqp: { art: "547.1", fonte: ["terra2"], cosa: "Collega alla terra i tubi metallici che entrano in casa, così non portano dentro una tensione pericolosa.", come: "Usa un cavo giallo-verde della sezione minima indicata." },
+    ct: { art: "542.3.1, tabella 54A", fonte: ["p5", "terra"], cosa: "È il cavo che collega il quadro o il nodo di terra al dispersore. Isolato e senza protezione meccanica deve essere almeno 16 mm² in rame.", come: "Sostituiscilo con uno da 16 mm² o più." },
+    eqp: { art: "547.1.1", fonte: ["p5", "terra2"], cosa: "Collega alla terra i tubi metallici che entrano in casa, così non portano dentro una tensione pericolosa.", come: "Usa un cavo giallo-verde della sezione minima indicata." },
     rete: { art: "37, tabella A", fonte: ["tabA"], cosa: "Il numero minimo dipende dai metri quadri e dal livello." }, cit: { art: "37, tabella A", fonte: ["p3"], cosa: "Già dal livello 1 la casa deve avere campanello e citofono o videocitofono." },
     ind: { art: "37.5", fonte: ["p3", "cni24"], cosa: "Permette di passare all'induzione senza rompere i muri. Quando il piano elettrico c'è e supera 1.000 W, la norma chiede anche un circuito tutto suo." },
     dedic: { art: "37, tabella A (nota 8)", fonte: ["nt24", "p3"], cosa: "Gli apparecchi fissi oltre 1.000 W, come piano di cottura elettrico, scaldacqua e condizionatori, vogliono un circuito dedicato. Quel circuito non conta nel numero minimo." }, domo: { art: "37, tabella A", fonte: ["p3", "hager"], cosa: "Il livello 2 chiede almeno 2 funzioni, il livello 3 almeno 4 che lavorino insieme.", come: "Aggiungi le funzioni nel progetto, oppure scegli un livello più basso." },
     ip: { art: "", fonte: [], cosa: "All'aperto apparecchi e scatole devono resistere all'acqua. Il grado giusto dipende da quanto sono esposti.", come: "Sotto una tettoia può bastare meno, dove batte la pioggia si usa di solito IP55." },
-    ev: { art: "722.531.3.101", fonte: ["cni24", "unae7", "ev"], cosa: "Durante la ricarica un guasto può creare corrente continua, che blocca un differenziale normale." }, ev2: { art: "722", fonte: ["ev2"], cosa: "La stazione all'aperto deve resistere a pioggia e polvere." },
+    evSolo: { art: "722.411.3.3", fonte: ["p7"], cosa: "Ogni punto di ricarica vuole un differenziale da 30 mA solo per sé, che non protegga altre prese o apparecchi.", come: "Nel quadro dai alla wallbox il suo magnetotermico-differenziale da 30 mA." },
+    ev: { art: "722.531.3.101", fonte: ["p7", "cni24", "ev"], cosa: "Durante la ricarica un guasto può creare corrente continua, che blocca un differenziale normale." }, ev2: { art: "722.512.2.101 e 722.512.2.102", fonte: ["p7", "ev2"], cosa: "La stazione all'aperto deve resistere a pioggia e polvere." },
     dm: { art: "DM 37/08, art. 5", fonte: ["dm37"], cosa: "Oltre 6 kW o 400 m² non basta lo schema dell'impresa: serve il progetto di un professionista.", come: "Contatta un perito o un ingegnere." },
   },
   verifiche(st = App.st) {

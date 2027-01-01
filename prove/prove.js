@@ -139,6 +139,25 @@ const PROVE = {
     assert.deepStrictEqual((await voci()).sort(), ["ATTENZIONE Linea dedicata", "ATTENZIONE Linea dedicata", "ATTENZIONE Tubo delle dorsali", "NO Linea dedicata"]);
     assert.deepStrictEqual(p.errori, []);
   },
+  async normaPerIntero() {   // regole lette nei progetti CEI completi: ricarica auto, TV, esterni piccoli, camere
+    const p = await apriApp(); await esempio(p);
+    const id = await metti(p, "Ricarica auto (wallbox)"); await calcola(p);
+    const ev = () => p.evaluate(id => CEI.verifiche().filter(v => v.regola === "Ricarica auto: differenziale dedicato" && v.ogg === id).map(v => v.esito), id);
+    await p.evaluate(() => App.editor.cambia(() => { App.st.quadro = Quadro.proponi(); }));
+    assert.deepStrictEqual(await ev(), ["OK"]);
+    // la wallbox e un altro circuito sotto lo stesso differenziale
+    await p.evaluate(id => App.editor.cambia(() => { const q = App.st.quadro, c = App.st.punti.find(x => x.id === id).circuito, altro = App.st.circuiti.find(x => x.id !== c).id;
+      q.comp = q.comp.filter(x => ![c, altro].includes(x.circ)); q.comp.push(Quadro.nuovo("DIFF", { In: 63, tipo: "B" }), Quadro.nuovo("MT", { In: 32, circ: c }), Quadro.nuovo("MT", { In: 16, circ: altro })); }), id);
+    assert.deepStrictEqual(await ev(), ["NO"]);
+    const r = await p.evaluate(() => {
+      const st = App.st, stanza = (nome, l) => ({ nome, x0: 0, y0: 0, x1: l * S_PX, y1: 3 * S_PX }), q = (n, l, liv) => Dotazioni.richieste({ ...st, livello_cei: liv }, stanza(n, l)).prese;
+      const tv = { ...st, punti: [{ id: "T1", tipo: "MM", x: 0, y: 0, z: 0.3, locale: "A", frutti: [] }, { id: "P1", tipo: "P", x: 0.5 * S_PX, y: 0, z: 0.3, locale: "A" }] };
+      const sola = s => Norme.dalVivo(s).some(v => v.regola === "Presa accanto a TV e rete"), vicina = sola(tv); tv.punti[1].x = 3 * S_PX;
+      return [q("Balcone", 3, 1), q("Balcone", 4, 1), q("Camera", 3.5, 3), q("Studio", 3.5, 3), vicina, sola(tv)];
+    });
+    assert.deepStrictEqual(r, [0, 1, 4, 5, false, true]);
+    assert.deepStrictEqual(p.errori, []);
+  },
   async contrasto() {
     const p = await apriApp();
     const male = await p.evaluate(() => {

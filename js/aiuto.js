@@ -4,7 +4,7 @@ const GIORNO = 864e5;
 
 /* ===================== avvertenze e privacy ===================== */
 const avvertenze = () => `<ul class="elenco-report">
-  <li><b>È un aiuto alla progettazione.</b> ${Paese.italia() ? `Tubi, cavi, protezioni e verifiche seguono la norma CEI 64-8, ma i risultati
+  <li><b>È un aiuto alla progettazione.</b> ${Paese.italia() ? `Tubi, cavi, protezioni e verifiche si basano su documenti pubblici sulla norma CEI 64-8 e i risultati
     sono <b>indicativi</b>: controllali sempre.` : `Per il Paese scelto l'app calcola disegno, tubi, cavi e materiali ma <b>non controlla le regole locali</b>. I risultati sono <b>indicativi</b>.`}</li>
   <li><b>L'impianto va realizzato e certificato da un'impresa abilitata</b>${Paese.italia() ? `, che rilascia la Dichiarazione di Conformità
     (DM 37/08)` : ""}. L'app non la sostituisce e chi la usa resta responsabile delle proprie scelte.</li>
@@ -36,15 +36,16 @@ function benvenuto() {
     <p class="descr">Disegni luci, prese e interruttori della casa: tubi, cavi, quadro e materiali li calcola l'app.</p>
     ${sceltaLinguaPaese("bv")}
     ${avvertenze()}
-    <label class="spunta"><input type="checkbox" id="bv-ok"> Ho letto e ho capito</label>
+    <p class="descr" style="font-size:13px">📄 <button class="link" data-legale="condizioni">Condizioni d'uso</button> · <button class="link" data-legale="privacy">Privacy</button></p>
+    <label class="spunta"><input type="checkbox" id="bv-ok"> Ho letto le avvertenze e accetto le condizioni d'uso</label>
     <div class="azioni"><button class="bottone primario" id="bv-via" disabled>Inizia</button></div>`, {
     chiusura: () => { if (!Mem.get(CHIAVI.avvertenze)) setTimeout(benvenuto, 60); },
-    dopo: () => {
-      legaLinguaPaese("bv", benvenuto);
+    dopo: el => {
+      legaLinguaPaese("bv", benvenuto); Legale.legami(el, benvenuto);
       $("#bv-ok").onchange = e => { $("#bv-via").disabled = !e.target.checked; };
       $("#bv-via").onclick = () => {
         Mem.set(CHIAVI.lingua, Lingua.att); Mem.set(CHIAVI.paese, Paese.predefinito()); Mem.set(CHIAVI.modo, Modo.attuale());
-        Mem.set(CHIAVI.avvertenze, Date.now()); Modo.applica();
+        Mem.set(CHIAVI.avvertenze, Date.now()); Legale.accetta(); Modo.applica();
         if (!Mem.get(CHIAVI.primo)) Mem.set(CHIAVI.primo, Date.now());
         proteggiArchivio();
         chiudiFoglio();
@@ -72,6 +73,7 @@ async function info() {
       telefono ed escono solo quando li condividi tu (Excel, PDF, backup, file per il PC). Nel quadro elettrico, solo se scegli la
       vista «Foto», le immagini arrivano dai siti dei produttori (BTicino, Shelly), che vedono l'indirizzo IP come ogni sito. Niente pubblicità, niente statistiche di utilizzo.
       Il sito che ospita l'app, come ogni sito, può registrare per sicurezza l'indirizzo IP di chi la scarica.</p>
+    <p class="descr"><button class="link" data-legale="privacy">Leggi tutta la privacy</button> · <button class="link" data-legale="condizioni">Condizioni d'uso</button></p>
     <p class="titolo-sez">I tuoi dati</p>
     <p class="descr">Protetti dalla pulizia automatica: <b>${esc(protetto)}</b>${spazio ? `<br>Spazio usato: <b>${spazio}</b>` : ""}
       <br>Ultimo backup: <b>${ub ? new Date(ub).toLocaleDateString(Lingua.loc(), { day: "numeric", month: "long", year: "numeric" }) : "mai"}</b></p>
@@ -79,8 +81,10 @@ async function info() {
     <p class="titolo-sez">Software usato</p>
     <p class="descr" style="font-size:13px">Python e Pyodide (MPL 2.0), SQLite (pubblico dominio), openpyxl (MIT), Pillow (HPND),
       pdf.js e Tesseract (Apache 2.0), font Liberation (SIL OFL 1.1).${versione ? `<br>Versione ${esc(versione)}` : ""}</p>
+    <p class="descr"><button class="link" data-legale="licenze">Licenze e componenti</button></p>
     <div class="azioni"><button class="bottone primario" onclick="chiudiFoglio()">Chiudi</button></div>`, {
-    dopo: () => {
+    dopo: el => {
+      Legale.legami(el, info);
       $("#in-bk").onclick = () => { chiudiFoglio(); Backup.salva(); };
       $("#in-rp").onclick = () => { chiudiFoglio(); Backup.ripristina(); };
     } });
@@ -183,7 +187,7 @@ const comeApp = () => navigator.standalone === true || matchMedia("(display-mode
 function dopoHome(lista) {
   const el = $("#avvisi-home");
   if (!el) return;
-  let html = "";
+  let html = Mem.get(CHIAVI.avvertenze) ? Legale.avviso() : "";
   const ub = +Mem.get(CHIAVI.backup) || 0, ultima = Math.max(0, ...lista.map(r => r.aggiornato || 0));
   const da = ub || +Mem.get(CHIAVI.primo) || ultima;
   if (lista.length && ultima > ub && Date.now() - da >= 3 * GIORNO) {
@@ -201,8 +205,10 @@ function dopoHome(lista) {
   el.innerHTML = html;
   el.querySelectorAll("[data-av]").forEach(b => b.onclick = () => {
     if (b.dataset.av === "backup") Backup.salva();
+    else if (b.dataset.av === "legale") { Legale.accetta(); dopoHome(lista); }
     else { Mem.set(CHIAVI.home, Date.now()); dopoHome(lista); }
   });
+  Legale.legami(el);
   StatoApp.disegna();
 }
 const StatoApp = {

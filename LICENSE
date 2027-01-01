@@ -1,0 +1,12 @@
+Copyright (c) 2026-2027 Rallynello. Tutti i diritti riservati / All rights reserved.
+
+IT - L'app pubblicata su https://rallynello.github.io/Impiantoelettrico/ si può usare gratis secondo le condizioni d'uso
+(legale/condizioni.html). Questo repository è pubblico, ma non è concessa una licenza per copiare, modificare o
+ridistribuire il codice, oltre a quanto previsto dalle condizioni di GitHub e dalla legge.
+
+EN - The app published at https://rallynello.github.io/Impiantoelettrico/ can be used free of charge under the terms of use
+(legale/condizioni-en.html). This repository is public, but no licence is granted to copy, modify or redistribute the
+code, beyond what GitHub's terms and the law provide.
+
+I componenti di altri (pyodide/, pdfjs/, ocr/, fonts/, py/wheels/) restano con le loro licenze: vedi legale/licenze.html.
+Third-party components keep their own licences: see legale/licenze-en.html.

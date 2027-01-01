@@ -15,6 +15,11 @@ const REQ_FISSE = { cottura: [[2, 1, 0, 0], [2, 1, 1, 0], [3, 2, 1, 0]], cucina:
 const REQ_AREA = [[8, "sotto 8 m²", tre([1, 0, 1, 0])], [12, "8-12 m²", [[4, 0, 1, 1], [5, 0, 2, 1], [5, 0, 2, 1]]],
   [20, "12-20 m²", [[5, 0, 1, 1], [7, 0, 2, 1], [8, 0, 3, 1]]], [1e9, "oltre 20 m²", [[6, 0, 2, 1], [8, 0, 3, 1], [10, 0, 4, 1]]]];
 const LAVATRICE = /lavatrice/i;
+/* apparecchi fissi che vogliono un circuito dedicato (nota 8 della tabella A: oltre 1.000 W collegati in modo permanente) */
+const Dedicati = {
+  sicuri: p => p.tipo === "IND" || /wallbox|ricarica auto|colonnina|induzione|piano cottura elettrico/i.test(inItaliano(p.descrizione)),   // superano sempre 1.000 W
+  serve: p => Dedicati.sicuri(p) || p.tipo === "AC" || /boiler|scaldabagno|scaldacqua/i.test(inItaliano(p.descrizione)),
+};
 const CIRCUITI_MIN = [[50, [2, 3, 3]], [75, [3, 3, 4]], [125, [4, 5, 5]], [1e9, [5, 6, 7]]];
 const LIVELLI = { 1: ["1 · Base", "Il minimo obbligatorio per un impianto nuovo."], 2: ["2 · Standard", "Più prese, luci e circuiti: casa più comoda."], 3: ["3 · Domotico", "Dotazione ampia e almeno 4 funzioni domotiche."] };
 
@@ -80,12 +85,13 @@ const SPIEGA = [
   [/Standard impianto/, "Le impostazioni generali (sezioni, tubi, caduta di tensione) devono stare nei limiti di norma.", "Controlla le impostazioni dell'impianto."],
   [/Dotazione/, "La CEI 64-8 (cap. 37) chiede un numero minimo di prese, luci e prese TV per ogni stanza, secondo i metri quadri e il livello dell'impianto. Conta il punto (la scatola), non quante prese ci sono dentro.",
     "Aggiungi i punti che mancano. Se la stanza è di un altro tipo, cambialo qui sotto."],
-  [/Numero di circuiti/, "Con più circuiti un guasto spegne solo una parte della casa. Il minimo dipende dai metri quadri e dal livello. Le linee dedicate (induzione, wallbox, boiler…) non contano.", "Dividi luci e prese in più circuiti, per esempio zona giorno e zona notte."],
+  [/Numero di circuiti/, "Con più circuiti un guasto spegne solo una parte della casa. Il minimo dipende dai metri quadri e dal livello. Le linee dedicate (induzione, wallbox, boiler…) e quelle di box, cantina e soffitta non contano.", "Dividi luci e prese in più circuiti, per esempio zona giorno e zona notte."],
   [/Luce di emergenza/, "Se va via la corrente, una luce che si accende da sola fa trovare il quadro e l'uscita. Il minimo è 1 punto fino a 100 m² e 2 oltre (uno in più ai livelli 2 e 3).", "Aggiungi una lampada di emergenza, per esempio nel corridoio vicino al quadro."],
   [/Interruttore dietro la porta/, "Con la porta aperta l'anta copre l'interruttore: per accendere la luce bisogna entrare al buio e richiudere.", "Mettilo accanto alla porta, dalla parte della maniglia."],
   [/nel vuoto di una porta/, "Dove c'è una porta o una finestra non c'è muro, quindi non si può montare niente.", "Sposta il punto sul muro accanto, oppure sposta la porta o la finestra se è disegnata nel posto sbagliato."],
   [/Altezza delle prese/, "Il centro della presa va ad almeno 17,5 cm dal pavimento, per tenerla lontana da acqua e urti.", "Alza la presa: di solito si mette a 30 cm."],
-  [/Linea dedicata/, "Gli apparecchi che assorbono molto vanno su un circuito tutto loro, altrimenti la protezione scatta quando ne usi due insieme.", "Crea un circuito solo per questo apparecchio."],
+  [/Linea dedicata/, "La norma chiede un circuito dedicato per ogni apparecchio fisso oltre 1.000 W: piano a induzione, scaldacqua, condizionatore. Così la protezione non scatta quando ne usi due insieme.", "Crea un circuito solo per questo apparecchio."],
+  [/Tubo delle dorsali/, "Con tubi più larghi i cavi si infilano meglio e resta posto per aggiungerne altri. Per i tratti finali, fino a prese e luci, basta Ø 20."],
   [/Tante prese/, "Non è un limite di norma, ma con molti punti presa sullo stesso circuito è facile superare i 16 A.", "Dividi le prese in due circuiti."],
   [/Interruttore generale/, "Serve un solo comando per togliere corrente a tutta la casa in caso di pericolo o di lavori."],
   [/Scaricatore/, "Lo scaricatore manda a terra le sovratensioni dei fulmini e della rete prima che arrivino agli apparecchi."],
@@ -93,7 +99,7 @@ const SPIEGA = [
   [/Protezione adatta/, "Se la protezione è più grande della portata del cavo, il cavo si scalda senza che scatti niente."],
   [/Protezione troppo/, "La protezione è più piccola del carico previsto: scatterebbe spesso.", "Controlla il carico del circuito, oppure alza protezione e sezione del cavo insieme."],
   [/Differenziale a monte/, "Il magnetotermico protegge il cavo, non le persone: per la scossa serve sempre un differenziale da 30 mA prima di lui."],
-  [/[Tt]ipo (dei|F|B)|tipo B/, "Gli apparecchi con elettronica producono correnti di guasto che un differenziale di tipo AC può non vedere. Tipo A va bene quasi ovunque, F per lavatrice, induzione e clima, B per la ricarica dell'auto."],
+  [/[Tt]ipo (dei|F|B)|tipo B/, "Gli apparecchi con elettronica producono correnti di guasto che un differenziale di tipo AC può non vedere. Tipo A va bene quasi ovunque, F è raccomandato dalla norma per lavatrice e climatizzatore fisso ed è una buona scelta anche per l'induzione, B per la ricarica dell'auto."],
   [/Almeno 2 salvavita/, "Con almeno due differenziali un guasto non lascia al buio tutta la casa."],
   [/3 kW/, "Con 3 kW non si possono usare insieme piano a induzione e forno. Il distacco carichi spegne da solo quello meno importante."],
   [/Componenti e fornitura/, "Con la trifase generale e scaricatore devono lavorare su tre fasi e neutro insieme, quindi sono a 4 poli. Con la monofase ne bastano 2.", "Scegli la fornitura giusta nel quadro, poi fai mettere all'app i componenti adatti."],
@@ -147,6 +153,7 @@ const A_MANO = [
   ["terra", "La terra arriva direttamente al quadro", "Il conduttore di protezione dell'impianto di terra deve raggiungere il quadro di casa, anche per lo scaricatore (art. 37.4.1)."],
   ["cassette", "Scatole di derivazione con spazio libero", "Dopo cavi e morsetti deve restare libero circa il 30 % del volume (art. 37.2)."],
   ["porte", "Interruttori dal lato di apertura della porta", "Controlla sulla piantina che nessun interruttore finisca dietro una porta aperta."],
+  ["entraesci", "Prese collegate una all'altra", "Se una presa prende corrente dai morsetti di un'altra, si può fare fino a 2 punti presa. Dentro la stessa stanza non c'è limite (art. 37.3.3)."],
   ["gas", "Prese e comandi lontani dai tubi del gas", "Controlla sulla pianta degli impianti idraulici dove passano gas e acqua prima di fare le tracce."],
   ["mobili", "Prese raggiungibili con i mobili al loro posto", "Quelle di forno, lavastoviglie e frigorifero devono restare raggiungibili, o avere un comando accessibile."],
 ];
@@ -173,16 +180,19 @@ const Norme = {
     for (const x of Dotazioni.righe(st)) if (!x.ok) add("Dotazione minima della stanza", x.r.nome, Dotazioni.testoManca(x), { stanza: x.r.nome, manca: x.manca });
     const liv = Dotazioni.livello(st), mq = st.locali.filter(r => !["esterno", "box", "escludi"].includes(Dotazioni.classe(r))).reduce((s, r) => s + Dotazioni.area(r), 0), casa = !Officina.lavoro(st);
     const usati = st.circuiti.filter(c => st.punti.some(p => p.circuito === c.id));
-    const pesanti = p => p.tipo === "IND" || ["AC", "CAL"].includes(p.tipo) || /wallbox|ricarica auto|boiler|scaldabagno/i.test(inItaliano(p.descrizione));
+    const boxClassi = new Set(st.locali.filter(r => Dotazioni.classe(r) === "box").map(r => r.nome)), pesanti = p => Dedicati.serve(p) || p.tipo === "CAL" || boxClassi.has(p.locale);   // non contano nemmeno i circuiti di box, cantina e soffitta
     const dedicati = usati.filter(c => st.punti.filter(p => p.circuito === c.id && p.tipo !== "PU").every(pesanti));
     const min = CIRCUITI_MIN.find(([lim]) => mq <= lim)[1][liv - 1], n = usati.length - dedicati.length;
-    if (casa && mq && usati.length && n < min) add("Numero di circuiti", `${num(mq)} m²`, `Ce ne sono ${n} (senza le linee dedicate), al livello ${liv} ne servono almeno ${min}.`, { azioni: [["Apri i circuiti", () => { vaiEditor(); circuiti(); }]] });
+    if (casa && mq && usati.length && n < min) add("Numero di circuiti", `${num(mq)} m²`, `Ce ne sono ${n} (senza le linee dedicate e quelle di box o cantina), al livello ${liv} ne servono almeno ${min}.`, { azioni: [["Apri i circuiti", () => { vaiEditor(); circuiti(); }]] });
     const em = st.punti.filter(p => p.tipo === "EM").length, emMin = (mq > 100 ? 2 : 1) + (liv > 1 ? 1 : 0);
     if (casa && mq && em < emMin) add("Luce di emergenza", `${em} su ${emMin}`, `Al livello ${liv} ${emMin === 1 ? "serve almeno 1 punto" : `servono almeno ${emMin} punti`}.`, { azioni: [["Mettila sulla piantina", () => { vaiEditor(); scegliStrumento("EM"); }]] });
     for (const p of st.punti) if (["P", "PD", "LC", "MM", "LAN"].includes(p.tipo) && p.contenitore !== "PAV" && p.z < 0.175) add("Altezza delle prese", p.id, `È a ${Math.round(p.z * 100)} cm dal pavimento.`, { punto: p.id, azioni: [["Portala a 30 cm", () => { App.editor.cambia(() => { p.z = 0.3; }); toast(`${p.id} ora è a 30 cm`); mostraRisultati(); }]] });
     for (const v of Aperture.verifiche(st)) add(v.regola, v.ogg, v.det, v.extra);
-    for (const p of st.punti) if ((p.tipo === "IND" || /wallbox|ricarica auto|boiler|scaldabagno/i.test(inItaliano(p.descrizione))) && p.circuito && st.punti.some(q => q !== p && q.circuito === p.circuito && q.tipo !== "PU"))
-      add("Linea dedicata", p.id, `${p.descrizione || TIPI[p.tipo][0]}: divide il circuito ${p.circuito} con altri punti.`, { punto: p.id });
+    for (const p of st.punti) if (Dedicati.serve(p) && p.circuito && st.punti.some(q => q !== p && q.circuito === p.circuito && q.tipo !== "PU" && !(p.tipo === "AC" && q.tipo === "AC"))) {   // più unità dello stesso clima stanno insieme
+      const sicuro = Dedicati.sicuri(p), nome = p.descrizione || TIPI[p.tipo][0];
+      add("Linea dedicata", p.id, sicuro ? `${nome}: divide il circuito ${p.circuito} con altri punti, ma vuole un circuito tutto suo.` : `${nome}: divide il circuito ${p.circuito} con altri punti. Se supera 1.000 W vuole un circuito tutto suo.`, { punto: p.id, ...(sicuro ? { esito: "NO" } : {}) });
+    }
+    if (+st.d_min_dorsali === 20) add("Tubo delle dorsali", "Ø 20", "Nelle impostazioni il tubo minimo delle dorsali è Ø 20, ma per montanti e dorsali la norma parte da Ø 25.", { azioni: [["Passa a Ø 25", () => { App.editor.cambia(() => { App.st.d_min_dorsali = 25; }); toast("Dorsali da Ø 25: premi Calcola"); mostraRisultati(); }]] });
     for (const c of st.circuiti) { const k = st.punti.filter(p => p.circuito === c.id && ["P", "PD"].includes(p.tipo)).length; if (k > 12) add("Tante prese sullo stesso circuito", c.id, `${k} punti presa su ${c.descrizione}.`, { circuito: c.id }); }
     if (st.sistema === "stella") for (const p of st.punti) if (p.tipo === "PU") {
       const can = Logica.canali(p), vuoti = can.filter(c => !c.ut.length).length;
@@ -269,7 +279,7 @@ const Norme = {
       <div class="riquadro"><h4>Prove a impianto finito</h4><button class="voce voce-bottone" data-guida="1"><span class="et-icona">📖</span><div class="testo">Come si fanno le prove<small>passo per passo, con strumenti e valori giusti</small></div><span class="qta">›</span></button>
         <button class="voce voce-bottone" data-collaudo="1"><span class="et-icona">✅</span><div class="testo">Scheda di collaudo<small>segna i risultati e crea il verbale</small></div><span class="qta">›</span></button></div>
       <div class="riquadro"><h4>Verifiche superate <span class="conta">${ok.length}</span></h4>${ok.map((v, i) => riga(v, prob.length + i)).join("")}</div>
-      <p class="nota">Le soglie vengono da documenti pubblici e dal progetto di norma CEI in inchiesta, non dal testo ufficiale in vigore. Tocca una voce per vedere articolo e fonte. Controlli indicativi: non sostituiscono il progetto e la dichiarazione di conformità di un'impresa abilitata (DM 37/08).</p>`;
+      <p class="nota">Edizione di riferimento: CEI 64-8 nona edizione, in vigore dal 1° novembre 2024. Le soglie vengono da documenti pubblici e dal progetto di norma CEI in inchiesta, non dal testo ufficiale, che è a pagamento. Tocca una voce per vedere articolo e fonte. Controlli indicativi: non sostituiscono il progetto e la dichiarazione di conformità di un'impresa abilitata (DM 37/08).</p>`;
   },
   lega(el) {
     const rifai = () => { const y = el.scrollTop; mostraRisultati(); el.scrollTop = y; };

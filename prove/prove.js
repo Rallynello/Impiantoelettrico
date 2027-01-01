@@ -124,6 +124,21 @@ const PROVE = {
     assert(c.every(x => x.n <= 12 && x.ind <= 1), JSON.stringify(c));
     assert(c.some(x => / 3$/.test(x.d)), "le prese in più vanno su «… 2» e «… 3»");
   },
+  async lineeDedicate() {   // nota 8 della tabella A: gli apparecchi fissi oltre 1.000 W hanno un circuito tutto loro
+    const p = await apriApp(); await esempio(p);
+    await p.evaluate(() => App.editor.cambia(() => { const s = App.st, r = s.locali[0]; ["IND", "AC", "AC", "CAL"].forEach((t, i) => Logica.nuovoPunto(s, t, r.x0 + 30 + i * 40, r.y0 + 20, {})); }));
+    await calcola(p);
+    const voci = () => p.evaluate(() => Norme.dalVivo(App.st).filter(v => /Linea dedicata|Tubo delle dorsali/.test(v.regola)).map(v => `${v.esito} ${v.regola}`));
+    const n = t => p.evaluate(t => new Set(App.st.punti.filter(x => x.tipo === t).map(x => x.circuito)).size, t);
+    assert.deepStrictEqual(await voci(), [], "i circuiti creati da soli rispettano la nota 8");
+    assert.strictEqual(await n("AC"), 1, "le unità del clima stanno insieme");
+    assert(await p.evaluate(() => { const c = t => App.st.punti.find(x => x.tipo === t).circuito; return c("AC") !== c("CAL"); }), "clima e caldaia separati");
+    assert(await p.evaluate(() => CEI.verifiche().some(v => v.esito === "OK" && v.regola === "Linea dedicata")));
+    // una presa sul circuito dell'induzione è un errore, su quello del clima un avviso; Ø 20 per le dorsali è sotto il minimo
+    await p.evaluate(() => App.editor.cambia(() => { const s = App.st, c = t => s.punti.find(x => x.tipo === t).circuito, [a, b] = s.punti.filter(x => x.tipo === "P"); a.circuito = c("IND"); b.circuito = c("AC"); s.d_min_dorsali = 20; }));
+    assert.deepStrictEqual((await voci()).sort(), ["ATTENZIONE Linea dedicata", "ATTENZIONE Linea dedicata", "ATTENZIONE Tubo delle dorsali", "NO Linea dedicata"]);
+    assert.deepStrictEqual(p.errori, []);
+  },
   async contrasto() {
     const p = await apriApp();
     const male = await p.evaluate(() => {

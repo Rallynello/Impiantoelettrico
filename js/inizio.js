@@ -83,6 +83,12 @@ const Mancanti = {
     const q = st.scatole.find(b => b.tipo === "Q"), dentro = st.locali.filter(r => !["esterno", "box", "escludi", "bagno", "wc"].includes(Dotazioni.classe(r)));
     return dentro.find(r => /ingresso|entrance|hall/i.test(r.nome)) || (q && dentro.find(r => Stanza.contiene(r, q.x, q.y))) || dentro.find(r => Dotazioni.classe(r) === "corridoio") || dentro[0] || null;
   },
+  /* TV e rete vanno accanto a una presa di corrente (37.5): quella della stanza che non ne ha già una vicina */
+  presaLibera(st, r) {
+    const qui = st.punti.filter(p => p.locale === r.nome), tv = qui.filter(p => ["MM", "LAN"].includes(p.tipo));
+    const prese = qui.filter(p => p.tipo === "P" && p.z < 0.8), sole = prese.filter(p => !tv.some(q => Math.hypot(q.x - p.x, q.y - p.y) <= S_PX));
+    return sole[0] || prese[0] || null;
+  },
   applica(st, porte = Aperture.porte(st)) {
     const fatto = [], el = this.elenco(st), trova = n => st.locali.find(r => r.nome === n), q = st.scatole.find(b => b.tipo === "Q");
     const metti = (r, tipo, c, opz) => { if (!c) return false; Logica.nuovoPunto(st, tipo, c.x, c.y, opz); return true; };
@@ -102,13 +108,13 @@ const Mancanti = {
           if (fuori) ok = metti(r, "L", Posti.muro(st, r, 2.2, { porte }), { z: 2.2, applique: true, descrizione: T("Luce esterna") });
           else if (cl === "bagno" && una) ok = metti(r, "L", Posti.muro(st, r, 1.9, { porte }), { z: 1.9, applique: true, descrizione: T("Luce specchio") });
           else ok = metti(r, "L", Posti.soffitto(st, r, cl === "bagno" ? 1 : n), {});
-        } else if (cosa === "presa TV") ok = metti(r, "MM", Posti.muro(st, r, 0.3, { porte }), {});
+        } else if (cosa === "presa TV") ok = metti(r, "MM", Posti.muro(st, r, 0.3, { porte, vicino: this.presaLibera(st, r) }), {});
         else if (cosa === "luce di emergenza") {
           const rr = i ? st.locali.find(x => Dotazioni.classe(x) === "corridoio" && !st.punti.some(p => p.tipo === "EM" && p.locale === x.nome)) || casa : casa;
           ok = !!rr && metti(rr, "EM", Posti.muro(st, rr, 2.2, { porte, vicino: q }), {});
         } else if (cosa === "presa di rete") {
           const cc = st.locali.filter(x => ["ordinaria", "camera"].includes(Dotazioni.classe(x))), rr = [...cc].sort((a, b) => st.punti.filter(p => p.tipo === "LAN" && p.locale === a.nome).length - st.punti.filter(p => p.tipo === "LAN" && p.locale === b.nome).length)[0] || casa;
-          ok = !!rr && metti(rr, "LAN", Posti.muro(st, rr, 0.3, { porte }), {});
+          ok = !!rr && metti(rr, "LAN", Posti.muro(st, rr, 0.3, { porte, vicino: this.presaLibera(st, rr) }), {});
         } else if (casa) ok = metti(casa, cosa === "campanello" ? "CAMP" : "VCI", Posti.muro(st, casa, 1.45, { vicino: porte[0] || q }), {});
         if (ok) messi++;
       }

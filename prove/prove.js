@@ -141,6 +141,40 @@ const PROVE = {
     assert(c.every(x => x.n <= 12 && x.ind <= 1), JSON.stringify(c));
     assert(c.some(x => / 3$/.test(x.d)), "le prese in più vanno su «… 2» e «… 3»");
   },
+  async lineeDedicate() {   // nota 8 della tabella A: gli apparecchi fissi oltre 1.000 W hanno un circuito tutto loro
+    const p = await apriApp(); await esempio(p);
+    await p.evaluate(() => App.editor.cambia(() => { const s = App.st, r = s.locali[0]; ["IND", "AC", "AC", "CAL"].forEach((t, i) => Logica.nuovoPunto(s, t, r.x0 + 30 + i * 40, r.y0 + 20, {})); }));
+    await calcola(p);
+    const voci = () => p.evaluate(() => Norme.dalVivo(App.st).filter(v => /Linea dedicata|Tubo delle dorsali/.test(v.regola)).map(v => `${v.esito} ${v.regola}`));
+    const n = t => p.evaluate(t => new Set(App.st.punti.filter(x => x.tipo === t).map(x => x.circuito)).size, t);
+    assert.deepStrictEqual(await voci(), [], "i circuiti creati da soli rispettano la nota 8");
+    assert.strictEqual(await n("AC"), 1, "le unità del clima stanno insieme");
+    assert(await p.evaluate(() => { const c = t => App.st.punti.find(x => x.tipo === t).circuito; return c("AC") !== c("CAL"); }), "clima e caldaia separati");
+    assert(await p.evaluate(() => CEI.verifiche().some(v => v.esito === "OK" && v.regola === "Linea dedicata")));
+    // una presa sul circuito dell'induzione è un errore, su quello del clima un avviso; Ø 20 per le dorsali è sotto il minimo
+    await p.evaluate(() => App.editor.cambia(() => { const s = App.st, c = t => s.punti.find(x => x.tipo === t).circuito, [a, b] = s.punti.filter(x => x.tipo === "P"); a.circuito = c("IND"); b.circuito = c("AC"); s.d_min_dorsali = 20; }));
+    assert.deepStrictEqual((await voci()).sort(), ["ATTENZIONE Linea dedicata", "ATTENZIONE Linea dedicata", "ATTENZIONE Tubo delle dorsali", "NO Linea dedicata"]);
+    assert.deepStrictEqual(p.errori, []);
+  },
+  async normaPerIntero() {   // regole lette nei progetti CEI completi: ricarica auto, TV, esterni piccoli, camere
+    const p = await apriApp(); await esempio(p);
+    const id = await metti(p, "Ricarica auto (wallbox)"); await calcola(p);
+    const ev = () => p.evaluate(id => CEI.verifiche().filter(v => v.regola === "Ricarica auto: differenziale dedicato" && v.ogg === id).map(v => v.esito), id);
+    await p.evaluate(() => App.editor.cambia(() => { App.st.quadro = Quadro.proponi(); }));
+    assert.deepStrictEqual(await ev(), ["OK"]);
+    // la wallbox e un altro circuito sotto lo stesso differenziale
+    await p.evaluate(id => App.editor.cambia(() => { const q = App.st.quadro, c = App.st.punti.find(x => x.id === id).circuito, altro = App.st.circuiti.find(x => x.id !== c).id;
+      q.comp = q.comp.filter(x => ![c, altro].includes(x.circ)); q.comp.push(Quadro.nuovo("DIFF", { In: 63, tipo: "B" }), Quadro.nuovo("MT", { In: 32, circ: c }), Quadro.nuovo("MT", { In: 16, circ: altro })); }), id);
+    assert.deepStrictEqual(await ev(), ["NO"]);
+    const r = await p.evaluate(() => {
+      const st = App.st, stanza = (nome, l) => ({ nome, x0: 0, y0: 0, x1: l * S_PX, y1: 3 * S_PX }), q = (n, l, liv) => Dotazioni.richieste({ ...st, livello_cei: liv }, stanza(n, l)).prese;
+      const tv = { ...st, punti: [{ id: "T1", tipo: "MM", x: 0, y: 0, z: 0.3, locale: "A", frutti: [] }, { id: "P1", tipo: "P", x: 0.5 * S_PX, y: 0, z: 0.3, locale: "A" }] };
+      const sola = s => Norme.dalVivo(s).some(v => v.regola === "Presa accanto a TV e rete"), vicina = sola(tv); tv.punti[1].x = 3 * S_PX;
+      return [q("Balcone", 3, 1), q("Balcone", 4, 1), q("Camera", 3.5, 3), q("Studio", 3.5, 3), vicina, sola(tv)];
+    });
+    assert.deepStrictEqual(r, [0, 1, 4, 5, false, true]);
+    assert.deepStrictEqual(p.errori, []);
+  },
   async contrasto() {
     const p = await apriApp();
     const male = await p.evaluate(() => {
@@ -499,7 +533,7 @@ print(json.dumps([sum(len(re.findall(r"<f[ >]", x)) for x in t), sum(x.count("=1
     const c = await p.evaluate(() => App.st.circuiti.map(x => x.descrizione)); for (const n of await p.evaluate(() => ["Luci (C1)", "Prese e frigorifero (C2)", "Cucina e forno (C3)", "Prese bagno e piano cucina (C5)"].map(T))) assert(c.includes(n), n + " in " + c);
     const q = await p.evaluate(() => { App.st.quadro = Quadro.proponi(); return Quadro.q().comp.map(x => [x.c, +x.In || 0]); });
     assert(q.some(([t, a]) => t === "GEN" && a >= 25), "interruttore generale automatico: " + JSON.stringify(q)); await p.evaluate(() => mostra("editor")); await calcola(p);
-    const cei = /\bCEI\b|DM 37|D\.Lgs|FS17|Tecnomat/;
+    const cei = /\bCEI\b|DM 37|D\.Lgs|FS17|Tecnomat|art\. 37/;
     assert.deepStrictEqual(await giraSchermate(p, cei.source), []);
     const fogli = await excel(p), testi = Object.values(fogli).flat(), codici = /^[a-z]\w*(_\w+)+$|^(posa|auto)$/;
     assert.deepStrictEqual(await p.evaluate(tt => tt.filter(t => italiane(t).length), testi.filter(t => !codici.test(t))), [], "Excel"); assert.deepStrictEqual(testi.filter(t => cei.test(t)), []);

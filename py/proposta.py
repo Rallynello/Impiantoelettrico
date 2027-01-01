@@ -72,6 +72,8 @@ def _pieno(db, cid, desc, tipo):
         return len(dentro) >= spagna.MASSIMI.get(desc, 99)
     if desc in DA_SOLI:
         return bool(dentro)
+    if desc == "Climatizzazione / caldaia":      # il clima non divide il circuito con la caldaia (CEI 64-8 tabella A, nota 8)
+        return any(t != tipo for t in dentro)
     return tipo in ("P", "PD") and sum(t in ("P", "PD") for t in dentro) >= PRESE_MAX
 
 

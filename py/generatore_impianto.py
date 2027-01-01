@@ -1918,6 +1918,8 @@ def req_locale(loc):
     lav = [p[1] for p in PUNTI if "lavatrice" in lingua.in_italiano(p[8]).lower()]
     if classe == "bagno" and lav and loc not in lav:
         return ("bagno", 1, 0, 2, 0)      # bagno senza attacco lavatrice: basta un punto presa (nota 11 della tabella A)
+    if classe == "esterno" and (area_locale(loc) or 15) < 10:
+        return ("esterno sotto 10 m²", 0, 0, 0, 0)      # la tabella A parte da 10 m²
     if classe in REQ_FISSE:
         return (classe,) + REQ_FISSE[classe][i]
     if classe == "corridoio":
@@ -1928,8 +1930,8 @@ def req_locale(loc):
         a = area_locale(loc)
         fascia, liv = next((f, v) for lim, f, v in REQ_AREA if (a if a is not None else 15) <= lim)
         pr, pp, lu, tv = liv[i]
-        if classe == "camera" and i == 0 and pr > 1:
-            pr -= 1       # camere da letto: al livello 1 è ammessa una presa in meno
+        if classe == "camera" and pr > 1:
+            pr -= 1       # camere da letto: è ammessa una presa in meno (nota 10)
         return (fascia, pr, pp, lu, tv)
     return None
 

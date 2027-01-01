@@ -512,11 +512,11 @@ print(json.dumps([sum(len(re.findall(r"<f[ >]", x)) for x in t), sum(x.count("=1
     await p.evaluate(() => localStorage.removeItem("ie-condizioni")); await p.reload(); await p.waitForSelector("#av-legale");
     await p.click("#av-legale [data-av]"); assert(await p.evaluate(() => Legale.accettate() && !document.querySelector("#av-legale")));
     await p.click("#b-info"); await p.click('[data-legale="licenze"]'); await titolo("Licenze"); await p.click("#lg-ok"); await titolo("Info, avvertenze e privacy");
-    // collegamenti delle pagine: nessuno rotto, e le due lingue hanno le stesse parti
+    // collegamenti delle pagine: nessuno rotto, e tutte le lingue hanno le stesse parti
     const dir = path.join(RADICE, "legale"), leggi = f => fs.readFileSync(path.join(dir, f), "utf8");
-    for (const q of ["condizioni", "privacy", "licenze"]) {
-      const [a, b] = [leggi(q + ".html"), leggi(q + "-en.html")], conta = s => ["<h2>", "<li>", "<p", "<a "].map(x => s.split(x).length);
-      assert.deepStrictEqual(conta(a), conta(b), q);
+    for (const l of ["en", "es", "fr", "de"]) for (const q of ["condizioni", "privacy", "licenze"]) {
+      const [a, b] = [leggi(q + ".html"), leggi(`${q}-${l}.html`)], conta = s => ["<h2>", "<li>", "<p", "<a "].map(x => s.split(x).length);
+      assert.deepStrictEqual(conta(a), conta(b), `${q} ${l}`);
       for (const [, h] of (a + b).matchAll(/(?:href|src)="([^"]+)"/g)) if (!/^https:/.test(h)) assert(fs.existsSync(path.resolve(dir, h)), h);
     }
     await c.close();
@@ -621,6 +621,15 @@ print(json.dumps([sum(len(re.findall(r"<f[ >]", x)) for x in t), sum(x.count("=1
     assert.deepStrictEqual(p.errori, []);
   },
   async spagnaInInglese() { await PROVE.spagna("en-GB"); },
+  async spagnaPiani() {   // tutte le novità insieme: casa spagnola su due piani, tema scuro
+    const p = await apriApp(URL_APP, "es-ES"); await p.evaluate(() => { Modo.imposta("pro"); Tema.imposta("scuro"); }); await esempio(p); await duePiani(p);
+    if (process.env.FOTO) await p.screenshot({ path: process.env.FOTO + "1.png" });
+    await calcola(p); if (process.env.FOTO) await p.screenshot({ path: process.env.FOTO + "2.png" });
+    assert(await p.evaluate(() => App.st.punti.filter(x => Piani.di(x.x) === 1 && x.tipo !== "PU").every(x => /\(C\d+\)/.test(App.st.circuiti.find(c => c.id === x.circuito).descrizione))), "anche sopra i circuiti del REBT");
+    assert.deepStrictEqual(await giraSchermate(p, "\\bCEI\\b|DM 37|D\\.Lgs|FS17|Tecnomat|art\\. 37"), []);
+    const testi = Object.values(await excel(p)).flat(), codici = /^[a-z]\w*(_\w+)+$|^(posa|auto)$/;
+    assert.deepStrictEqual(await p.evaluate(tt => tt.filter(t => italiane(t).length), testi.filter(t => !codici.test(t))), [], "Excel"); assert.deepStrictEqual(p.errori, []);
+  },
   async spagnaVerifiche() {   // gli sbagli si vedono, con l'articolo spagnolo; in trifase le prese di una stanza stanno sulla stessa fase
     const p = await apriApp(); await p.evaluate(() => { Modo.imposta("pro"); Mem.set(CHIAVI.paese, "ES"); }); await esempio(p); await calcola(p);
     const esiti = () => p.evaluate(() => Object.fromEntries(CEI.verifiche().concat(Norme.tutte(App.ris.fogli)).map(v => [v.regola, v.esito])));

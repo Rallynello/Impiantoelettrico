@@ -1,5 +1,5 @@
 /* Condizioni d'uso, privacy e licenze. I testi stanno solo nelle pagine di legale/, che hanno anche un indirizzo pubblico:
-   qui si leggono e si mostrano dentro l'app. Chi non usa l'italiano vede l'inglese. */
+   qui si leggono e si mostrano dentro l'app. Una pagina per lingua: legale/condizioni.html, condizioni-en.html, condizioni-es.html… */
 const Legale = {
   VERSIONE: "2027-01-01",   // la data delle condizioni: cambiarla le fa riaccettare a tutti
   accettate() { return Mem.get(CHIAVI.condizioni) === this.VERSIONE; },
@@ -8,7 +8,7 @@ const Legale = {
     let main;
     const base = new URL("legale/", location.href).href;
     try {
-      const r = await fetch(`${base}${quale}${Lingua.att === "it" ? "" : "-en"}.html`);
+      const r = await fetch(`${base}${quale}${Lingua.att === "it" ? "" : "-" + Lingua.att}.html`);
       if (!r.ok) throw new Error(r.status);
       main = new DOMParser().parseFromString(await r.text(), "text/html").querySelector("main");
     } catch (e) { return toast("Non riesco ad aprire la pagina: controlla la connessione"); }
@@ -19,7 +19,7 @@ const Legale = {
       dopo: el => {
         $("#lg-ok").onclick = () => (indietro ? indietro() : chiudiFoglio());
         el.querySelectorAll(".legale a").forEach(a => {
-          const dove = a.getAttribute("href"), qui = /^(condizioni|privacy|licenze)(-en)?\.html$/.exec(dove);
+          const dove = a.getAttribute("href"), qui = /^(condizioni|privacy|licenze)(-\w\w)?\.html$/.exec(dove);
           if (qui) { a.onclick = e => { e.preventDefault(); this.apri(qui[1], indietro); }; return; }
           a.href = new URL(dove, base).href; a.target = "_blank"; a.rel = "noopener";
         });

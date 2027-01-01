@@ -2940,4 +2940,6 @@ const DIZ_FR = {
   "{} / {} (AUMENTATA)": "{} / {} (AUGMENTÉE)",
   "H07V-K: marrone/nero/grigio fasi e ritorni, BLU solo neutro, GIALLO-VERDE solo PE. Neutri numerati per circuito.": "H07V-K : marron/noir/gris phases et retours, BLEU neutre seulement, VERT-JAUNE PE seulement. Neutres numérotés par circuit.",
   "Report": "Rapport",
+  "È un cavidotto, di solito per posa interrata.": "C'est une gaine de type enterré, en général posée sous terre.",
+  "Occupa 10 moduli: tienine conto nel quadro.": "Occupe 10 modules : tenez-en compte dans le tableau.",
 };

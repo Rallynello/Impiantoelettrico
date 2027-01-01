@@ -2940,4 +2940,6 @@ const DIZ_ES = {
   "{} / {} (AUMENTATA)": "{} / {} (AUMENTADA)",
   "H07V-K: marrone/nero/grigio fasi e ritorni, BLU solo neutro, GIALLO-VERDE solo PE. Neutri numerati per circuito.": "H07V-K: marrón/negro/gris fases y retornos, AZUL solo neutro, VERDE-AMARILLO solo PE. Neutros numerados por circuito.",
   "Report": "Informe",
+  "È un cavidotto, di solito per posa interrata.": "Es un tubo para enterrar, normalmente bajo tierra.",
+  "Occupa 10 moduli: tienine conto nel quadro.": "Ocupa 10 módulos: tenlo en cuenta en el cuadro.",
 };

@@ -2940,4 +2940,6 @@ const DIZ_DE = {
   "{} / {} (AUMENTATA)": "{} / {} (ERHÖHT)",
   "H07V-K: marrone/nero/grigio fasi e ritorni, BLU solo neutro, GIALLO-VERDE solo PE. Neutri numerati per circuito.": "H07V-K: braun/schwarz/grau Phasen und Schaltdrähte, BLAU nur Neutralleiter, GRÜN-GELB nur PE. Neutralleiter je Stromkreis nummeriert.",
   "Report": "Bericht",
+  "È un cavidotto, di solito per posa interrata.": "Das ist ein Kabelschutzrohr, meist für Erdverlegung.",
+  "Occupa 10 moduli: tienine conto nel quadro.": "Belegt 10 Module: Berücksichtige das im Verteiler.",
 };

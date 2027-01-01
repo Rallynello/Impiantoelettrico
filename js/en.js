@@ -2559,6 +2559,8 @@ const DIZ_EN = {
   "Tecnomat: {} articoli su {}. Leroy Merlin: {} articoli su {}. I {} che hanno tutti e due costano {} da Tecnomat e {} da Leroy Merlin.": "Tecnomat: {} items out of {}. Leroy Merlin: {} items out of {}. The {} that both have cost {} at Tecnomat and {} at Leroy Merlin.",
   "{} articoli non li ho trovati da {}: per quelli vedi il prezzo dell'altro negozio.": "{} items were not found at {}: for those you see the other shop's price.",
   "È in alluminio ramato (CCA): per tratte lunghe o apparecchi alimentati dal cavo prendilo in rame.": "It is copper-clad aluminium (CCA): for long runs or devices powered by the cable, choose solid copper.",
+  "È un cavidotto, di solito per posa interrata.": "It is a buried-type conduit, usually laid underground.",
+  "Occupa 10 moduli: tienine conto nel quadro.": "It takes 10 modules: allow for them in the panel.",
   "Può occupare 2 moduli invece di 1: controlla la scheda.": "It may take 2 modules instead of 1: check the datasheet.",
   "Occupa 1 modulo solo.": "It takes only 1 module.",
   "Tubi, cavi, protezioni e verifiche seguono il regolamento spagnolo REBT, ma i risultati sono": "Conduits, cables, protection and checks follow the Spanish REBT regulation, but the results are",

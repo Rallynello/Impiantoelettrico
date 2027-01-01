@@ -6,7 +6,7 @@ const Mem = {
   get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
   set(k, v) { try { localStorage.setItem(k, String(v)); } catch (e) { /* modalità privata */ } },
 };
-const CHIAVI = { avvertenze: "ie-avvertenze-1", backup: "ie-ultimo-backup", primo: "ie-primo-uso", home: "ie-consiglio-home", lingua: "ie-lingua", paese: "ie-paese", modo: "ie-modo" };
+const CHIAVI = { avvertenze: "ie-avvertenze-1", backup: "ie-ultimo-backup", primo: "ie-primo-uso", home: "ie-consiglio-home", lingua: "ie-lingua", paese: "ie-paese", modo: "ie-modo", condizioni: "ie-condizioni" };
 const LINGUE = { it: "Italiano", en: "English", es: "Español", fr: "Français", de: "Deutsch" };
 
 const Lingua = {

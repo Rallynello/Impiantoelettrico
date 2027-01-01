@@ -47,6 +47,6 @@ module.exports = async (p, vietato) => {
   await vai("cantiere", "chiudiFoglio(); apriCantiere()");
   for (const k of ["mappa", "tubi", "cavi", "etichette", "collaudo"]) if (k !== "collaudo" || await conta(() => Paese.verificato())) await vai("cantiere " + k, `schedaCantiere("${k}")`);
   for (const f of ["dettaglioTubo(Cantiere.dati().tubi[3].key)", "mostraEtichetta(Cantiere.dati().tubi[3])", "tubiDelPunto(App.st.punti[0].id)", "chiudiFoglio(); home()", "Archivio.tutti().then(l => menuProgetto(l[0]))",
-    "benvenuto()", `chiudiFoglio(); document.querySelector("#b-nuovo").click()`]) await vai(f, f);
+    "benvenuto()", "Mem.set(CHIAVI.condizioni, ''); chiudiFoglio(); dopoHome([])", `chiudiFoglio(); document.querySelector("#b-nuovo").click()`]) await vai(f, f);
   return trovate;
 };

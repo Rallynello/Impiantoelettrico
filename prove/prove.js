@@ -384,6 +384,37 @@ print(json.dumps([sum(len(re.findall(r"<f[ >]", x)) for x in t), sum(x.count("=1
     const fogli = Object.keys(await excel(p)); assert(!fogli.some(f => /Standard|Dotazioni|QPT|cadute/.test(f)), fogli.join()); assert.strictEqual(fogli[0], "Avvertenze");
     await p.evaluate(id => apri(id), id); assert.strictEqual(await p.evaluate(() => Paese.codice()), "DE", "il Paese resta nel progetto");
   },
+  /* ---- parte legale ---- */
+  async legale() {
+    const c = await browser.newContext({ ...devices["iPhone 13"], deviceScaleFactor: 1, locale: "it-IT" }), p = await c.newPage(); p.setDefaultTimeout(20000);
+    const titolo = t => p.waitForFunction(t => document.querySelector("#foglio").classList.contains("aperto") && document.querySelector("#foglio-corpo h3").textContent === t, t);
+    await p.goto(URL_APP); await p.click('[data-legale="condizioni"]'); await titolo("Condizioni d'uso");
+    assert.strictEqual(await p.evaluate(() => Legale.VERSIONE), await p.getAttribute(".legale time", "datetime"), "la data delle condizioni e quella accettata devono coincidere");
+    await p.click('.legale a[href="privacy.html"]'); await titolo("Privacy"); await p.evaluate(() => chiudiFoglio()); await titolo("Benvenuto 👋");   // chiudere non vale come accettare
+    assert(await p.isDisabled("#bv-via")); await p.check("#bv-ok"); await p.click("#bv-via");
+    assert(await p.evaluate(() => Legale.accettate())); assert.strictEqual(await p.locator("#av-legale").count(), 0);
+    // chi usava già l'app vede un avviso e può continuare
+    await p.evaluate(() => localStorage.removeItem("ie-condizioni")); await p.reload(); await p.waitForSelector("#av-legale");
+    await p.click("#av-legale [data-av]"); assert(await p.evaluate(() => Legale.accettate() && !document.querySelector("#av-legale")));
+    await p.click("#b-info"); await p.click('[data-legale="licenze"]'); await titolo("Licenze"); await p.click("#lg-ok"); await titolo("Info, avvertenze e privacy");
+    // collegamenti delle pagine: nessuno rotto, e le due lingue hanno le stesse parti
+    const dir = path.join(RADICE, "legale"), leggi = f => fs.readFileSync(path.join(dir, f), "utf8");
+    for (const q of ["condizioni", "privacy", "licenze"]) {
+      const [a, b] = [leggi(q + ".html"), leggi(q + "-en.html")], conta = s => ["<h2>", "<li>", "<p", "<a "].map(x => s.split(x).length);
+      assert.deepStrictEqual(conta(a), conta(b), q);
+      for (const [, h] of (a + b).matchAll(/(?:href|src)="([^"]+)"/g)) if (!/^https:/.test(h)) assert(fs.existsSync(path.resolve(dir, h)), h);
+    }
+    await c.close();
+  },
+  async nessunContatto() {   // quello che promette la pagina sulla privacy: niente richieste ad altri siti, salvo la vista «Foto»
+    const p = await apriApp(), fuori = []; p.context().on("request", r => { if (/^(https?|wss?):/.test(r.url()) && !r.url().startsWith(URL_APP)) fuori.push(r.url()); });
+    await p.context().route(u => !u.href.startsWith(URL_APP), r => r.abort());
+    await p.reload(); await esempio(p); await calcola(p); await p.evaluate(() => { schedaAttiva = "spesa"; mostraRisultati(); apriQuadro(); }); await p.waitForTimeout(500);
+    await p.evaluate(() => Lettore.avvia().then(() => Lettore.chiudi())); assert.deepStrictEqual(fuori, []); assert.deepStrictEqual(await p.context().cookies(), []);
+    await p.evaluate(() => { Quadro.q().marca = "bticino"; Quadro.q().vista = "foto"; apriQuadro(); }); await p.waitForTimeout(500);
+    assert(fuori.length, "la vista «Foto» deve chiedere le immagini ai produttori");
+    assert.deepStrictEqual([...new Set(fuori.map(u => new URL(u).host))].filter(h => !["dar.bticino.it", "www.shelly.com"].includes(h)), []);
+  },
   async inglese() {
     const p = await apriApp(URL_APP, "en-GB"); await p.evaluate(() => { Modo.imposta("pro"); Mem.set(CHIAVI.paese, "IT"); });
     await esempio(p); await calcola(p);

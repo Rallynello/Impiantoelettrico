@@ -205,6 +205,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 #avvisi-home .av-azioni { display: flex; justify-content: flex-end; margin-top: 6px; }
 #avvisi-home .av-azioni .bottone { min-height: 32px; padding: 5px 14px; font-size: 14px; }
 .riga-bottoni.piede .bottone { font-size: 13px; padding: 7px 6px; }
+.legale { font-size: 15px; line-height: 1.5; -webkit-user-select: text; user-select: text; }
+.legale h2 { font-size: 16px; margin: 20px 0 4px; } .legale p, .legale ul { margin: 6px 0; } .legale ul { padding-left: 20px; } .legale li { margin: 4px 0; }
+.legale a { color: var(--blu); overflow-wrap: anywhere; } .legale .data { color: var(--testo2); font-size: 13px; }
 .titolo-sez { font-weight: 600; margin: 18px 0 4px; }
 .lista.compatta { gap: 6px; }
 .lista.compatta .bottone { min-height: 44px; padding: 8px 14px; font-size: 16px; box-shadow: none; }

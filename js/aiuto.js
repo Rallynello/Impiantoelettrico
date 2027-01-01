@@ -4,10 +4,10 @@ const GIORNO = 864e5;
 
 /* ===================== avvertenze e privacy ===================== */
 const avvertenze = () => `<ul class="elenco-report">
-  <li><b>È un aiuto alla progettazione.</b> ${Paese.italia() ? `Tubi, cavi, protezioni e verifiche seguono la norma CEI 64-8, ma i risultati
+  <li><b>È un aiuto alla progettazione.</b> ${Paese.verificato() && !Paese.italia() ? `Tubi, cavi, protezioni e verifiche seguono il regolamento spagnolo REBT, ma i risultati sono <b>indicativi</b>: controllali sempre.` : Paese.italia() ? `Tubi, cavi, protezioni e verifiche seguono la norma CEI 64-8, ma i risultati
     sono <b>indicativi</b>: controllali sempre.` : `Per il Paese scelto l'app calcola disegno, tubi, cavi e materiali ma <b>non controlla le regole locali</b>. I risultati sono <b>indicativi</b>.`}</li>
   <li><b>L'impianto va realizzato e certificato da un'impresa abilitata</b>${Paese.italia() ? `, che rilascia la Dichiarazione di Conformità
-    (DM 37/08)` : ""}. L'app non la sostituisce e chi la usa resta responsabile delle proprie scelte.</li>
+    (DM 37/08)` : Paese.verificato() ? ", che rilascia il certificato di installazione" : ""}. L'app non la sostituisce e chi la usa resta responsabile delle proprie scelte.</li>
   <li><b>I progetti restano su questo telefono.</b> Niente account, nessun dato inviato. Per non perderli fai ogni tanto un
     <b>💾 Backup</b> e salvalo in File o iCloud Drive.</li>
 </ul>`;

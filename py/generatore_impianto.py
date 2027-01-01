@@ -19,6 +19,7 @@ from collections import defaultdict, OrderedDict
 from PIL import Image, ImageFont
 
 import lingua
+import spagna
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.utils import get_column_letter
@@ -94,11 +95,17 @@ IZ3 = {"1,5": 15.5, "2,5": 21.0, "4": 28.0, "6": 36.0, "10": 50.0}
 KGR = {1: 1.0, 2: 0.80, 3: 0.70, 4: 0.65, 5: 0.60, 6: 0.57, 7: 0.54, 8: 0.52, 9: 0.50, 12: 0.45, 16: 0.41, 20: 0.38}
 K_T35 = 0.94   # fattore temperatura 35 °C per PVC (fascia a pavimento sopra il radiante)
 
+def es():
+    """Progetto in Spagna: valgono le regole del REBT (py/spagna.py)."""
+    return META.get("paese") == "ES"
+
+def k_temp(pavimento):
+    """Fattore di temperatura; le portate spagnole sono già a 40 °C."""
+    return K_T35 if pavimento and not es() else 1.0
+
 def kgr(n):
-    for k in sorted(KGR):
-        if n <= k:
-            return KGR[k]
-    return 0.38
+    t = spagna.KGR if es() else KGR
+    return next((t[k] for k in sorted(t) if n <= k), min(t.values()))
 
 def sezf(s):
     return float(s.replace(",", "."))
@@ -290,7 +297,8 @@ def leggi_trifase():
 
 def portata(c, sez):
     """Portata del cavo (A) per quel circuito: con 3 conduttori caricati è più bassa."""
-    return (IZ3 if c in CIRC_TRI else IZ0)[sez]
+    dati = spagna if es() else sys.modules[__name__]
+    return (dati.IZ3 if c in CIRC_TRI else dati.IZ0)[sez]
 
 
 def caduta(I, LsuS, tri):
@@ -327,6 +335,8 @@ def leggi_standard(raw):
             v = w
         STD[k] = v
 
+    if es():    # un progetto cominciato con le regole italiane scende al limite spagnolo
+        raw = dict(raw, dv_max=min(float(raw.get("dv_max") or 4), spagna.DV_MAX))
     num("dv_max", 0.5, 4.0, "CEI 64-8 525: caduta di tensione massima 4%")
     num("rho", 0.0178, 0.03, "resistività del rame")
     num("k_tubo", 1.5, 2.0, "CEI 64-8 37.2: Ø tubo >= 1,5 x Ø fascio")
@@ -630,7 +640,7 @@ def scegli_tubo(cavi, minimo=None, nmin=1):
         for d, di in CORR.items():
             if d < minimo or d > D_MAX:
                 continue
-            if di >= K_TUBO * D:
+            if di >= K_TUBO * D and (not es() or (spagna.tubo_ok(cavi, CAVI, d, di) if n == 1 else n * di ** 2 >= 3 * sd2)):
                 return d, n, round(sd2 / n / (di ** 2) * 100)
     return 50, 8, 100
 
@@ -1227,7 +1237,7 @@ def calcola():
             nmin = 1
             if circs:
                 # limite per circuito (sua sezione attiva e sua In), come nella verifica di portata piu' sotto
-                kt = K_T35 if a_pavimento() else 1.0
+                kt = k_temp(a_pavimento())
                 lim = {}
                 for c in circs:
                     ss = [x[2] for x in cond if x[0] == c and x[1] not in ("RP", "PE")] or [CIRCUITI[c][3]]
@@ -1295,7 +1305,7 @@ def calcola():
         if circs and tb["cat"] != "S":
             soli = tb.get("soli", set())
             per_altri = math.ceil(len(circs - soli) / max(1, tb["n"] - len(soli)))
-            kt = K_T35 if tb.get("kind") == "pav" or tb.get("pav") else 1.0
+            kt = k_temp(tb.get("kind") == "pav" or tb.get("pav"))
             worst = None
             for c in sorted(circs):
                 per_tubo = 1 if c in soli else per_altri
@@ -1355,11 +1365,21 @@ def cadute(tubi, LINK):
             dv, dvIn = (caduta(I, Ld / sezf(sdp) + Lc / sezf(scp), c in CIRC_TRI) for I in (Ib, In))
             if worst is None or dv > worst[1]:
                 worst = (p[0], dv, Ld, Lc, dvIn, sdp, scp)
-        if worst:
+        if worst and es():    # ITC-BT-25: alla corrente dell'interruttore, dal quadro in poi (la linea dal contatore ha il suo limite)
+            dv = worst[4]
+            res.append([c, desc, In, Ib, worst[5], worst[6], worst[0], round(worst[2], 1), round(worst[3], 1), round(dv, 2), round(dvm, 2),
+                        round(dv, 2), "OK" if dv <= dv_max(c) else "NO", round(dv, 2)])
+        elif worst:
             res.append([c, desc, In, Ib, worst[5], worst[6], worst[0], round(worst[2], 1), round(worst[3], 1),
                         round(worst[1], 2), round(dvm, 2), round(worst[1] + dvm, 2),
                         "OK" if worst[1] + dvm <= DV_MAX else "NO", round(worst[4] + dvm, 2)])
     return res, Lm, dvm
+
+def dv_max(c):
+    """Caduta massima (%) del circuito: in Spagna la ricarica dell'auto ha un limite tutto suo."""
+    auto = es() and any(p[7] == c and any(k in lingua.in_italiano(p[8]).lower() for k in ("wallbox", "ricarica auto")) for p in PUNTI)
+    return spagna.DV_AUTO if auto else DV_MAX
+
 
 def corrente_montante():
     """Corrente (A) della linea dal contatore; trifase: carichi divisi in parti uguali sulle tre fasi."""
@@ -1443,6 +1463,9 @@ def verifiche_norme(tubi, dv):
         ("org", "Buona tecnica (organizzazione circuiti)"),
         ("mors", "Buona tecnica (morsetti dei frutti)"),
     ])
+    if es():
+        R.update(spagna.REGOLE)
+        R["dv"] = f"REBT ITC-BT-25 - caduta di tensione <= {DV_MAX:g}%"
     if CIRC_TRI:
         R["tri"] = "Linee trifase: solo apparecchi a 400 V"
     if TRAD:
@@ -1492,13 +1515,14 @@ def verifiche_norme(tubi, dv):
         if portata(circ, s) < In:
             add("NO", "iz", pid, f"calata {s} mm² (Iz {portata(circ, s):g} A) su {circ} protetto a {In} A")
         cee = prese_cee(pid)                                 # le prese industriali hanno la loro corrente nominale
-        if t in ("P", "PD") and not cavo_fisso and In > (min(a for _, a in cee) if cee else 16) and not (cee and In <= 16):
+        base25 = es() and In <= 25 and t == "PD" and any(k in lingua.in_italiano(p[8]).lower() for k in ("forno", "piano cottura"))   # C3: base da 25 A
+        if t in ("P", "PD") and not cavo_fisso and not base25 and In > (min(a for _, a in cee) if cee else 16) and not (cee and In <= 16):
             alt = [c for c, v in CIRCUITI.items() if v[1] == 16 and usati.get(c)]
             add("NO", "prese", pid, f"presa 16 A su {circ} da {In} A: la presa non e' protetta dal sovraccarico. "
                 f"Spostarla su un circuito da 16 A" + (f" (es. {', '.join(alt[:3])})" if alt else ""))
         if sezf(s) < sezf("2,5" if t in ("P", "PD", "AC", "CAL") else "1,5"):
             add("NO", "sez", pid, f"calata {s} mm² sotto il minimo")
-        if t in ("P", "PD", "AC", "CAL") and not cavo_fisso and not cee and sezf(s) > sezf(STD["sez_max_der"]):
+        if t in ("P", "PD", "AC", "CAL") and not cavo_fisso and not cee and not base25 and not (es() and t == "AC") and sezf(s) > sezf(STD["sez_max_der"]):
             add("ATTENZIONE", "mors", pid, f"calata {s} mm²: i morsetti del frutto accettano di solito al massimo "
                 f"{STD['sez_max_der']} mm² (usare un morsetto di giunzione in scatola)")
     for tb in tubi:
@@ -1539,7 +1563,7 @@ def verifiche_norme(tubi, dv):
                     "sempre tutte insieme (per comandi indipendenti serve un impianto domotico)")
     for r in dv:
         if r[12] == "NO":
-            add("NO", "dv", r[0], f"dV {r[11]}% al punto {r[6]} (limite {DV_MAX:g}%)" +
+            add("NO", "dv", r[0], f"dV {r[11]}% al punto {r[6]} (limite {dv_max(r[0]):g}%)" +
                 (" anche con la sezione massima ammessa" if STD["auto_sez"] else ": attivare l'aumento automatico"))
     if [k for k, v in COLORE_RUOLO.items() if v == "blu"] != ["N"] or \
             [k for k, v in COLORE_RUOLO.items() if v == "giallo-verde"] != ["PE"]:
@@ -1829,7 +1853,7 @@ def disegna_velette(nome):
         "Iniezione di alimentazione ogni ~5 m (cavo 2x1,5 SELV",
         "  dentro la veletta, NON nei tubi a 230 V).",
         "LED in bagno/doccia: SELV IPX5+, alimentatore",
-        "  fuori dalle zone 0-1-2 (CEI 64-8/7-701).",
+        "  fuori dalle zone 0-1-2 (REBT ITC-BT-27)." if es() else "  fuori dalle zone 0-1-2 (CEI 64-8/7-701).",
         "Velette e ribassati sono una PRIMA proposta di forma.",
     ]):
         d.text((x0, y), t, fill="black", font=f); y += 25
@@ -2089,7 +2113,7 @@ def excel(tubi, dv, Lm, dvm, std_info=None):
     sheet(wsT, ["Circuito", "Tratto", "Categoria", "Tipo", "Conduttore", "Colore", "Cavo", "N.", "m cad. (+10% +0,5)",
                 "m totali", "Per i punti"], rows, [9, 22, 16, 18, 34, 13, 26, 5, 10, 10, 40])
     wsT.append([])
-    wsT.append(["Colori (CEI-UNEL 00722 / CEI 64-8 514.3): BLU solo neutro, GIALLO-VERDE solo PE. Fasi marrone "
+    wsT.append([(spagna.COLORI if es() else "Colori (CEI-UNEL 00722 / CEI 64-8 514.3): BLU solo neutro, GIALLO-VERDE solo PE. Fasi marrone ") +
                 "(linee trifase: L1 marrone, L2 nero, L3 grigio); "
                 "ritorni luce e salita motore nero; discesa motore e ritorni pulsanti grigio (convenzione di progetto)."])
     wsT.append(["Identificare in scatola fase e neutro di ogni circuito (etichette Cxx-F / Cxx-N): "
@@ -2267,7 +2291,7 @@ def excel(tubi, dv, Lm, dvm, std_info=None):
     for t in nota("led", [f"Strip LED 24 V da {W_M} W/m: alimentatore con il 25% di margine, iniezione ogni ~5 m."]):
         ws6.append([t])
     wsA = wb.create_sheet("Avvertenze")
-    for t in AVVERTENZE:
+    for t in spagna.AVVERTENZE + AVVERTENZE[-1:] if es() else AVVERTENZE:
         wsA.append([t])
     wsA.column_dimensions["A"].width = 140
     wsA["A1"].font = Font(bold=True, color="C00000", size=13)

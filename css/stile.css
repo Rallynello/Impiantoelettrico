@@ -363,7 +363,7 @@ button.cartellino:active { transform: scale(.98); }
 @media (max-width: 380px) { .totale-spesa b { font-size: 17px; } }
 
 /* ---------- modalità Semplice e Paesi senza verifiche ---------- */
-body.semplice .solo-pro, body.estero .solo-it, body:not(.estero) .solo-estero { display: none !important; }
+body.semplice .solo-pro, body.estero .solo-it, body.non-italia .solo-cei, body:not(.estero) .solo-estero { display: none !important; }
 .campo-scelta { display: flex; gap: 10px; }
 .campo-scelta > label { flex: 1; font-size: 13px; color: var(--testo2); }
 .campo-scelta select { display: block; width: 100%; margin-top: 4px; min-height: 44px; font-size: 16px; }

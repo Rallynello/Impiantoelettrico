@@ -3,7 +3,7 @@
 const BASE = new URL("../", self.location).href;
 importScripts(BASE + "pyodide/pyodide.js");
 
-const FILE_PY = ["generatore_impianto.py", "modello.py", "proposta.py", "stampe_cantiere.py", "bridge.py", "lingua.py"];
+const FILE_PY = ["generatore_impianto.py", "modello.py", "proposta.py", "stampe_cantiere.py", "bridge.py", "lingua.py", "spagna.py"];
 const FONT = ["LiberationSans-Regular.ttf", "LiberationSans-Bold.ttf"];
 const RUOTE = ["et_xmlfile-2.0.0-py3-none-any.whl", "openpyxl-3.1.5-py2.py3-none-any.whl"];
 let py = null, bridge = null, pronto = null;

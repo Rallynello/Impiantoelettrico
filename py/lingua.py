@@ -7,14 +7,22 @@ import re
 DIZ, PAESE, PRESA = {}, "IT", ""
 NOMI, PAROLE = {}, []      # dizionario sempre disponibile (anche in italiano) e parole inglesi di stanze e apparecchi
 _modelli, _memo = None, {}
+VIRGOLA, CIRCUITI = False, {}      # decimali con la virgola; nomi dei circuiti tipici in tutte le lingue dell'app
 FOGLI_ITALIA = ("Standard e verifiche", "Dotazioni CEI", "Quadro QPT", "Circuiti e cadute")
+FOGLI_SPAGNA = ("Dotazioni CEI", "Quadro QPT")      # fuori dall'Excel spagnolo: il resto segue già il REBT
 
 
-def imposta(diz=None, paese="IT", presa="", lingua="it", parole=None):
-    global DIZ, PAESE, PRESA, NOMI, PAROLE, _modelli
-    NOMI, PAROLE = dict(diz or {}), [(re.compile(rf"\b({en})\b", re.I), it) for en, it in parole or []]
+def imposta(diz=None, paese="IT", presa="", lingua="it", parole=None, circuiti=None):
+    global DIZ, PAESE, PRESA, NOMI, PAROLE, _modelli, VIRGOLA, CIRCUITI
+    VIRGOLA, CIRCUITI = lingua != "en", dict(circuiti or {})
+    NOMI, PAROLE = dict(diz or {}), [(re.compile(rf"(?<![a-zà-ÿ])(?:{en})(?![a-zà-ÿ])", re.I), it) for en, it in parole or []]
     DIZ, PAESE, PRESA, _modelli = NOMI if lingua != "it" else {}, paese or "IT", presa or "", None
     _memo.clear()
+
+
+def nomi(desc):
+    """Come si può chiamare un circuito tipico: in italiano, nella lingua di adesso e nelle altre dell'app."""
+    return [desc, NOMI.get(desc, desc)] + list(CIRCUITI.get(desc) or [])
 
 
 def in_italiano(s):
@@ -74,7 +82,7 @@ def _cerca(x, prof):
         r = _modello(x, prof, True)
         if r is not None:
             return r
-    return re.sub(r"(\d),(\d{1,2})(?!\d)", r"\1.\2", x)
+    return x if VIRGOLA else re.sub(r"(\d),(\d{1,2})(?!\d)", r"\1.\2", x)
 
 
 def _t(s, prof=0):
@@ -116,7 +124,11 @@ def excel(sorgente, uscita):
     from openpyxl import load_workbook
     from openpyxl.styles import Font
     wb = load_workbook(sorgente)
-    if PAESE != "IT":
+    if PAESE == "ES":
+        for n in FOGLI_SPAGNA:
+            if n in wb.sheetnames:
+                del wb[n]
+    elif PAESE != "IT":
         for n in FOGLI_ITALIA + ("Avvertenze",):
             if n in wb.sheetnames:
                 del wb[n]

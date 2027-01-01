@@ -1202,18 +1202,18 @@ function impostazioni() {
         <div class="riga-sez"><span>Linea</span>${seg(`i-${k}`, sezAttuale(st, k, "r"), vl.map(v => [v, v]))}</div>`).join("")}
       <div class="riga-sez"><span>Ritorni</span>${seg("i-sez_ritorni", st.sez_ritorni || "1,5", [["1,5", "1,5"], ["2,5", "2,5"]])}</div>
       <p class="descr" id="i-sez-nota">${notaSezioni(st)}</p></div></div></div>
-    <div class="riquadro solo-it"><h4>Livello dell'impianto (CEI 64-8)</h4><div style="padding:0 14px 12px">${seg("i-livello_cei", Dotazioni.livello(st), Object.entries(LIVELLI).map(([k, v]) => [k, v[0]]))}
+    <div class="riquadro solo-cei"><h4>Livello dell'impianto (CEI 64-8)</h4><div style="padding:0 14px 12px">${seg("i-livello_cei", Dotazioni.livello(st), Object.entries(LIVELLI).map(([k, v]) => [k, v[0]]))}
       ${nota(`<span id="d-livello_cei">${LIVELLI[Dotazioni.livello(st)][1]}</span>`)}</div></div>
     <details class="riquadro avanzate in-vista solo-pro"><summary>🔧 Impostazioni avanzate<small>diametro dei tubi, caduta di tensione</small></summary><div style="padding:0 14px 12px">
       <p class="descr">Tubo minimo per i punti</p>${seg("i-d_min", st.d_min || 20, [[20, "Ø 20"], [25, "Ø 25"], [32, "Ø 32"]])}
       <p class="descr">Tubo minimo per le dorsali</p>${seg("i-d_min_dorsali", st.d_min_dorsali || 25, [[20, "Ø 20"], [25, "Ø 25"], [32, "Ø 32"]])}
-      <p class="descr">Caduta di tensione massima</p>${seg("i-dv_max", st.dv_max || 4, [[4, "4 % (norma)"], [3, "3 %"], [2, "2 %"]])}
+      <p class="descr">Caduta di tensione massima</p>${seg("i-dv_max", Math.min(st.dv_max || 4, Paese.dvMax(st)), Paese.dvMax(st) === 3 ? [[3, "3 % (norma)"], [2, "2 %"]] : [[4, "4 % (norma)"], [3, "3 %"], [2, "2 %"]])}
       ${nota("Se un circuito supera la caduta di tensione, il calcolo aumenta da solo la sezione dei cavi.")}</div></details>
     ${scelte ? `<button class="bottone largo" id="i-pro">🔧 Mostra tutte le impostazioni</button>` : ""}
     <div class="azioni"><button class="bottone primario" onclick="chiudiFoglio()">Fatto</button></div>`, {
     dopo: el => {
       if (scelte) $("#i-pro").onclick = () => { Modo.imposta("pro"); toast("Modalità Professionista attiva: si cambia in Preferenze"); impostazioni(); };
-      $("#i-paese").onchange = e => { App.editor.cambia(() => { st.paese = e.target.value; }); Paese.applica(); impostazioni(); };
+      $("#i-paese").onchange = e => { App.editor.cambia(() => Paese.cambia(st, e.target.value)); Paese.applica(); impostazioni(); };
       const attiva = (id, b) => el.querySelectorAll(`#${id} button`).forEach(x => x.classList.toggle("attivo", x === b));
       const legame = (id, k, conv = v => v, poi) => el.querySelectorAll(`#${id} button`).forEach(b => b.onclick = () => {
         App.editor.cambia(() => { st[k] = conv(b.dataset.v); if (poi) poi(); });
@@ -1290,7 +1290,7 @@ function modificaCircuito(i) {
   let k = 1; while (st.circuiti.some(c => c.id === `C${String(k).padStart(2, "0")}`)) k++;
   const c = nuovo ? { id: `C${String(k).padStart(2, "0")}`, descrizione: "", In_A: 16, tipo: "A", sez_d: "2,5", sez_r: "2,5", Ib: 10 } : copia(st.circuiti[i]);
   const sel = (id, vals, v, fmt = x => x) => `<select id="${id}">${vals.map(x => `<option value="${x}" ${String(x) === String(v) ? "selected" : ""}>${fmt(x)}</option>`).join("")}</select>`;
-  const n = nuovo ? 0 : st.punti.filter(p => p.circuito === c.id).length, tri = Fornitura.tri(), pronti = tri ? [...CIRC_PRONTI, ...CIRC_PRONTI3] : CIRC_PRONTI;
+  const n = nuovo ? 0 : st.punti.filter(p => p.circuito === c.id).length, tri = Fornitura.tri(), base = Spagna.attiva() ? CIRC_PRONTI_ES : CIRC_PRONTI, pronti = tri ? [...base, ...CIRC_PRONTI3] : base;
   foglio(`<h3>${nuovo ? "Nuovo circuito" : esc(c.id)}</h3>
     ${nuovo ? `<p class="descr">Scegli un circuito pronto o scrivi il tuo:</p><div class="gruppo-scelte">${pronti.map((r, j) => `<button class="scelta" data-p="${j}">${esc(r[0])}</button>`).join("")}</div>` : ""}
     <div class="campo"><label>Nome</label><input type="text" id="ci-d" value="${esc(c.descrizione)}" placeholder="es. Prese garage"></div>
@@ -1488,7 +1488,7 @@ async function importaDati(dati, nomeDef, auto = false, esempio = false) {
     const r = await Motore.chiama("importa", { dati, id });
     const st = r.stato;
     st.id = id; st.nome = st.nome || nomeDef; if (!PAESI[st.paese]) st.paese = "IT";   // i file di prima sono tutti italiani
-    if (esempio) { st.paese = Paese.predefinito(); traduciStato(st); }
+    if (esempio) { Paese.cambia(st, Paese.predefinito()); traduciStato(st); if (Spagna.attiva(st)) { st.circuiti = []; for (const p of st.punti) p.circuito = ""; } }   // i circuiti del REBT li propone «Calcola»
     st.collegamenti_auto = auto;   // un progetto fatto sul PC tiene scatole e dorsali come sono (attivabili in ⚙)
     if (!r.piantinaDati) { st.larg = st.larg || 12; st.alt = st.alt || 9; }
     const piantina = r.piantinaDati ? new Blob([r.piantinaDati], { type: "image/jpeg" }) : null;
@@ -1510,7 +1510,7 @@ $("#b-esempio").onclick = async () => {
 /* ===================== RISULTATI ===================== */
 const SCHEDE = [["riep", "Riepilogo"], ["tav", "Tavole"], ["spesa", "Lista della spesa"], ["com", "Comandi"], ["ver", "Verifiche"], ["circ", "Circuiti"]];
 /* in Semplice restano fuori comandi e circuiti; all'estero anche i circuiti, che dipendono da regole locali */
-const schede = () => SCHEDE.filter(([k]) => !(["com", "circ"].includes(k) && !Modo.pro()) && !(k === "circ" && !Paese.italia()));
+const schede = () => SCHEDE.filter(([k]) => !(["com", "circ"].includes(k) && !Modo.pro()) && !(k === "circ" && !Paese.verificato()));
 let schedaAttiva = "riep";
 function mostraRisultati(resta = false) {
   if (!App.ris) return;
@@ -1531,7 +1531,7 @@ function mostraRisultati(resta = false) {
     el.insertAdjacentHTML("afterbegin", `<div class="avviso vecchi"><span>Excel, tavole ed etichette sono ancora nella lingua o per il Paese di prima.</span><button class="bottone primario piccolo" data-azione="ricalcola">Ricalcola</button></div>`);
   }
   if (schedaAttiva === "spesa") { attivaCerca(el, "label.voce", ".riquadro"); Spesa.lega(el, f); }
-  if (schedaAttiva === "ver" && Paese.italia()) Norme.lega(el);
+  if (schedaAttiva === "ver" && Paese.verificato()) Norme.lega(el);
   el.querySelectorAll("[data-vai]").forEach(b => b.onclick = () => { schedaAttiva = b.dataset.vai; mostraRisultati(); });
   el.querySelectorAll("[data-circ]").forEach(b => b.onclick = () => { const i = App.st.circuiti.findIndex(c => c.id === b.dataset.circ); if (i < 0) return toast("Questo circuito non c'è più: rifai Calcola"); vaiEditor(); modificaCircuito(i); });
   if (schedaAttiva === "com") attivaCerca(el, ".riquadro .voce");
@@ -1579,7 +1579,7 @@ function dati(f) {
 function riepilogo(f) {
   const d = dati(f);
   const mCavi = d.cavi.reduce((s, r) => s + (+r[3] || 0), 0), mTubi = d.tubi.reduce((s, r) => s + (+r[3] || 0), 0);
-  const it = Paese.italia(), prob = it ? Norme.tutte(f) : [], no = prob.filter(v => v.esito === "NO").length, dav = prob.filter(v => v.esito === "VERIFICA").length, att = prob.length - no - dav;
+  const it = Paese.verificato(), prob = it ? Norme.tutte(f) : [], no = prob.filter(v => v.esito === "NO").length, dav = prob.filter(v => v.esito === "VERIFICA").length, att = prob.length - no - dav;
   const euroTot = Spesa.totale(f), manca = it ? Mancanti.elenco(App.st).length : 0, q = Quadro.attuale(), t = Quadro.taglia(q), occ = Quadro.moduli(q) - Quadro.libere(q);
   const nDisp = d.serie.filter(r => ["INT1", "DEV1", "INV1", "PLS1", "CMT1", "PLS_L", "PLS_L2", "PLS_T"].includes(r[1])).reduce((s, r) => s + (+r[4] || 0), 0);
   const rep = App.ris.report || [];
@@ -1590,7 +1590,7 @@ function riepilogo(f) {
       ${card(`data-vai="com"`, num(nDisp), App.st.sistema === "stella" ? "pulsanti verso il quadro" : "interruttori e deviatori", "solo-pro")}
       ${card(`data-azione="tubi"`, `${num(mTubi)} m`, "di tubi corrugati")}
       ${card(`data-azione="cavi"`, `${num(mCavi)} m`, "di cavi")}
-      ${card(`data-vai="spesa"`, it || euroTot ? euro(euroTot, 0) : "🛒", it ? "materiali (stima)" : "lista dei materiali")}
+      ${card(`data-vai="spesa"`, Paese.italia() || euroTot ? euro(euroTot, 0) : "🛒", Paese.italia() ? "materiali (stima)" : "lista dei materiali")}
       ${card(`data-azione="quadro"`, `${occ}/${t}`, "moduli nel quadro", "solo-it")}
     </div>
     ${manca ? `<div class="avviso"><b>Mancano prese, luci o altri punti</b><br>Posso metterli io fino al minimo della norma, poi li sposti.<div class="av-azioni"><button class="bottone primario piccolo" data-azione="manca">➕ Aggiungi ciò che manca</button></div></div>` : ""}
@@ -1618,10 +1618,10 @@ function comandi(f) {
     <div class="riquadro">${rows.map(r => `<div class="voce"><div class="testo"><b>${esc(r[0])}</b> <span class="etichetta-dispositivo">${esc(r[1])}</span>
       <small>Comandi: ${esc(r[4])}</small><small>Dispositivi: ${esc(r[5])}</small><small>Collegamenti nella scatola ${esc(r[3])}${r[6] ? " · " + esc(r[6]) : ""}</small></div></div>`).join("")}</div>`;
 }
-function verifiche(f) { return Paese.italia() ? Norme.pagina(f) : Paese.pagina(); }
+function verifiche(f) { return Paese.verificato() ? Norme.pagina(f) : Paese.pagina(); }
 function circuitiRis(f) {
-  const d = dati(f), dv = App.st.dv_max || 4;
-  return `<p class="descr">Caduta di tensione massima: ${num(dv, 1)} %${dv < 4 ? " (scelta da te, la norma ne ammette 4)" : ""}. Tocca un circuito per cambiare protezione o sezione.</p><div class="riquadro">${d.circ.map(r => `<button class="voce voce-bottone" data-circ="${esc(r[0])}">
+  const d = dati(f), lim = Paese.dvMax(), dv = Math.min(App.st.dv_max || lim, lim);
+  return `<p class="descr">Caduta di tensione massima: ${num(dv, 1)} %${dv < lim ? ` (scelta da te, la norma ne ammette ${lim})` : ""}. Tocca un circuito per cambiare protezione o sezione.</p><div class="riquadro">${d.circ.map(r => `<button class="voce voce-bottone" data-circ="${esc(r[0])}">
     <span class="esito ${r[12] === "OK" ? "OK" : "NO"}">${num(r[11], 1)}%</span>
     <div class="testo"><b>${esc(r[0])}</b> ${esc(r[1])}<small>protezione ${num(r[2])} A · dorsale ${esc(r[4])} mm² · linee ${esc(r[5])} mm² · punto più lontano ${esc(r[6])}</small></div><span class="qta">›</span></button>`).join("")}</div>`;
 }

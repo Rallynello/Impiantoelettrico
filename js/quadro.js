@@ -117,7 +117,7 @@ const COL_Q = { Generale: "#1C1C1E", Protezioni: "#9B4DD6", Differenziali: "#2F6
 const TAGLIE_Q = [12, 18, 24, 36, 54, 72];
 const IZ = { "1,5": 17.5, "2,5": 24, "4": 32, "6": 41, "10": 57, "16": 76 };   // portata cavi in tubo (CEI-UNEL, 2 conduttori)
 const IZ3 = { "1,5": 15.5, "2,5": 21, "4": 28, "6": 36, "10": 50, "16": 68 };   // come sopra, 3 conduttori caricati (linee trifase)
-const izQ = (c, s) => (c.tri && Fornitura.tri() ? IZ3 : IZ)[String(s).replace(".", ",")];
+const izQ = (c, s) => (c.tri && Fornitura.tri() ? (Spagna.attiva() ? IZ3_ES : IZ3) : Spagna.attiva() ? IZ_ES : IZ)[String(s).replace(".", ",")];
 const IZ_MONT3 = { 6: 44, 10: 60, 16: 80, 25: 105, 35: 128 };   // linea dal contatore: cavo FG16 a cinque fili in tubo (stessa dispensa, tab. 7.6, EPR)
 const KW_IN3 = { 6: 16, 10: 20, 15: 32, 20: 40, 30: 63, 40: 80, 50: 100 };   // per fase: kW + 10 % del contatore, 400 V, cosφ 0,9
 const FASI_Q = ["L1", "L2", "L3"];
@@ -143,7 +143,7 @@ const MARCHE_Q = {
 /* ---------- fornitura: monofase (230 V) o trifase (400 V). Resta in st.fornitura; le linee trifase hanno c.tri ---------- */
 const Fornitura = {
   tri: (st = App.st) => !!st && st.fornitura === "tri",
-  potenze: st => (Fornitura.tri(st) ? [[6, "6 kW"], [10, "10 kW"], [15, "15 kW"], [20, "20 kW"], [30, "30 kW"], [40, "40 kW"], [50, "50 kW"]] : [[3, "3 kW"], [4.5, "4,5 kW"], [6, "6 kW"], [10, "10 kW"]]),
+  potenze: st => (Fornitura.tri(st) ? [[6, "6 kW"], [10, "10 kW"], [15, "15 kW"], [20, "20 kW"], [30, "30 kW"], [40, "40 kW"], [50, "50 kW"]] : Spagna.attiva(st) ? KW_ES : [[3, "3 kW"], [4.5, "4,5 kW"], [6, "6 kW"], [10, "10 kW"]]),
   info: st => (Fornitura.tri(st) ? "Dal contatore arrivano tre fasi e il neutro. Luci e prese restano a 230 V, divise tra L1, L2 e L3; wallbox, pompa di calore, motori e prese industriali possono avere una linea a 400 V: si sceglie in Circuiti."
     : "Una fase e il neutro a 230 V: è il contatore più comune nelle case."),
   /* da chiamare dentro App.editor.cambia */
@@ -152,7 +152,7 @@ const Fornitura = {
     if (tipo === "tri") st.fornitura = "tri";
     else { delete st.fornitura; for (const c of st.circuiti) if (c.tri) this.linea(c, false); }
     const q = st.quadro || (st.quadro = { kw: 3, taglia: 0, comp: [] });
-    this.potenza(q, this.potenze(st).map(x => x[0]).find(v => v >= q.kw) || 10, st);
+    this.potenza(q, this.potenze(st).map(x => x[0]).find(v => v >= q.kw) || (Spagna.attiva(st) ? 14.49 : 10), st);
     if (q.comp && q.comp.length) { Quadro.adegua(q); Quadro.bilancia(q); Quadro.normalizza(q); }
   },
   potenza(q, kw, st = App.st) {
@@ -178,7 +178,7 @@ const Quadro = {
   /* ---- trifase ---- */
   inGenerale(q = this.q()) {
     const prot = Math.max(0, ...(q.comp || []).filter(isProtQ).map(x => x.In || 0));
-    return Fornitura.tri() ? [...CATQ.GEN4.In, ...CATQ.GEN4G.In].find(v => v >= Math.max(KW_IN3[q.kw] || 16, prot)) || 125 : KW_IN[q.kw];
+    return Fornitura.tri() ? [...CATQ.GEN4.In, ...CATQ.GEN4G.In].find(v => v >= Math.max(KW_IN3[q.kw] || 16, prot, Spagna.attiva() ? 25 : 0)) || 125 : Spagna.attiva() ? Spagna.inGenerale(q) : KW_IN[q.kw];
   },
   metteGenerale(q, g) { g.In = this.inGenerale(q); if (Fornitura.tri()) g.c = g.In > 63 ? "GEN4G" : "GEN4"; },   // oltre 63 A è più largo
   /* porta i componenti ai poli giusti: generale e scaricatore secondo la fornitura, protezioni secondo la linea */
@@ -250,7 +250,7 @@ const Quadro = {
     const m = this.marca(q), d = CATQ[x.c] || { n: x.c }, cod = this.codice(x, q), g = m.gamma && m.gamma[x.c];
     return d.n + (cod ? ` · ${m.nome} ${cod[0]}` : g ? ` · ${m.nome} ${g}` : "");
   },
-  base(x, q = this.q()) { const c = this.codice(x, q); return Listino.base(this.chiave(x, q), c ? c[1] : (CATQ[x.c] || { p: 0 }).p); },
+  base(x, q = this.q()) { if (!Paese.italia()) return 0; const c = this.codice(x, q); return Listino.base(this.chiave(x, q), c ? c[1] : (CATQ[x.c] || { p: 0 }).p); },
   prezzoDi(x, q = this.q()) { return Prezzi.di(this.chiave(x, q), this.base(x, q)); },
   chiave(x, q = this.q()) { return `quadro ${q.marca || "generico"} ${x.c}${x.In ? " " + x.In : ""}${x.tipo ? " " + x.tipo : ""}${x.idn && x.idn !== "30 mA" ? " " + x.idn : ""}`; },
   /* il quadro del progetto; se non è ancora stato aperto, la proposta (senza salvarla) */
@@ -310,6 +310,7 @@ const Quadro = {
     return new Set(pesanti.map(p => p.circuito).filter(Boolean));
   },
   proponi() {
+    if (Spagna.attiva()) return Spagna.proponi(App.st.quadro || {});
     const st = App.st, tri = Fornitura.tri(st), v = st.quadro || {}, q = { kw: v.kw || (tri ? 6 : 3), taglia: 0, marca: v.marca || "", vista: v.vista || "disegno", acc: v.acc || {}, schema: v.schema || "rcbo", comp: [] };
     if (v.parete) q.parete = true;
     const fogli = (App.ris && App.ris.ok && App.ris.fogli) || {};
@@ -401,7 +402,7 @@ const Quadro = {
     for (const t of ["Uscite domotiche per le luci", "Moduli per le tapparelle"]) R[t] = [["Aggiungi i moduli che mancano", moduli]];
     for (const t of ["Il quadro è troppo piccolo", "Spazio di riserva (minimo 30 %)"]) R[t] = [["Scegli la grandezza giusta", () => { q.taglia = 0; }]];
     for (const t of ["Differenziale a monte dei magnetotermici", "Almeno 2 salvavita (CEI 64-8 cap. 37)"]) R[t] = [["Riproponi il quadro", () => { App.st.quadro = this.proponi(); }]];
-    return R[titolo] || [];
+    return (Spagna.attiva() && Spagna.rimedi(titolo)) || R[titolo] || [];
   },
   verifiche(q = this.q()) {
     const st = App.st, out = [], add = (e, t, d) => out.push([e, t, d]);
@@ -476,7 +477,7 @@ const Quadro = {
       const senza = q.comp.filter(x => USCITE_Q[x.c] && !st.circuiti.some(c => c.id === x.circ)).length;
       if (senza) add("ATTENZIONE", "Moduli domotici senza circuito", `${senza === 1 ? "1 modulo non ha" : `${senza} moduli non hanno`} un circuito: ogni modulo prende fase e neutro dal circuito che comanda.`);
     }
-    return out;
+    return Spagna.attiva() ? Spagna.quadro(q, out) : out;
   },
 };
 
@@ -546,8 +547,8 @@ function disegnaQuadro() {
     <div class="riquadro"><h4>Componenti (${q.comp.filter(x => x.c !== "RIS").length})</h4>${q.comp.map((x, i) => x.c === "RIS" ? "" : `<button class="voce voce-bottone" data-i="${i}">
       <span class="pallino" style="background:${COL_Q[(CATQ[x.c] || {}).g] || "#ccc"}"></span>
       <div class="testo">${esc(Quadro.nome(x, q))}<small>${[x.circ, testoFase(x), x.In && inQ(x) + " A", x.tipo && "tipo " + x.tipo, x.idn, (CATQ[x.c] || {}).m + " mod.", x.et].filter(Boolean).map(esc).join(" · ")}</small></div>
-      <span class="qta">${num(Quadro.prezzoDi(x, q), 2)} €</span></button>`).join("")}
-      <div class="voce"><div class="testo"><b>Totale indicativo</b><small>componenti, accessori e centralino da ${t} moduli (${num(Prezzi.di(Quadro.centralino(q).chiave, Quadro.centralino(q).base))} €)</small></div><span class="qta">${num(Quadro.prezzo(q) + Accessori.totale(q))} €</span></div></div>
+      <span class="qta">${Paese.italia() || Quadro.prezzoDi(x, q) ? `${num(Quadro.prezzoDi(x, q), 2)} €` : "›"}</span></button>`).join("")}
+      <div class="voce solo-cei"><div class="testo"><b>Totale indicativo</b><small>componenti, accessori e centralino da ${t} moduli (${num(Prezzi.di(Quadro.centralino(q).chiave, Quadro.centralino(q).base))} €)</small></div><span class="qta">${num(Quadro.prezzo(q) + Accessori.totale(q))} €</span></div></div>
     ${Accessori.html(q)}
     <p class="nota">Proposta indicativa: codici, potere di interruzione (almeno 4,5–6 kA) e scelte finali vanno confermati dall'installatore abilitato.</p>`;
   const el = $("#q-contenuto");

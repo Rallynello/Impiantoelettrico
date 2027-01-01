@@ -188,18 +188,19 @@ const CEI = {
       if (v.conferma && ok[v.conferma]) { v.esito = "OK"; v.fatta = ok[v.conferma]; v.det = `Controllato da te il ${v.fatta}.`; }
       out.push(v);
     };
+    if (Spagna.attiva(st)) { Spagna.verifiche(st, q, add); return out; }
     this.bagni(st, add); this.protezioni(st, q, add); this.terra(st, add); this.dotazioni(st, q, add); this.ambienti(st, add); Officina.verifiche(st, q, add);
     return out;
   },
   /* articolo e fonte di una voce qualsiasi */
   rif(v) {
     if (v.fonte) return { art: v.art, fonte: v.fonte };
-    const r = RIF.find(([re]) => re.test(v.regola));
+    const r = (Spagna.attiva() ? RIF_ES : RIF).find(([re]) => re.test(v.regola));
     return r ? { art: r[1], fonte: r[2] } : { art: "", fonte: [] };
   },
   rifHTML(v) {
-    const { art, fonte } = this.rif(v);
-    return `<div class="fonte">${art ? `<b>${/DM|CEI|DPR|D\.Lgs/.test(art) ? "" : "CEI 64-8, "}${esc(art)}</b><br>` : ""}${fonte.length ? fonte.map(k => `<a href="${esc(FONTI[k][1])}" target="_blank" rel="noopener noreferrer">${esc(FONTI[k][0])} ›</a>`).join("<br>")
+    const { art, fonte } = this.rif(v), es = Spagna.attiva(), FF = es ? FONTI_ES : FONTI;
+    return `<div class="fonte">${art ? `<b>${es ? "REBT, " : /DM|CEI|DPR|D\.Lgs/.test(art) ? "" : "CEI 64-8, "}${esc(art)}</b><br>` : ""}${fonte.length ? fonte.map(k => `<a href="${esc(FF[k][1])}" target="_blank" rel="noopener noreferrer">${esc(FF[k][0])} ›</a>`).join("<br>")
       : "⚠ Regola di buona tecnica o soglia <b>da verificare</b>: non l'ho ritrovata in una fonte pubblica affidabile."}</div>`;
   },
   /* dati che il disegno non può dire */
@@ -216,7 +217,8 @@ const CEI = {
         <div class="campo"><label>Cavo verso il dispersore</label>${sel("cd-ct", [["", "Non lo so"], ...[6, 10, 16, 25, 35, 50].map(v => [String(v), `${v} mm²`])], d.ct)}</div>
         <div class="campo"><label>Cavo ai tubi metallici</label>${sel("cd-eqp", [["", "Non lo so"], ["0.01", "Nessun tubo metallico"], ...[2.5, 4, 6, 10, 16, 25].map(v => [String(v), `${num(v, 1)} mm²`])], d.eqp)}</div></div>
       <div class="riquadro"><h4>Protezioni</h4>
-        <div class="campo"><label>Rischio fulmini calcolato (CRL)</label><input id="cd-crl" inputmode="decimal" placeholder="se lo conosci" value="${esc(d.crl ?? "")}"></div>
+        ${Spagna.attiva() ? `<div class="campo"><label>La linea che arriva in casa</label>${sel("cd-aerea", [["", "Non lo so"], ["si", "È aerea, anche solo in parte"], ["no", "È tutta interrata"]], d.aerea)}</div>
+        <div class="campo"><label>Parafulmine sull'edificio</label>${sel("cd-paraf", [["", "No"], ["si", "Sì"]], d.parafulmine)}</div>` : `<div class="campo"><label>Rischio fulmini calcolato (CRL)</label><input id="cd-crl" inputmode="decimal" placeholder="se lo conosci" value="${esc(d.crl ?? "")}"></div>`}
         ${ev ? `<div class="campo"><label>Wallbox con protezione 6 mA</label>${sel("cd-rdc", [["", "Non lo so"], ["si", "Sì"], ["no", "No"]], d.rdc)}</div>` : ""}</div>
       <div class="riquadro"><h4>C'è anche…</h4>${ALTRI_IMPIANTI.map(([k, t]) => `<label class="voce"><input type="checkbox" data-altro="${k}" ${(d.altri || []).includes(k) ? "checked" : ""}><div class="testo">${esc(t)}</div></label>`).join("")}</div>
       <div class="azioni"><button class="bottone primario" id="cd-ok">Salva e ricontrolla</button></div>`, { dopo: el => {
@@ -228,7 +230,7 @@ const CEI = {
         this.scrivi(c => {
           if (this.num(v("cd-l"))) st.mont_l_monte = this.num(v("cd-l")); else delete st.mont_l_monte;
           if (st.mont_sez || v("cd-s") !== "10") st.mont_sez = v("cd-s");
-          Object.assign(c, { icn: v("cd-icn"), ct: v("cd-ct"), eqp: v("cd-eqp"), crl: v("cd-crl"), altri });
+          Object.assign(c, { icn: v("cd-icn"), ct: v("cd-ct"), eqp: v("cd-eqp"), altri }, Spagna.attiva() ? { aerea: v("cd-aerea"), parafulmine: v("cd-paraf") } : { crl: v("cd-crl") });
           if (ev) c.rdc = v("cd-rdc");
           if (Fornitura.tri(st)) c.icn4 = v("cd-icn4");
         });
@@ -271,12 +273,12 @@ const CEI = {
   },
   /* report da mandare all'installatore o al progettista */
   report(voci) {
-    const nome = { NO: "NO", ATTENZIONE: "Attenzione", VERIFICA: "Da verificare", OK: "OK" };
-    const html = `<!doctype html><html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Verifica CEI 64-8</title>
+    const es = Spagna.attiva(), FF = es ? FONTI_ES : FONTI, titolo = es ? "Verifica REBT" : "Verifica CEI 64-8", nome = { NO: "NO", ATTENZIONE: "Attenzione", VERIFICA: "Da verificare", OK: "OK" };
+    const html = `<!doctype html><html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${titolo}</title>
 <style>body{font:14px -apple-system,Segoe UI,sans-serif;margin:24px;color:#111}h1{font-size:20px;margin:0 0 4px}table{border-collapse:collapse;width:100%;margin-top:14px}td,th{border:1px solid #999;padding:5px 6px;text-align:left;vertical-align:top}th{background:#eee}.NO{color:#c00;font-weight:700}.ATTENZIONE,.VERIFICA{color:#8a5a00;font-weight:700}.OK{color:#080;font-weight:700}</style>
-<h1>Verifica CEI 64-8</h1><div>${esc(App.rec.nome)} · ${new Date().toLocaleDateString(Lingua.loc())}</div>
-<p>Controllo indicativo fatto dall'app su documenti pubblici, non sul testo ufficiale in vigore. Non sostituisce progetto e dichiarazione di conformità (DM 37/08).</p>
-<table><tr><th>Esito</th><th>Verifica</th><th>Dove</th><th>Dettaglio</th><th>Articolo</th><th>Fonte</th></tr>${voci.map(v => { const r = this.rif(v); return `<tr><td class="${v.esito}">${nome[v.esito]}</td><td>${esc(v.regola)}</td><td>${esc(v.ogg)}</td><td>${esc(v.det)}</td><td>${esc(r.art)}</td><td>${r.fonte.length ? r.fonte.map(k => `<a href="${esc(FONTI[k][1])}">${esc(FONTI[k][0])}</a>`).join("<br>") : "da verificare"}</td></tr>`; }).join("")}</table></html>`;
-    condividi(new Blob([Traduttore.documento(html)], { type: "text/html" }), `${nomeFile(App.rec.nome)}_${nomeFile(T("Verifica CEI 64-8"))}.html`, T("Verifica CEI 64-8"));
+<h1>${titolo}</h1><div>${esc(App.rec.nome)} · ${new Date().toLocaleDateString(Lingua.loc())}</div>
+<p>${es ? "Controllo indicativo fatto dall'app sul regolamento spagnolo REBT (RD 842/2002). Non sostituisce la memoria tecnica o il progetto e il certificato di installazione." : "Controllo indicativo fatto dall'app su documenti pubblici, non sul testo ufficiale in vigore. Non sostituisce progetto e dichiarazione di conformità (DM 37/08)."}</p>
+<table><tr><th>Esito</th><th>Verifica</th><th>Dove</th><th>Dettaglio</th><th>Articolo</th><th>Fonte</th></tr>${voci.map(v => { const r = this.rif(v); return `<tr><td class="${v.esito}">${nome[v.esito]}</td><td>${esc(v.regola)}</td><td>${esc(v.ogg)}</td><td>${esc(v.det)}</td><td>${esc(r.art)}</td><td>${r.fonte.length ? r.fonte.map(k => `<a href="${esc(FF[k][1])}">${esc(FF[k][0])}</a>`).join("<br>") : "da verificare"}</td></tr>`; }).join("")}</table></html>`;
+    condividi(new Blob([Traduttore.documento(html)], { type: "text/html" }), `${nomeFile(App.rec.nome)}_${nomeFile(T(titolo))}.html`, T(titolo));
   },
 };

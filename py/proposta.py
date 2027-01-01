@@ -11,6 +11,7 @@ tutto si annulla con Ctrl+Z (tranne i circuiti creati, che restano nell'elenco d
 import re
 
 import lingua
+import spagna
 from modello import (CIRCUITI_SPECIALI, CIRCUITI_TIPICI, S_PX, TIPI, bordo_poligono, categoria, centro_poligono, man,
                      nel_poligono)
 
@@ -36,11 +37,13 @@ PAROLE_CIRCUITO = (
 )
 
 
-def circuito_tipico(tipo, locale, descrizione=""):
+def circuito_tipico(tipo, locale, descrizione="", z=0.3):
     """Descrizione del circuito tipico (CIRCUITI_TIPICI) per un punto; None = nessun circuito (segnali)."""
     cat = categoria(tipo)
     if cat == "S":
         return None
+    if lingua.PAESE == "ES":
+        return spagna.circuito(tipo, cat, z or 0, lambda pp: _ha(descrizione, pp), lambda pp: _ha(locale, pp))
     if tipo in ("PD", "AUX"):
         for parole, circ in PAROLE_CIRCUITO:
             if _ha(descrizione, parole):
@@ -65,6 +68,8 @@ DA_SOLI = ("Piano induzione", "Ricarica auto (wallbox)", "Boiler / scaldabagno")
 
 def _pieno(db, cid, desc, tipo):
     dentro = [p["tipo"] for p in db.punti.values() if p["circuito"] == cid and p["tipo"] != "PU"]
+    if lingua.PAESE == "ES":
+        return len(dentro) >= spagna.MASSIMI.get(desc, 99)
     if desc in DA_SOLI:
         return bool(dentro)
     return tipo in ("P", "PD") and sum(t in ("P", "PD") for t in dentro) >= PRESE_MAX
@@ -73,7 +78,7 @@ def _pieno(db, cid, desc, tipo):
 def trova_o_crea_circuito(db, desc, report, tipo=""):
     """Id del circuito con quella descrizione dove c'è ancora posto («Prese zona giorno», «Prese zona giorno 2»…); se manca
     lo crea (salvato subito nel progetto)."""
-    nomi = {desc.lower(), lingua.NOMI.get(desc, desc).lower()}      # creato con l'app in italiano o in inglese
+    nomi = {n.lower() for n in lingua.nomi(desc)}      # creato con l'app in una qualsiasi delle sue lingue
     simili = {}
     for cid, c in db.circuiti.items():
         m = re.match(r"(.*?)(?: (\d{1,2}))?$", (c["desc"] or "").strip().lower())
@@ -83,7 +88,7 @@ def trova_o_crea_circuito(db, desc, report, tipo=""):
     if libero:
         return libero
     num = f" {max(simili.values()) + 1}" if simili else ""
-    riga = next((lingua.t(c[0]) + num,) + tuple(c[1:]) for c in CIRCUITI_TIPICI + CIRCUITI_SPECIALI if c[0] == desc)
+    riga = next((lingua.t(c[0]) + num,) + tuple(c[1:]) for c in (spagna.CIRCUITI if lingua.PAESE == "ES" else CIRCUITI_TIPICI + CIRCUITI_SPECIALI) if c[0] == desc)
     k = 1
     while f"C{k:02d}" in db.circuiti:
         k += 1
@@ -176,7 +181,7 @@ def circuiti_punti(db, report):
     for p in db.punti.values():
         if p["tipo"] == "PU" or p["circuito"] in db.circuiti or (p["circuito"] == "-" and categoria(p["tipo"]) == "S"):
             continue
-        desc = circuito_tipico(p["tipo"], p["locale"], p.get("descrizione", ""))
+        desc = circuito_tipico(p["tipo"], p["locale"], p.get("descrizione", ""), p.get("z"))
         if desc is None:
             p["circuito"] = "-"
             continue

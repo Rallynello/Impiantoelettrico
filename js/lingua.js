@@ -1,19 +1,24 @@
-/* Lingua dell'app. I testi nel codice restano in italiano; js/en.js dà la traduzione di ognuno e qui si applica a tutto
-   quello che compare: pagina, disegni su canvas, documenti. Nelle voci di en.js «{}» sta per un pezzo variabile.
+/* Lingua dell'app. I testi nel codice restano in italiano; js/en.js, es.js, fr.js e de.js danno la traduzione di ognuno e qui si
+   applica a tutto quello che compare: pagina, disegni su canvas, documenti. Nelle voci «{}» sta per un pezzo variabile.
+   Un testo nuovo va aggiunto in tutti i dizionari (la prova «dizionari» lo controlla); dove manca si vede l'inglese.
    Va caricato per primo: contiene anche Mem (memoria del telefono), usata da tutti. */
 const Mem = {
   get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
   set(k, v) { try { localStorage.setItem(k, String(v)); } catch (e) { /* modalità privata */ } },
 };
 const CHIAVI = { avvertenze: "ie-avvertenze-1", backup: "ie-ultimo-backup", primo: "ie-primo-uso", home: "ie-consiglio-home", lingua: "ie-lingua", paese: "ie-paese", modo: "ie-modo" };
-const LINGUE = { it: "Italiano", en: "English" };
+const LINGUE = { it: "Italiano", en: "English", es: "Español", fr: "Français", de: "Deutsch" };
 
 const Lingua = {
   /* chi usava già l'app resta in italiano; chi arriva ora ha la lingua del telefono */
-  att: LINGUE[Mem.get(CHIAVI.lingua)] ? Mem.get(CHIAVI.lingua) : Mem.get(CHIAVI.avvertenze) || /^it/i.test(navigator.language || "") ? "it" : "en",
-  loc() { return this.att === "en" ? "en-GB" : "it-IT"; },
+  att: LINGUE[Mem.get(CHIAVI.lingua)] ? Mem.get(CHIAVI.lingua) : Mem.get(CHIAVI.avvertenze) || /^it/i.test(navigator.language || "") ? "it" : (/^(es|fr|de)/i.exec(navigator.language || "") || ["en"])[0].toLowerCase(),
+  loc() { return { en: "en-GB", es: "es-ES", fr: "fr-FR", de: "de-DE" }[this.att] || "it-IT"; },
   imposta(l) { Mem.set(CHIAVI.lingua, l); location.reload(); },
-  diz() { return this.att === "en" && typeof DIZ_EN !== "undefined" ? DIZ_EN : null; },
+  _diz: {},
+  diz(l = this.att) {
+    if (l === "it" || typeof DIZ_EN === "undefined") return null;
+    return (this._diz[l] ||= l === "es" ? { ...DIZ_EN, ...DIZ_ES } : l === "fr" ? { ...DIZ_EN, ...DIZ_FR } : l === "de" ? { ...DIZ_EN, ...DIZ_DE } : DIZ_EN);
+  },
   _memo: new Map(), _mod: null, mancano: new Set(),
   modelli() {
     if (this._mod) return this._mod;
@@ -65,22 +70,55 @@ const Lingua = {
       if (corto !== null) return corto;
     }
     if (prof === 0 && /[A-Za-zÀ-ú]{3}/.test(x)) this.mancano.add(x);   // lo legge la prova automatica
-    return x.replace(/(\d),(\d{1,2})(?!\d)/g, "$1.$2");
+    return this.att === "en" ? x.replace(/(\d),(\d{1,2})(?!\d)/g, "$1.$2") : x;
   },
 };
 const T = s => Lingua.t(s);
-/* stanze e apparecchi si riconoscono dal nome, che qui è cercato in italiano: a un nome inglese si aggiunge la parola
-   italiana. La stessa tabella va al motore Python (py/lingua.py). */
-const PAROLE_EN = [["kitchenette", "angolo cottura"], ["kitchen", "cucina"], ["laundry", "lavanderia"], ["toilet|cloakroom", "wc"], ["bathroom|shower|en-suite", "bagno"],
+/* stanze e apparecchi si riconoscono dal nome, che qui è cercato in italiano: a un nome straniero si aggiunge la parola
+   italiana. Valgono sempre tutte le lingue, perché un progetto può passare di mano. La stessa tabella va al motore
+   Python (py/lingua.py), quindi solo espressioni che capiscono tutti e due. */
+const PAROLE = [
+  // inglese
+  ["kitchenette", "angolo cottura"], ["kitchen", "cucina"], ["laundry", "lavanderia"], ["toilet|cloakroom", "wc"], ["bathroom|shower|en-suite", "bagno"],
   ["hallway|hall|corridor|entrance|landing", "corridoio"], ["storage|store ?room|closet|wardrobe|pantry|larder", "ripostiglio"], ["utility room", "locale tecnico"],
   ["cellar|basement|attic|loft", "cantina"], ["outdoors?|outside|balcony|terrace|garden|porch|patio", "esterno"], ["bedroom|nursery", "camera"],
   ["living room|lounge|sitting room|dining room", "soggiorno"], ["study|office", "studio"], ["oven", "forno"], ["dishwasher", "lavastoviglie"],
   ["fridge|refrigerator|freezer", "frigorifero congelatore"], ["washing machine", "lavatrice"], ["dryer", "asciugatrice"], ["water heater", "boiler scaldabagno"],
   ["(?:car|ev) charg(?:ing|er)|charging station", "wallbox ricarica auto"], ["gate", "cancello"], ["garage door", "basculante"], ["irrigation", "irrigazione"],
-  ["submersible pump|well pump|well", "pompa sommersa"], ["cooker hood|hood", "cappa"], ["towel (?:rail|warmer)", "scaldasalviette"], ["ventilation", "ventilazione"], ["thermostat", "termostato"]];
-const inItaliano = s => PAROLE_EN.reduce((r, [en, it]) => (new RegExp("\\b(" + en + ")\\b", "i").test(s || "") ? r + " " + it : r), String(s || ""));
+  ["submersible pump|well pump|well", "pompa sommersa"], ["cooker hood|hood", "cappa"], ["towel (?:rail|warmer)", "scaldasalviette"], ["ventilation", "ventilazione"], ["thermostat", "termostato"],
+  // spagnolo
+  ["cocina americana", "angolo cottura"], ["cocina", "cucina"], ["lavadero|cuarto de lavado", "lavanderia"], ["aseo|inodoro", "wc"], ["baños?|cuarto de baño|ducha", "bagno"],
+  ["pasillo|recibidor|vestíbulo|vestibulo|distribuidor|entrada|hall", "corridoio"], ["trastero|despensa|vestidor|armario|almacén|almacen", "ripostiglio"], ["cuarto técnico|sala de máquinas|cuarto de instalaciones", "locale tecnico"],
+  ["sótano|sotano|desván|desvan|bodega|buhardilla", "cantina"], ["exterior|exteriores|terraza|balcón|balcon|jardín|jardin|porche", "esterno"], ["dormitorio|habitación|habitacion|cuarto de los niños", "camera"],
+  ["salón|salon|comedor|sala de estar|cuarto de estar", "soggiorno"], ["despacho|estudio|oficina", "studio"], ["garaje|cochera", "garage"], ["horno", "forno"], ["placa de cocción|vitrocerámica", "piano cottura"], ["lavavajillas", "lavastoviglie"],
+  ["frigorífico|frigorifico|nevera|congelador", "frigorifero congelatore"], ["lavadora", "lavatrice"], ["secadora", "asciugatrice"], ["termo(?: eléctrico)?|calentador", "boiler scaldabagno"],
+  ["(?:cargador|carga|recarga|punto de recarga)(?: del?)? (?:coche|auto|vehículo|ve)(?: eléctrico)?", "wallbox ricarica auto"], ["puerta del garaje", "basculante"], ["cancela|puerta corredera exterior|verja", "cancello"], ["riego", "irrigazione"],
+  ["bomba sumergible|bomba de pozo|pozo", "pompa sommersa"], ["campana(?: extractora)?", "cappa"], ["toallero", "scaldasalviette"], ["ventilación", "ventilazione"], ["termostato", "termostato"],
+  // francese
+  ["coin cuisine|cuisine ouverte", "angolo cottura"], ["cuisine", "cucina"], ["buanderie", "lavanderia"], ["toilettes", "wc"], ["salle de bains?|salle d['’]eau|douche", "bagno"],
+  ["couloir|entrée|dégagement|palier", "corridoio"], ["cellier|débarras|placard|rangement", "ripostiglio"], ["local technique", "locale tecnico"],
+  ["cave|sous-sol|grenier|combles", "cantina"], ["extérieur|terrasse|balcon|jardin|véranda", "esterno"], ["chambre", "camera"],
+  ["séjour|salon|salle à manger", "soggiorno"], ["bureau", "studio"], ["four", "forno"], ["plaque(?: de cuisson)?", "piano cottura"], ["lave-vaisselle", "lavastoviglie"],
+  ["réfrigérateur|congélateur", "frigorifero congelatore"], ["lave-linge|machine à laver", "lavatrice"], ["sèche-linge", "asciugatrice"], ["chauffe-eau|ballon d['’]eau chaude", "boiler scaldabagno"],
+  ["(?:borne de recharge|recharge|borne)(?: (?:de la |du |pour )?(?:voiture|véhicule|ve))?(?: électrique)?", "wallbox ricarica auto"], ["porte de garage", "basculante"], ["portail", "cancello"], ["arrosage", "irrigazione"],
+  ["pompe immergée|pompe de puits|puits", "pompa sommersa"], ["hotte", "cappa"], ["sèche-serviettes", "scaldasalviette"], ["vmc", "ventilazione"],
+  // tedesco: le parole si attaccano, quindi vale anche la fine di una parola più lunga
+  ["kochnische", "angolo cottura"], ["[a-zäöüß]*küche", "cucina"], ["waschküche|hauswirtschaftsraum|waschraum", "lavanderia"], ["[a-zäöüß]*toilette", "wc"], ["[a-zäöüß]*(?:bad|badezimmer|dusche)", "bagno"],
+  ["[a-zäöüß]*(?:flur|diele|eingang)|treppenhaus", "corridoio"], ["abstellraum|abstellkammer|speisekammer|ankleide|vorratsraum", "ripostiglio"], ["technikraum|hausanschlussraum", "locale tecnico"],
+  ["[a-zäöüß]*(?:keller|dachboden)", "cantina"], ["außen[a-zäöüß]*|balkon|terrasse|garten|loggia", "esterno"], ["schlafzimmer|kinderzimmer|gästezimmer", "camera"],
+  ["wohnzimmer|esszimmer|wohn-esszimmer|wohnbereich", "soggiorno"], ["büro|arbeitszimmer", "studio"], ["[a-zäöüß]*garage", "garage"], ["backofen|ofen", "forno"], ["kochfeld", "piano cottura"], ["geschirrspüler|spülmaschine", "lavastoviglie"],
+  ["kühlschrank|gefrierschrank|gefriertruhe", "frigorifero congelatore"], ["waschmaschine", "lavatrice"], ["wäschetrockner|trockner", "asciugatrice"], ["warmwasserspeicher|boiler|warmwasserbereiter", "boiler scaldabagno"],
+  ["ladestation|wandladestation|autoladung|auto laden", "wallbox ricarica auto"], ["garagentor", "basculante"], ["hoftor|einfahrtstor|tor", "cancello"], ["bewässerung|gartenbewässerung", "irrigazione"],
+  ["tauchpumpe|brunnenpumpe|brunnen", "pompa sommersa"], ["dunstabzug(?:shaube)?|dunstabzugshaube", "cappa"], ["handtuchheizkörper", "scaldasalviette"], ["[a-zäöüß]*lüftung", "ventilazione"], ["[a-zäöüß]*thermostat", "termostato"],
+];
+const PAROLE_RE = PAROLE.map(([x, it]) => [new RegExp("(?<![a-zà-ÿ])(?:" + x + ")(?![a-zà-ÿ])", "i"), it]);
+const inItaliano = s => PAROLE_RE.reduce((r, [re, it]) => (re.test(s || "") ? r + " " + it : r), String(s || ""));
+/* i nomi dei circuiti proposti da «Calcola», nelle altre lingue: cambiando lingua non si fanno doppioni */
+const CIRCUITI_LINGUE = {};
 /* quello che serve al motore per scrivere Excel, tavole ed etichette nella lingua e per il Paese scelti */
-const perMotore = () => JSON.stringify({ lingua: Lingua.att, diz: typeof DIZ_EN !== "undefined" ? DIZ_EN : {}, parole: PAROLE_EN, paese: Paese.codice(), presa: Paese.dati().presa });
+const perMotore = () => JSON.stringify({ lingua: Lingua.att, diz: Lingua.diz() || (typeof DIZ_EN !== "undefined" ? DIZ_EN : {}), parole: PAROLE, circuiti: CIRCUITI_LINGUE, paese: Paese.codice(), presa: Paese.dati().presa });
+/* spagnolo, francese e tedesco si scaricano solo se servono */
+if (["es", "fr", "de"].includes(Lingua.att)) document.write(`<script src="js/${Lingua.att}.js"><\/script>`);
 /* testo da mostrare: prima i nomi del Paese (spine, cavi), poi la lingua */
 const mostrato = s => T(typeof Paese !== "undefined" ? Paese.testo(s) : s);
 const daTradurre = () => !!Lingua.diz() || (typeof Paese !== "undefined" && !Paese.italia());

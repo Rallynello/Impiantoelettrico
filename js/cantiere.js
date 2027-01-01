@@ -57,7 +57,7 @@ function progressoCantiere() {
 }
 
 function schedaCantiere(k, resta = false) {   // resta: dopo una scelta nell'elenco si rimane alla stessa altezza
-  if (k === "collaudo" && !Paese.italia()) k = "mappa";
+  if (k === "collaudo" && !Paese.verificato()) k = "mappa";
   Cantiere.scheda = k;
   document.querySelectorAll("#c-schede button").forEach(b => b.classList.toggle("attivo", b.dataset.k === k));
   $("#c-mappa").classList.toggle("nascosto", k !== "mappa");
@@ -395,7 +395,7 @@ function mostraEtichetta(t) {
 
 /* ---------- collaudo: le prove da fare prima di dare tensione (CEI 64-8 parte 6), salvate sul telefono ---------- */
 const PROVE = [["pe", "Continuità PE"], ["pol", "Polarità"], ["fun", "Funziona"]];
-const ISO_MIN = 1;       // MΩ a 500 V per circuiti fino a 500 V
+const isoMin = () => (Spagna.attiva() ? Spagna.isoMin : 1);       // MΩ a 500 V per circuiti fino a 500 V
 const Collaudo = {
   d() { return App.rec.collaudo || (App.rec.collaudo = { circ: {}, diff: {}, re: "", chi: "", data: "" }); },
   async salva() { await salvaRec(); },
@@ -444,8 +444,8 @@ const Collaudo = {
   esitoCirc(c) {
     const r = this.d().circ[c] || {};
     const iso = parseFloat(String(r.iso || "").replace(",", "."));
-    const ok = PROVE.every(([k]) => r[k]) && iso >= ISO_MIN;
-    const male = r.iso !== undefined && r.iso !== "" && !(iso >= ISO_MIN);
+    const ok = PROVE.every(([k]) => r[k]) && iso >= isoMin();
+    const male = r.iso !== undefined && r.iso !== "" && !(iso >= isoMin());
     return male ? "ko" : ok ? "ok" : PROVE.some(([k]) => r[k]) || r.iso ? "meta" : "no";
   },
   conteggio() {
@@ -475,7 +475,7 @@ function paginaCollaudo() {
       <p class="descr" style="padding:0 14px">Deve essere al massimo <b>${reMax} Ω</b> (${perche}). Consigliato comunque sotto 100 Ω. ${re > reMax ? "<b style='color:var(--rosso,#D93A3A)'>Valore troppo alto: migliora il dispersore o usa differenziali più sensibili.</b>" : ""}</p>
       ${lt.senza.length ? `<div class="avviso errore" style="margin:0 14px 12px">${esc(lt.senza.join(", "))} senza differenziale: con l'impianto di terra (sistema TT) la protezione dalla scossa non c'è. Aggiungi un differenziale nel quadro.</div>` : ""}</div>
     <div class="riquadro"><h4>2 · Circuiti <span class="conta">a tensione staccata</span></h4>
-      <p class="descr" style="padding:0 14px">Per ogni circuito: continuità del filo di terra fino a ogni presa, isolamento fase/neutro verso terra (almeno ${ISO_MIN} MΩ), fase sul morsetto giusto, e alla fine prova di funzionamento.</p>
+      <p class="descr" style="padding:0 14px">Per ogni circuito: continuità del filo di terra fino a ogni presa, isolamento fase/neutro verso terra (almeno ${num(isoMin(), 1)} MΩ), fase sul morsetto giusto, e alla fine prova di funzionamento.</p>
       ${App.st.circuiti.map(c => {
         const r = d.circ[c.id] || {};
         return `<div class="voce co-circ" data-c="${esc(c.id)}"><div class="testo"><b>${esc(c.id)}</b> ${esc(c.descrizione || "")} ${badge(Collaudo.esitoCirc(c.id))}
@@ -530,7 +530,7 @@ td,th{border:1px solid #999;padding:5px 6px;text-align:left}th{background:#eee}.
 <h2>Esito</h2><p>Prove superate ${n.fatti} su ${n.tot}${n.ko ? ` — <span class="ko">${n.ko} non superate</span>` : ""}.</p>
 <h2>Impianto di terra</h2><table><tr><th>Resistenza di terra R<sub>E</sub></th><th>Limite</th><th>Esito</th></tr>
 <tr><td>${esc(d.re || "—")} Ω</td><td>≤ ${reMax} Ω</td><td>${d.re ? (parseFloat(String(d.re).replace(",", ".")) <= reMax && !lt.senza.length ? '<span class="ok">OK</span>' : '<span class="ko">NO</span>') : "—"}</td></tr></table>
-<h2>Circuiti</h2><table><tr><th>Circuito</th><th>Continuità PE</th><th>Isolamento (≥ ${ISO_MIN} MΩ)</th><th>Polarità</th><th>Funzionamento</th><th>Esito</th></tr>
+<h2>Circuiti</h2><table><tr><th>Circuito</th><th>Continuità PE</th><th>Isolamento (≥ ${num(isoMin(), 1)} MΩ)</th><th>Polarità</th><th>Funzionamento</th><th>Esito</th></tr>
 ${App.st.circuiti.map(c => { const r = d.circ[c.id] || {}, e = Collaudo.esitoCirc(c.id);
   return `<tr><td>${esc(c.id)} ${esc(c.descrizione || "")}</td><td>${si(r.pe)}</td><td>${esc(r.iso ? r.iso + " MΩ" : "—")}</td><td>${si(r.pol)}</td><td>${si(r.fun)}</td><td>${e === "ok" ? '<span class="ok">OK</span>' : e === "ko" ? '<span class="ko">NO</span>' : "da fare"}</td></tr>`; }).join("")}</table>
 <h2>Differenziali</h2><table><tr><th>Dispositivo</th><th>Dati</th><th>Prova</th></tr>

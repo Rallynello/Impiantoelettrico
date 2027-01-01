@@ -30,7 +30,7 @@ def imposta_lingua(dati):
     """Lingua, dizionario e Paese scelti nell'app (perMotore() in js/lingua.js)."""
     import lingua
     d = json.loads(dati or "{}")
-    lingua.imposta(d.get("diz"), d.get("paese"), d.get("presa"), d.get("lingua") or "it", d.get("parole"))
+    lingua.imposta(d.get("diz"), d.get("paese"), d.get("presa"), d.get("lingua") or "it", d.get("parole"), d.get("circuiti"))
 
 
 def _tradotto(folder):

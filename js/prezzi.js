@@ -125,8 +125,8 @@ const Spesa = {
       v.qta++; v.testoQta = `${v.qta} pz`; m.set(k, v);
     }
     const ce = Quadro.centralino(q);
-    if (it) out.push({ gruppo: "Quadro elettrico", voci: [pezzi(ce.chiave, ce.nome, "", 1, ce.base), ...m.values()] });
-    if (it) out.push({ gruppo: "Accessori del quadro", voci: Accessori.voci(q).filter(v => v.qta > 0).map(v => ({ k: v.chiave, chiave: v.chiave, nome: v.nome, sotto: "", unita: v.unita, qta: v.qta, base: v.base, testoQta: `${num(v.qta)} ${v.unita}` })) });
+    if (Paese.verificato()) out.push({ gruppo: "Quadro elettrico", voci: [pezzi(ce.chiave, ce.nome, "", 1, ce.base), ...m.values()] });
+    if (Paese.verificato()) out.push({ gruppo: "Accessori del quadro", voci: Accessori.voci(q).filter(v => v.qta > 0).map(v => ({ k: v.chiave, chiave: v.chiave, nome: v.nome, sotto: "", unita: v.unita, qta: v.qta, base: v.base, testoQta: `${num(v.qta)} ${v.unita}` })) });
     for (const g of out) { for (const v of g.voci) { const col = (v.k.split("#")[1] || ""); v.colFonte = col; v.fonte = it ? Listino.di(v.chiave, col) : null; if (v.fonte) v.base = v.fonte.prezzo; if (!it) v.base = 0; v.prezzo = Prezzi.di(v.chiave, v.base); v.totale = v.prezzo * v.qta; } g.totale = g.voci.reduce((s, v) => s + v.totale, 0); }
     return out.filter(g => g.voci.length);
   },
@@ -144,7 +144,7 @@ const Spesa = {
     const scelta = (k, voci) => `<div class="segmenti piccoli" data-acq="${k}" style="margin:0 14px 8px">${voci.map(([v, t]) => `<button data-v="${v}" class="${acq[k] === v ? "attivo" : ""}">${t}</button>`).join("")}</div>`;
     const it = Paese.italia(), altrove = acq.negozio ? gg.flatMap(g => g.voci).filter(v => v.fonte && !Prezzi.mio(v.chiave) && v.fonte.negozio !== acq.negozio).length : 0;
     return `${it ? "" : Paese.avviso()}<div class="totale-spesa"><div><small>Totale materiali</small><b>${euro(tot)}</b></div><div><small>Ancora da comprare</small><b>${euro(tot - spuntato)}</b></div></div>
-      <p class="descr">${it ? "Spunta quello che hai già. Tocca un prezzo per vedere da dove viene, aprire il prodotto o mettere il tuo." : "Spunta quello che hai già. Per questo Paese non ho prezzi: tocca «＋ prezzo» e scrivi quello del tuo negozio. Scatole e placche sono nel formato italiano: prendi quelle equivalenti del posto. Il quadro non è compreso."}</p>
+      <p class="descr">${it ? "Spunta quello che hai già. Tocca un prezzo per vedere da dove viene, aprire il prodotto o mettere il tuo." : "Spunta quello che hai già. Per questo Paese non ho prezzi: tocca «＋ prezzo» e scrivi quello del tuo negozio. Scatole e placche sono nel formato italiano: prendi quelle equivalenti del posto. Il quadro non è compreso." .replace(Paese.verificato() ? " Il quadro non è compreso." : "\0", "")}</p>
       ${it ? `<div class="riquadro"><h4>Negozio</h4>${scelta("negozio", [["", "Il più basso"], ...NEGOZI.map(n => [n, n])])}<p class="descr">${this.confronto(gg)}${altrove ? ` ${altrove} articoli non li ho trovati da ${acq.negozio}: per quelli vedi il prezzo dell'altro negozio.` : ""}</p></div>` : ""}
       ${it && dubbi.length ? `<div class="avviso">⚠ ${dubbi.length} prezzi sono <b>da verificare</b> (${euro(euroDubbi)} del totale): sono stime, non li ho trovati su Tecnomat o Leroy Merlin.</div>` : ""}${campoCerca("Cerca nella lista: 2,5, corrugato, placca…")}
       ${gg.map(g => `<div class="riquadro"><h4>${esc(g.gruppo)} <span class="conta">${euro(g.totale)}</span></h4>

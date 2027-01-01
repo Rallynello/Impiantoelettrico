@@ -220,7 +220,7 @@ async function home() {
     const n = r.stato.punti.length, s = r.stato.locali.length;
     const data = new Date(r.aggiornato).toLocaleDateString(Lingua.loc(), { day: "numeric", month: "short" });
     b.innerHTML = `<div class="anteprima">${r.anteprima ? "" : "🏠"}</div>
-      <div class="info"><b data-originale>${esc(r.nome)}</b><small>${s} stanze · ${n} punti ·${Paese.italia(r.stato) ? "" : ` ${esc(Paese.dati(r.stato).nome)} ·`} ${r.stato.sistema === "stella" ? "domotico" : "tradizionale"} · ${data}</small></div>
+      <div class="info"><b data-originale>${esc(r.nome)}</b><small>${Piani.piu(r.stato) ? `${r.stato.piani.length} piani · ` : ""}${s} stanze · ${n} punti ·${Paese.italia(r.stato) ? "" : ` ${esc(Paese.dati(r.stato).nome)} ·`} ${r.stato.sistema === "stella" ? "domotico" : "tradizionale"} · ${data}</small></div>
       <span class="altro" data-menu>⋯</span>`;
     if (r.anteprima) b.querySelector(".anteprima").style.backgroundImage = `url(${URL.createObjectURL(r.anteprima)})`;
     b.onclick = e => (e.target.dataset.menu !== undefined ? menuProgetto(r) : apri(r.id));
@@ -436,12 +436,12 @@ async function nuovoDaPiantina(img, pxm, nome, sistema) {
 }
 /* ---------- piantina di un progetto già aperto: scala da correggere, sostituzione o aggiunta ---------- */
 function menuPiantina() {
-  const st = App.st, vuoto = !st.locali.length && !st.punti.length;
+  const st = App.st, qui = Piani.vista(st), vuoto = !qui.locali.length && !qui.punti.length;
   foglio(`<h3>🖼 Piantina</h3><div class="lista">
     ${st._img ? `<button class="bottone" data-a="stanze">✨ Riconosci le stanze</button><button class="bottone" data-a="scala">📏 Correggi la scala</button>` : ""}
     <button class="bottone" data-a="nuova" ${vuoto ? "" : "disabled"}>${st._img ? "🔄 Cambia piantina" : "🖼 Usa una foto o un PDF"}</button></div>
     ${st._img ? `<p class="descr" style="margin-top:12px">«Correggi la scala» serve se le misure non tornano: rimisuri un muro e tutto il disegno (stanze, punti, scatole) si adatta.</p>` : ""}
-    ${vuoto ? "" : `<p class="descr">La piantina si cambia solo a progetto vuoto, per non spostare quello che hai già disegnato.</p>`}`, {
+    ${vuoto ? "" : `<p class="descr">La piantina si cambia solo quando il foglio è vuoto, per non spostare quello che hai già disegnato.</p>`}`, {
     dopo: el => el.querySelectorAll("[data-a]").forEach(b => b.onclick = () => {
       chiudiFoglio();
       if (b.dataset.a === "stanze") Riconoscimento.avvia();
@@ -452,25 +452,29 @@ function menuPiantina() {
 async function sostituisciPiantina(img, pxm) {
   const { W, H, blob } = await immagineInScala(img, S_PX / pxm);
   const st = App.st;
-  st.larg = (W - 2 * M) / S_PX; st.alt = (H - 2 * M) / S_PX;
-  st.scatole.forEach((q, i) => { q.x = Math.round(W / 2); q.y = Math.round(H / 2 + i * S_PX * 0.8); });
+  const n = Piani.att(st), X = Piani.off(n) + Math.round(W / 2);
+  Object.assign(Piani.foglio(st, n), { larg: (W - 2 * M) / S_PX, alt: (H - 2 * M) / S_PX });
+  Piani.vista(st).scatole.forEach((q, i) => { q.x = X; q.y = Math.round(H / 2 + i * S_PX * 0.8); });
+  if (Piani.piu(st)) { Object.assign(Piani.salita(st, n), { x: X - Math.round(S_PX / 2), y: Math.round(H / 2) }); Piani.rifaiSalite(st); }
   await cambiaImmagine(blob);
   Riconoscimento.avvia();
 }
 async function riscala(f) {
   if (Math.abs(f - 1) < 0.01) return toast("La scala era già giusta");
   const st = App.st, { W, H, blob } = await immagineInScala(st._img, f);
-  const r = v => Math.round(v * f * 10) / 10;
-  for (const l of st.locali) { for (const k of ["x0", "y0", "x1", "y1"]) l[k] = r(l[k]); if (l.pt) l.pt = l.pt.map(q => q.map(r)); }
-  for (const o of [...st.punti, ...st.scatole, ...(st.sanitari || []), ...(st.aperture || [])]) { o.x = r(o.x); o.y = r(o.y); }
-  for (const d of st.dorsali) if (Array.isArray(d.mid)) d.mid = d.mid.map(q => (Array.isArray(q) ? q.map(r) : q && typeof q === "object" ? { ...q, x: r(q.x), y: r(q.y) } : q));
-  st.larg = (W - 2 * M) / S_PX; st.alt = (H - 2 * M) / S_PX;
+  const n = Piani.att(st), x0 = Piani.off(n), qui = Piani.vista(st);   // cambia solo il piano mostrato
+  const r = v => Math.round(v * f * 10) / 10, rx = v => (Piani.di(v) === n ? +(x0 + r(v - x0)).toFixed(1) : v), rq = q => (Piani.di(q[0]) === n ? [rx(q[0]), r(q[1])] : q);
+  for (const l of qui.locali) { for (const k of ["x0", "x1"]) l[k] = rx(l[k]); for (const k of ["y0", "y1"]) l[k] = r(l[k]); if (l.pt) l.pt = l.pt.map(rq); }
+  for (const o of [...qui.punti, ...qui.scatole, ...(qui.sanitari || []), ...(qui.aperture || []), ...(Piani.piu(st) ? [Piani.salita(st, n)] : [])]) { o.x = rx(o.x); o.y = r(o.y); }
+  for (const d of st.dorsali) if (Array.isArray(d.mid)) d.mid = d.mid.map(q => (Array.isArray(q) ? rq(q) : q && typeof q === "object" ? { ...q, x: rx(q.x), y: r(q.y) } : q));
+  Object.assign(Piani.foglio(st, n), { larg: (W - 2 * M) / S_PX, alt: (H - 2 * M) / S_PX });
   await cambiaImmagine(blob);
   toast(`Scala corretta (${f > 1 ? "+" : ""}${num((f - 1) * 100, 1)}%): rifai Calcola`, 3500);
 }
 async function cambiaImmagine(blob) {
-  App.rec.piantina = blob;
-  App.st._img = await caricaImmagine(blob);
+  const n = Piani.att(App.st);
+  if (n) App.rec.piantine = { ...(App.rec.piantine || {}), [n]: blob }; else App.rec.piantina = blob;
+  App.st._img = (App.st._imgs ||= {})[n] = await caricaImmagine(blob);
   App.rec.anteprima = null;
   await salvaOra();
   App.editor.carica(App.st);   // ricomincia anche annulla/ripeti: l'immagine non si annulla
@@ -484,6 +488,7 @@ function primiPassi() {
       <li><b>Sposta il quadro</b> (rettangolo giallo) dove sarà davvero.</li>
       <li>Metti <b>luci</b> e <b>prese</b> toccando la piantina.</li>
       <li><b>Interruttore</b>: mettilo vicino alla porta, poi tocca le luci che accende.</li>
+      <li>Casa su <b>più piani</b>? Aggiungili da <b>⋯</b>, <b>Piani della casa</b>.</li>
       <li>Premi <b>Calcola</b>: aggiungo io scatole, circuiti e ciò che manca, poi calcolo tubi, cavi e materiali.</li>
     </ol>
     <div class="azioni"><button class="bottone" onclick="chiudiFoglio();Guida.inizia()">Guidami passo passo</button><button class="bottone primario" onclick="chiudiFoglio()">Iniziamo</button></div>`);
@@ -618,7 +623,7 @@ async function apri(id) {
   Salvataggio.nascondi();
   const st = copia(rec.stato);
   st.id = rec.id;
-  if (rec.piantina) st._img = await caricaImmagine(rec.piantina);
+  await Piani.carica(rec, st);
   App.st = st;
   $("#e-nome").textContent = rec.nome;
   mostra("editor");
@@ -644,13 +649,14 @@ async function apri(id) {
   altroScelto = null;
   costruisciStrumenti();
   scegliStrumento("sel");
-  aggiornaBarra();
+  aggiornaBarra(); Piani.barra();
   App.ris = await Archivio.leggiRisultati(id);
   if (typeof Guida !== "undefined") Guida.aggiorna();
 }
 function aggiornaBarra() {
   $("#e-annulla").disabled = !App.editor.undo.length;
   $("#e-ripeti").disabled = !App.editor.redo.length;
+  Piani.barra();
 }
 function salvaPresto() {
   App.daSalvare = true; App.modifiche = (App.modifiche || 0) + 1;
@@ -661,7 +667,7 @@ function salvaPresto() {
 async function salvaOra() {
   clearTimeout(App.timerSalva);
   if (!App.rec || !App.st) return true;
-  const { _img, ...dati } = App.st;
+  const dati = Piani.puro(App.st);
   App.rec.stato = copia(dati);
   return salvaRec();
 }
@@ -713,7 +719,7 @@ const Salvataggio = {
     dimenticaBozza(); apri(App.rec.id);
   },
   async copia() {
-    const { _img, ...dati } = App.st, id = uid(), nome = App.rec.nome + T(" (copia)");
+    const dati = Piani.puro(App.st), id = uid(), nome = App.rec.nome + T(" (copia)");
     try {
       await Archivio.salva({ ...App.rec, id, nome, aggiornato: Date.now(), stato: { ...copia(dati), id, nome } });
       if (App.ris) await Archivio.salvaRisultati({ ...App.ris, id });
@@ -740,7 +746,7 @@ const CHIAVE_BOZZA = "ie-bozza";
 function dimenticaBozza() { try { localStorage.removeItem(CHIAVE_BOZZA); } catch (e) { /* modalità privata */ } }
 function salvaChiusura() {
   if (!App.rec || !App.st || !App.daSalvare) return;
-  const { _img, ...stato } = App.st;
+  const stato = Piani.puro(App.st);
   try { localStorage.setItem(CHIAVE_BOZZA, JSON.stringify({ id: App.rec.id, nome: App.rec.nome, aggiornato: Date.now(), base: App.vista, stato })); } catch (e) { /* memoria piena: resta il salvataggio normale */ }
   salvaOra();
 }
@@ -820,10 +826,10 @@ function cercaNelDisegno() {
     <span class="et-icona">${sim}</span><div class="testo"><b>${esc(titolo)}</b><small>${esc(sotto)}</small></div></button>`;
   const ordina = (a, b) => String(a.id).localeCompare(String(b.id), "it", { numeric: true });
   foglio(`<h3>🔎 Cerca nel disegno</h3>${campoCerca("Nome, codice (es. L-SO1), stanza, tipo…")}
-    ${st.locali.length ? `<div class="riquadro"><h4>Stanze (${st.locali.length})</h4>${st.locali.map(r => voce("r", r.nome, "▭", r.nome, `${num(Stanza.area(r) / S_PX / S_PX, 1)} m² · ${st.punti.filter(p => p.locale === r.nome).length} punti`)).join("")}</div>` : ""}
+    ${st.locali.length ? `<div class="riquadro"><h4>Stanze (${st.locali.length})</h4>${st.locali.map(r => voce("r", r.nome, "▭", r.nome, `${num(Stanza.area(r) / S_PX / S_PX, 1)} m² · ${st.punti.filter(p => p.locale === r.nome).length} punti${Piani.piu(st) ? ` · ${Piani.nomeDi(st, r.x0)}` : ""}`)).join("")}</div>` : ""}
     <div class="riquadro"><h4>Punti (${st.punti.length})</h4>${[...st.punti].sort(ordina).map(p => voce("p", p.id, Icone.html(p.tipo, opzIcona(p)), p.id,
-      [(TIPI[p.tipo] || [p.tipo])[0], p.descrizione, p.locale].filter(Boolean).join(" · "), [p.tipo, p.circuito].join(" "))).join("") || `<div class="voce"><div class="testo"><small>Ancora nessun punto</small></div></div>`}</div>
-    <div class="riquadro"><h4>Quadro e scatole (${st.scatole.length})</h4>${[...st.scatole].sort(ordina).map(b => voce("b", b.id, b.tipo === "Q" ? "⚡" : b.tipo === "CM" ? "📶" : Icone.html(b.tipo), b.id, b.descrizione || "")).join("")}</div>`, {
+      [(TIPI[p.tipo] || [p.tipo])[0], p.descrizione, p.locale, Piani.nomeDi(st, p.x)].filter(Boolean).join(" · "), [p.tipo, p.circuito].join(" "))).join("") || `<div class="voce"><div class="testo"><small>Ancora nessun punto</small></div></div>`}</div>
+    <div class="riquadro"><h4>Quadro e scatole (${st.scatole.length})</h4>${[...st.scatole].sort(ordina).map(b => voce("b", b.id, b.tipo === "Q" ? "⚡" : b.tipo === "CM" ? "📶" : Icone.html(b.tipo), b.id, [b.descrizione, Piani.nomeDi(st, b.x)].filter(Boolean).join(" · "))).join("")}</div>`, {
     dopo: el => {
       attivaCerca(el, ".riquadro .voce-bottone", ".riquadro");
       el.querySelectorAll("[data-k]").forEach(b => b.onclick = () => {
@@ -922,6 +928,7 @@ function pannello(s) {
   if (App.pannelloDi !== quale) { App.pannelloDi = quale; altezzaFoglio.clear(); $("#foglio").dataset.nome = ""; }   // un altro elemento: dall'inizio
   if (s.t === "r") return nomeStanza(o, o);
   if (s.t === "z") return CEI.pannello(o);
+  if (s.t === "s") return Piani.pannelloSalita(s.id);
   if (s.t === "a") Aperture.pannello(o); else if (s.t === "b") pannelloBox(o); else pannelloPunto(o);
   const chiave = s.t + ":" + s.id;
   if (chiave !== App.inquadrato) { App.inquadrato = chiave; requestAnimationFrame(() => { if (App.inquadrato === chiave) inquadra(s); }); }
@@ -938,9 +945,9 @@ function inquadra(s) {
   const cv = ed.cv.getBoundingClientRect();
   const alto = f.classList.contains("aperto") ? (f.classList.contains("mini") ? 64 : f.offsetHeight) : 0;
   const fondo = Math.min(ed.H, innerHeight - (parseFloat(f.style.bottom) || 0) - alto - cv.top);
-  const L = 36, R = ed.W - 64, T = 70, B = fondo - 30;
+  const L = 36, R = ed.W - 64, T = Piani.piu(st) ? 30 : 70, B = fondo - 30;   // con la barra dei piani lo spazio è meno
   if (B - T < 80) return;
-  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const quiX = pts.filter(p => Piani.di(p[0]) === Piani.di(o.x)), xs = quiX.map(p => p[0] - ed.fx), ys = quiX.map(p => p[1]);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
   const dentro = (k, ox, oy) => x0 * k + ox >= L && x1 * k + ox <= R && y0 * k + oy >= T && y1 * k + oy <= B;
   if (dentro(ed.k, ed.ox, ed.oy)) return;
@@ -1010,7 +1017,7 @@ function pannelloPunto(p) {
     <div class="campo"><label>Altezza da terra (cm)</label><input id="pp-z" type="number" inputmode="numeric" value="${Math.round((p.z || 0) * 100)}"></div>
     ${ALTEZZE[p.tipo] ? `<div class="gruppo-scelte altezze">${(p.tipo === "L" ? ALTEZZE.L[p.contenitore === "APPL" ? 1 : 0] : ALTEZZE[p.tipo]).map(([z, t]) => `<button class="scelta ${Math.abs(p.z - z) < 0.005 ? "attiva" : ""}" data-z="${z}">${t} ${num(z * 100)}</button>`).join("")}</div>` : ""}
     <div class="campo solo-pro"><label>Scatola di derivazione</label><select id="pp-box">${opzioni([["", `Automatica (la migliore${p.box && !p.box_fisso ? ": " + p.box : ""})`],
-      ...st.scatole.filter(b => Logica.famiglia(p.tipo, st).includes(b.tipo)).map(b => [b.id, b.id])], p.box_fisso ? p.box : "")}</select></div>
+      ...st.scatole.filter(b => Logica.famiglia(p.tipo, st).includes(b.tipo) && Piani.di(b.x) === Piani.di(p.x)).map(b => [b.id, b.id])], p.box_fisso ? p.box : "")}</select></div>
     ${categoria(p.tipo) !== "S" && p.tipo !== "PU" ? `<div class="campo solo-pro"><label>Circuito</label><select id="pp-c">${opzioni(circ, st.circuiti.some(c => c.id === p.circuito) ? p.circuito : "")}</select></div>` : ""}
     <div class="azioni"><button class="bottone" id="pp-dup">⧉ Duplica</button><button class="bottone pericolo" id="pp-del">🗑 Elimina</button></div>`, {
     modale: false,
@@ -1075,10 +1082,11 @@ function pannelloBox(b) {
   const st = App.st, ed = App.editor;
   const fisso = b.tipo === "Q" || b.tipo === "CM";
   const dors = st.dorsali.find(d => d.a === b.id) || {}, padre = dors.da || "";
-  const padri = st.scatole.filter(q => q.id !== b.id && (b.tipo === "SS" ? ["SS", "CM"] : ["SD", "Q"]).includes(q.tipo)).map(q => [q.id, q.id]);
+  const padri = st.scatole.filter(q => q.id !== b.id && (b.tipo === "SS" ? ["SS", "CM"] : ["SD", "Q"]).includes(q.tipo)).map(q => [q.id, q.id + (Piani.di(q.x) === Piani.di(b.x) ? "" : ` · ${Piani.nomeDi(st, q.x)}`)]);
   foglio(`<h3>${fisso ? (b.tipo === "Q" ? "Quadro elettrico" : "Centralino rete e TV") : esc((BOX[b.tipo] || ["Scatola"])[0])} <small style="color:var(--testo2);font-size:14px">${esc(b.id)}</small>
       <button class="icona" style="margin-left:auto" id="pb-chiudi">✕</button></h3>
     <p class="descr">${fisso ? "Trascinalo dove sarà davvero: tutte le linee partono da qui." : "Qui si fanno le giunzioni dei cavi della stanza. Trascinala per spostarla."}</p>
+    ${fisso && Piani.piu(st) ? `<div class="campo"><label>Piano</label><select id="pb-piano" data-originale>${opzioni(st.piani.map(p => [p.n, p.nome]), Piani.di(b.x))}</select></div>` : ""}
     ${(c => c.length ? `<p class="descr" style="margin:10px 0 4px"><b>Collegati qui (${c.length})</b> · linee blu sulla piantina, tocca per aprirlo</p>
       <div class="gruppo-scelte collegati">${c.map(p => `<button class="scelta" data-sel="${esc(p.id)}">${Icone.html(p.tipo, opzIcona(p), 18)} ${esc(p.id)}</button>`).join("")}</div>`
       : `<p class="descr" style="margin-top:8px">Ancora nessun punto collegato qui.</p>`)(st.punti.filter(p => p.box === b.id))}
@@ -1088,6 +1096,7 @@ function pannelloBox(b) {
     dopo: () => {
       $("#pb-chiudi").onclick = () => { ed.seleziona(null); chiudiFoglio(); };
       document.querySelectorAll("#foglio-corpo [data-sel]").forEach(x => x.onclick = () => ed.seleziona({ t: "p", id: x.dataset.sel }));
+      if ($("#pb-piano")) $("#pb-piano").onchange = e => Piani.sposta(b, +e.target.value);
       if (fisso) return;
       $("#pb-meglio").onclick = () => {
         const m = Logica.spostaAlMeglio(st, b.id);
@@ -1105,7 +1114,7 @@ function pannelloBox(b) {
         if (!Logica.ottimizza(st) && !pa) {    // collegamenti manuali e scelta «automatico»: la scatola più vicina
           const fam = b.tipo === "SS" ? ["SS", "CM"] : ["SD", "Q"];
           const c = st.scatole.filter(q => q !== b && fam.includes(q.tipo));
-          if (c.length) { const q = c.reduce((x, y) => (Math.abs(y.x - b.x) + Math.abs(y.y - b.y) < Math.abs(x.x - b.x) + Math.abs(x.y - b.y) ? y : x));
+          if (c.length) { const d = q => Piani.dist(st, [q.x, q.y], [b.x, b.y]), q = c.reduce((x, y) => (d(y) < d(x) ? y : x));
             st.dorsali.push({ da: q.id, a: b.id, mid: Logica.angolo(st, q, b) }); }
         }
       });
@@ -1114,7 +1123,7 @@ function pannelloBox(b) {
           const figli = st.dorsali.filter(d => d.da === b.id).map(d => d.a);
           const su = (st.dorsali.find(d => d.a === b.id) || {}).da;
           st.dorsali = st.dorsali.filter(d => d.a !== b.id && d.da !== b.id);
-          if (su) figli.forEach(f => st.dorsali.push({ da: su, a: f, mid: [] }));
+          if (su) figli.forEach(f => { const A = st.scatole.find(q => q.id === su), B = st.scatole.find(q => q.id === f); st.dorsali.push({ da: su, a: f, mid: A && B && Piani.di(A.x) !== Piani.di(B.x) ? Logica.angolo(st, A, B) : [] }); });
           st.scatole = st.scatole.filter(q => q !== b);
           st.punti.forEach(p => { if (p.box === b.id) p.box = ""; });
           Object.assign(ed.st, { dorsali: st.dorsali, scatole: st.scatole });
@@ -1136,13 +1145,14 @@ $("#e-menu").onclick = () => {
     <button class="bottone solo-it" data-a="quadro">⚡ Quadro elettrico</button>
     <button class="bottone" data-a="cant">🚧 Modalità cantiere</button>
     <button class="bottone" data-a="pian">🖼 Piantina</button>
+    <button class="bottone" data-a="piani">🏠 Piani della casa</button>
     <button class="bottone solo-pro" data-a="esp">⇪ Esporta il progetto (.zip)</button>
     <button class="bottone" data-a="leg">🔤 Legenda di icone e sigle</button>
     <button class="bottone" data-a="guida">❔ Come si fa</button>
     <button class="bottone" data-a="ren">✎ Rinomina</button></div>`, {
     dopo: el => el.querySelectorAll("[data-a]").forEach(b => b.onclick = () => {
       const a = b.dataset.a; chiudiFoglio();
-      ({ completa: () => completa(true), imp: impostazioni, circ: circuiti, ris: () => mostraRisultati(), quadro: apriQuadro, cant: apriCantiere, esp: esporta, guida: primiPassi, ren: rinomina, manca: () => Mancanti.mostra(), pian: menuPiantina, cerca: cercaNelDisegno, leg: legenda })[a]();
+      ({ completa: () => completa(true), imp: impostazioni, circ: circuiti, ris: () => mostraRisultati(), quadro: apriQuadro, cant: apriCantiere, esp: esporta, guida: primiPassi, ren: rinomina, manca: () => Mancanti.mostra(), pian: menuPiantina, piani: () => Piani.gestisci(), cerca: cercaNelDisegno, leg: legenda })[a]();
     }) });
 };
 /* sezioni per tipo di linea: _d = dorsale (dal quadro alle scatole), senza suffisso = linea (dalla scatola al punto) */
@@ -1356,9 +1366,9 @@ function modificaCircuito(i) {
 /* ===================== MOTORE: completa / calcola / esporta / importa ===================== */
 async function datiMotore() {
   await salvaOra();
-  const { _img, ...d } = App.st;
-  const stato = JSON.stringify(d);
-  const piantina = App.rec.piantina ? new Uint8Array(await App.rec.piantina.arrayBuffer()) : null;
+  const stato = JSON.stringify(Piani.puro(App.st));
+  const piantina = {};   // piano → immagine
+  for (const [n, b] of Object.entries({ 0: App.rec.piantina, ...(App.rec.piantine || {}) })) if (b && Piani.trova(App.st, +n)) piantina[n] = new Uint8Array(await b.arrayBuffer());
   return { stato, piantina, lingua: perMotore() };
 }
 function applica(nuovo, report) {
@@ -1419,8 +1429,8 @@ function errore(e) {
 }
 /* impronta di quello che entra nel calcolo: se cambia, i risultati salvati sono vecchi */
 function firma(st) {
-  const { _img, quadro, tubi_num, nome, livello_cei, cei, sanitari, paese, aperture, ...d } = st;
-  if (!_img && (aperture || []).length) d.aperture = aperture;   // senza piantina le disegnano le tavole
+  const { quadro, tubi_num, nome, livello_cei, cei, sanitari, paese, aperture, ...d } = Piani.puro(st);
+  if ((aperture || []).length && Piani.lista(st).some(p => !(st._imgs || {})[p.n])) d.aperture = aperture;   // senza piantina le disegnano le tavole
   const t = JSON.stringify(d); let h = 5381;
   for (let i = 0; i < t.length; i++) h = (h * 33 ^ t.charCodeAt(i)) >>> 0;
   return h.toString(36) + t.length;
@@ -1446,7 +1456,8 @@ $("#e-calcola").onclick = async () => {
     }
     App.ris.firma = firma(App.st);
     await Archivio.salvaRisultati(App.ris);
-    if (file["Tavola_1_Energia_v2.png"]) { App.rec.anteprima = await miniatura(file["Tavola_1_Energia_v2.png"]); await salvaRec(); }
+    const prima = Object.keys(file).filter(n => n.startsWith("Tavola_1_")).sort((a, b) => a.length - b.length)[0];
+    if (prima) { App.rec.anteprima = await miniatura(file[prima]); await salvaRec(); }
     attesa(false);
     mostraRisultati();
     if (typeof Guida !== "undefined") Guida.calcolato();
@@ -1490,9 +1501,9 @@ async function importaDati(dati, nomeDef, auto = false, esempio = false) {
     st.id = id; st.nome = st.nome || nomeDef; if (!PAESI[st.paese]) st.paese = "IT";   // i file di prima sono tutti italiani
     if (esempio) { st.paese = Paese.predefinito(); traduciStato(st); }
     st.collegamenti_auto = auto;   // un progetto fatto sul PC tiene scatole e dorsali come sono (attivabili in ⚙)
-    if (!r.piantinaDati) { st.larg = st.larg || 12; st.alt = st.alt || 9; }
-    const piantina = r.piantinaDati ? new Blob([r.piantinaDati], { type: "image/jpeg" }) : null;
-    await Archivio.salva({ id, nome: st.nome, aggiornato: Date.now(), stato: st, piantina });
+    st.larg = st.larg || 12; st.alt = st.alt || 9;
+    const { 0: piantina = null, ...piantine } = Object.fromEntries(Object.entries(r.piantineDati).map(([n, b]) => [n, new Blob([b], { type: "image/jpeg" })]));
+    await Archivio.salva({ id, nome: st.nome, aggiornato: Date.now(), stato: st, piantina, ...(Object.keys(piantine).length ? { piantine } : {}) });
     attesa(false);
     await apri(id);
   } catch (e) { attesa(false); errore(e); }
@@ -1604,7 +1615,9 @@ function tavole() {
   const t = [["Tavola_1_Energia_v2.png", "Energia: tubi, scatole e collegamenti di luci, prese e comandi"],
     ["Tavola_2_Segnali_v2.png", "Segnali: rete, TV, citofono, allarme"]];
   if (App.st.punti.some(p => p.tipo === "LED")) t.push(["Tavola_3_Velette_LED_v2.png", "Strisce LED"]);
-  return t.filter(([n]) => fl[n]).map(([n, d]) => `<img class="tavola" data-img src="${url(n)}" alt="${esc(d)}"><div class="didascalia">${esc(d)} · tocca per ingrandire</div>`).join("");
+  const figura = (n, d) => (fl[n] ? `<img class="tavola" data-img src="${url(n)}" alt="${esc(d)}"><div class="didascalia">${esc(d)} · tocca per ingrandire</div>` : "");
+  const di = p => t.map(([n, d]) => figura(p.n ? n.replace(".png", `_P${p.n}.png`) : n, d)).join("");   // una serie per piano
+  return Piani.piu(App.st) ? [...App.st.piani].reverse().map(p => `<h4 class="titolo-piano" data-originale>${esc(p.nome)}</h4>${di(p)}`).join("") : di(Piani.lista(App.st)[0]);
 }
 const COLORI = { marrone: "#8B4513", blu: "#1E64DC", "giallo-verde": "linear-gradient(90deg,#E5D000 50%,#3AA53A 50%)", nero: "#1A1A1A", grigio: "#8C8C8C" };
 function spesa(f) { return Spesa.html(f); }

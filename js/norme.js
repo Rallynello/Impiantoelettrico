@@ -160,7 +160,8 @@ function vaiA(k, id) {
   const [x, y] = k === "r" ? Stanza.centro(o) : [o.x, o.y];
   if (!["sel", "stanza"].includes(ed.strumento)) scegliStrumento("sel");
   ed.k = Math.max(ed.k, k === "r" ? ed.k : 0.9);
-  ed.ox = ed.W / 2 - x * ed.k; ed.oy = ed.H * 0.35 - y * ed.k;
+  Piani.vai(Piani.di(x), false);
+  ed.ox = ed.W / 2 - (x - ed.fx) * ed.k; ed.oy = ed.H * 0.35 - y * ed.k;
   ed.seleziona({ t: k, id });
 }
 

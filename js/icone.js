@@ -109,6 +109,7 @@ function legenda() {
       ${riga(Icone.html("L"), "Luce a soffitto", "L")}${riga(Icone.html("L", { parete: true }), "Luce a parete (applique)", "L")}
       ${nel.map(t => riga(Icone.html(t), TIPI[t][0], t)).join("")}
       ${riga(Icone.html("SD"), "Scatola di derivazione energia", "SD")}${riga(Icone.html("SS"), "Scatola di derivazione segnali", "SS")}
+      ${Piani.piu(st) ? riga(Piani.simbolo(), "Salita dei tubi tra i piani") : ""}
       ${riga(Icone.html("P", { n: 3 }), "Numero blu: quante prese o quanti tasti ci sono in quella scatola")}
       ${riga(`<span class="bollo-avviso">!</span>`, "Punto esclamativo: luce o comando ancora da collegare")}</div>
     ${SIGLE.map(([t, vv]) => `<div class="riquadro"><h4>${esc(t)}</h4>${vv.map(([s, d]) => `<div class="voce"><span class="codice">${esc(s)}</span><div class="testo">${esc(d)}</div></div>`).join("")}</div>`).join("")}

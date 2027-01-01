@@ -117,7 +117,7 @@ const Riconoscimento = {
     return (this.memo = { img, a, f, parole, letto });
   },
   /* vertici sul foglio → stanza nelle coordinate dell'app */
-  _stanza(pt) { return Stanza.sistema({ pt: pt.map(q => this.memo.a.dietro(q).map(v => +(v / this.memo.f).toFixed(1))) }); },
+  _stanza(pt) { return Stanza.sistema({ pt: pt.map(q => this.memo.a.dietro(q).map((v, i) => +(v / this.memo.f + (i ? 0 : App.editor.fx)).toFixed(1))) }); },
   _libero(nome, st = App.st) { let n = nome, i = 2; while (st.locali.some(r => r.nome === n)) n = `${nome} ${i++}`; return n; },
   _nomi(pp) { return NomiStanze.insieme(pp).map(T).join(" - "); },
   _coperta(r, st) {   // quanto è già coperta da stanze disegnate
@@ -182,7 +182,7 @@ const Riconoscimento = {
   /* tutta la piantina nello spazio libero sopra il riepilogo */
   _inVista() {
     const ed = App.editor; ed.ridimensiona(); ed.adatta();
-    const libero = Math.max(160, $("#foglio").offsetTop - ed.cv.getBoundingClientRect().top) - 12, l = App.st.locali;
+    const libero = Math.max(160, $("#foglio").offsetTop - ed.cv.getBoundingClientRect().top) - 12, l = Piani.vista(App.st).locali.map(r => ({ x0: r.x0 - ed.fx, x1: r.x1 - ed.fx, y0: r.y0, y1: r.y1 }));
     const x0 = Math.min(...l.map(r => r.x0)) - 40, y0 = Math.min(...l.map(r => r.y0)) - 40, x1 = Math.max(...l.map(r => r.x1)) + 40, y1 = Math.max(...l.map(r => r.y1)) + 40;
     ed.k = Math.min(ed.W / (x1 - x0), libero / (y1 - y0)); ed.ox = (ed.W - (x0 + x1) * ed.k) / 2; ed.oy = (libero - (y0 + y1) * ed.k) / 2; ed.disegna();
   },
@@ -195,10 +195,10 @@ const Riconoscimento = {
       try { m = await this.analisi(st._img, (t, p) => attesa(true, t, p, "Resta tutto sul telefono")); } catch (e) { m = null; }
       attesa(false); if (!m || App.st !== st) return this.niente();
     }
-    const q = p => m.a.avanti(p.map(v => v * m.f)), [X, Y] = q([x, y]);
-    const v = Riconosci.daTocco(m.a, X, Y, st.locali.map(r => Stanza.vertici(r).map(q))), r = v && this._stanza(v);
+    const fx = App.editor.fx, q = p => m.a.avanti([(p[0] - fx) * m.f, p[1] * m.f]), [X, Y] = q([x, y]);
+    const v = Riconosci.daTocco(m.a, X, Y, Piani.vista(st).locali.map(r => Stanza.vertici(r).map(q))), r = v && this._stanza(v);
     if (!r || Stanza.incrociata(Stanza.vertici(r))) return toast("Qui i muri non si chiudono: disegnala con ▭ Rettangolo o ⬠ Per punti", 4500);
-    const dentro = m.parole.filter(p => { const c = m.a.dietro([(p.q[0] + p.q[2]) / 2, (p.q[1] + p.q[3]) / 2]).map(z => z / m.f); return p.nome && Stanza.contiene(r, ...c); });
+    const dentro = m.parole.filter(p => { const c = m.a.dietro([(p.q[0] + p.q[2]) / 2, (p.q[1] + p.q[3]) / 2]).map((z, i) => z / m.f + (i ? 0 : fx)); return p.nome && Stanza.contiene(r, ...c); });
     nomeStanza({ ...r, nome: dentro.length ? this._libero(this._nomi(dentro)) : "" });
   },
   /* stanze confinanti: a meno di 60 cm */
@@ -220,7 +220,7 @@ const Riconoscimento = {
     App.editor.cambia(() => {
       // con due nomi letti («Cucina - Soggiorno») ogni parte prende il suo
       const pezzi = r.nome.split(" - "), m = this.memo && this.memo.img === st._img ? this.memo : null, vecchio = r.nome;
-      const nomeDi = n => { const p = m && m.parole.find(p => p.nome && Stanza.contiene(n, ...m.a.dietro([(p.q[0] + p.q[2]) / 2, (p.q[1] + p.q[3]) / 2]).map(z => z / m.f))); return p ? T(p.nome) : ""; };
+      const nomeDi = n => { const p = m && m.parole.find(p => p.nome && Stanza.contiene(n, ...m.a.dietro([(p.q[0] + p.q[2]) / 2, (p.q[1] + p.q[3]) / 2]).map((z, i) => z / m.f + (i ? 0 : App.editor.fx)))); return p ? T(p.nome) : ""; };
       const [x, y] = Stanza.area(nn[0]) >= Stanza.area(nn[1]) ? nn : [nn[1], nn[0]];
       delete r.pt; Object.assign(r, x); r.nome = "\u0000";
       r.nome = this._libero(pezzi.length > 1 ? nomeDi(x) || pezzi[0] : vecchio);

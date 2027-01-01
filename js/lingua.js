@@ -54,6 +54,8 @@ const Lingua = {
       if (lungo !== null) return lungo;
       const simbolo = /^([^A-Za-zÀ-ú0-9«"'(]+)([\s\S]+)$/.exec(x);   // «⚡ Quadro elettrico», «✓ Pronta»
       if (simbolo) { const t = this.t(simbolo[2], prof + 1); if (t !== simbolo[2]) return simbolo[1] + t; }
+      const quanti = /^(\d+ )(\D.*)$/.exec(x);   // «3 punti luce»
+      if (quanti && Object.hasOwn(D, quanti[2])) return quanti[1] + D[quanti[2]];
       const coda = /^([\s\S]*[^\s])( ›| \d+%| [A-Z]{1,4}-[A-Z]{2,3}\d+| [CTR]\d{1,3}| QPT| CM| S[DS]-\w+)$/.exec(x) || /^([^\d]*[^\s\d])( \d{1,2})$/.exec(x);   // «Tapparella T-SO1», «Prese zona giorno 2», «Avvio… 62%»
       if (coda) { const t = this.t(coda[1], prof + 1); if (t !== coda[1]) return t + coda[2]; }
       // elenchi: ogni pezzo per conto suo

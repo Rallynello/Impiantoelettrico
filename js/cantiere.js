@@ -96,8 +96,9 @@ document.querySelectorAll("#c-schede button").forEach(b => b.onclick = () => sch
 function filtriMappa() {
   const d = Cantiere.dati();
   const seg = (id, val, voci) => `<div class="segmenti piccoli" id="${id}">${voci.map(([v, t]) => `<button data-v="${esc(v)}" class="${v === val ? "attivo" : ""}">${esc(t)}</button>`).join("")}</div>`;
-  $("#c-filtri").innerHTML = seg("c-col", Cantiere.colori, [["tubo", "Colore tubi"], ["stato", "Avanzamento"]]) +
+  $("#c-filtri").innerHTML = (Piani.piu(App.st) ? `<div class="segmenti piccoli" id="c-piani">${Piani.scelte(App.st)}</div>` : "") + seg("c-col", Cantiere.colori, [["tubo", "Colore tubi"], ["stato", "Avanzamento"]]) +
     seg("c-fase", Cantiere.fase, [["tutte", "Tutto"], ...d.fasi.map(([k, t]) => [k, t.split(" · ")[0] + " · " + t.split(" · ")[1].split(":")[0]])]);
+  $("#c-filtri").querySelectorAll("#c-piani button").forEach(b => b.onclick = () => { Piani.imposta(App.st, +b.dataset.piano); Cantiere.vista.tuboSel = null; filtriMappa(); Cantiere.vista.adatta(); Piani.barra(); });
   $("#c-filtri").querySelectorAll("#c-col button").forEach(b => b.onclick = () => { Cantiere.colori = b.dataset.v; filtriMappa(); });
   $("#c-filtri").querySelectorAll("#c-fase button").forEach(b => b.onclick = () => { Cantiere.fase = b.dataset.v; filtriMappa(); });
   const leg = Cantiere.colori === "stato" ? STATI.map(([, t, c]) => [c, t])
@@ -113,7 +114,8 @@ class VistaCantiere extends Editor {
   }
   tubiVisibili() {
     const d = Cantiere.dati();
-    return d ? d.tubi.filter(t => t.path && (Cantiere.fase === "tutte" || t.fase === Cantiere.fase)) : [];
+    const tt = d ? d.tubi.filter(t => t.path && (Cantiere.fase === "tutte" || t.fase === Cantiere.fase)) : [];
+    return Piani.piu(this.st) ? tt.flatMap(t => Piani.pezzi(t.path, Piani.att(this.st)).map(path => ({ ...t, path }))) : tt;   // un tubo che sale si vede su tutti e due i piani
   }
   disegnaSotto(cx, k) {
     const tubi = this.tubiVisibili();
@@ -287,7 +289,9 @@ function centraTubo(t) {
   const v = Cantiere.vista;
   if (Cantiere.fase !== "tutte" && Cantiere.fase !== t.fase) { Cantiere.fase = "tutte"; filtriMappa(); }
   v.tuboSel = t.key;
-  const xs = t.path.map(p => p[0]), ys = t.path.map(p => p[1]);
+  if (Piani.piu(App.st) && !Piani.pezzi(t.path, Piani.att(App.st)).length) { Piani.imposta(App.st, Piani.di(t.path[0][0])); filtriMappa(); Piani.barra(); }
+  const path = Piani.piu(App.st) ? Piani.pezzi(t.path, Piani.att(App.st))[0] || [t.path[0]] : t.path;
+  const xs = path.map(p => p[0] - v.fx), ys = path.map(p => p[1]);
   const w = Math.max(...xs) - Math.min(...xs) + 200, h = Math.max(...ys) - Math.min(...ys) + 200;
   v.k = Math.min(2, Math.min(v.W / w, v.H / h));
   v.ox = v.W / 2 - (Math.min(...xs) + Math.max(...xs)) / 2 * v.k;

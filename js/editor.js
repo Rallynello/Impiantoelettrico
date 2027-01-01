@@ -228,7 +228,7 @@ const Logica = {
     const r = st.locali.find(r => Stanza.contiene(r, x, y));
     if (r) return r.nome;
     let best = null, d = 1e18;
-    for (const p of st.punti) { const dd = (p.x - x) ** 2 + (p.y - y) ** 2; if (dd < d) { d = dd; best = p; } }
+    for (const p of st.punti) { if (Piani.di(p.x) !== Piani.di(x)) continue; const dd = (p.x - x) ** 2 + (p.y - y) ** 2; if (dd < d) { d = dd; best = p; } }
     return best ? best.locale : T("Esterno");
   },
   nuovoId(st, tipo, locale) {
@@ -330,7 +330,7 @@ const Logica = {
   /* il termostato a bus va alla centrale AZ, se il progetto ne ha una; altrimenti è un segnale come gli altri */
   famiglia(tipo, st) { return tipo === "TZ" && st.scatole.some(b => b.tipo === "AZ") ? ["AZ"] : categoria(tipo) === "S" ? ["SS", "CM"] : ["SD", "Q"]; },
   boxMigliore(st, p) {
-    const fam = Logica.famiglia(p.tipo, st), cand = st.scatole.filter(b => fam.includes(b.tipo));
+    const fam = Logica.famiglia(p.tipo, st), cand = st.scatole.filter(b => fam.includes(b.tipo) && Piani.di(b.x) === Piani.di(p.x));   // mai un punto su una scatola di un altro piano
     if (!cand.length) return "";
     // conta la strada del tubo; passare in un'altra stanza (un muro da forare) vale come 1,2 m in più, arrivare
     // direttamente al quadro da un'altra stanza 3 m: così conviene solo quando il tubo si accorcia davvero
@@ -338,10 +338,10 @@ const Logica = {
       (Logica.dentro(st, p.locale, b.x, b.y) ? 0 : (["Q", "CM"].includes(b.tipo) ? 3 : 1.2) * S_PX);
     return cand.reduce((a, b) => (costo(b) < costo(a) ? b : a)).id;
   },
-  clona(st) { const { _img, ...d } = st; return copia(d); },
+  clona(st) { return copia(Piani.puro(st)); },
   /* stima in pianta (senza salite e scorte) dei metri di tubo e di filo: serve a confrontare due disposizioni */
   metri(st) {
-    const box = new Map(st.scatole.map(b => [b.id, b])), lung = pts => pts.slice(1).reduce((s, q, i) => s + Math.abs(q[0] - pts[i][0]) + Math.abs(q[1] - pts[i][1]), 0) / S_PX;
+    const box = new Map(st.scatole.map(b => [b.id, b])), lung = pts => pts.slice(1).reduce((s, q, i) => s + Piani.dist(st, pts[i], q), 0) / S_PX;
     const loc = new Map(st.locali.map(r => [r.nome, r])), circ = new Map(st.scatole.map(b => [b.id, new Set()])), segn = new Map();
     let tubo = 0, cavo = 0;
     for (const p of st.punti) {
@@ -417,6 +417,7 @@ const Logica = {
   /* angolo della dorsale a L: preferisce quello che cade dentro una stanza (non fuori casa); con il percorso
      «lungo i muri» quello più vicino a un muro, con «dal centro» quello più vicino al centro della stanza */
   angolo(st, a, b) {
+    if (Piani.di(a.x) !== Piani.di(b.x)) return Piani.passaggio(st, a, b);
     if (Math.abs(a.x - b.x) < 8 || Math.abs(a.y - b.y) < 8) return [];
     const c1 = [a.x, b.y], c2 = [b.x, a.y];
     const stanza = c => st.locali.find(r => Stanza.contiene(r, c[0], c[1]));
@@ -432,7 +433,7 @@ const Logica = {
      di un metro di tubo). Così i tubi restano corti senza far girare i cavi per tutta la casa.
      Le dorsali scelte a mano («fisso») restano. */
   ottimizzaDorsali(st) {
-    const dist = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+    const dist = (a, b) => Piani.dist(st, [a.x, a.y], [b.x, b.y]);
     const linee = b => {   // circuiti (energia) o cavi (segnali) che partono da questa scatola
       const pts = st.punti.filter(p => p.box === b.id);
       return Math.max(1, b.tipo === "SS" ? pts.length : new Set(pts.map(p => p.circuito || p.tipo)).size);
@@ -475,9 +476,10 @@ const Logica = {
     Logica.ottimizzaDorsali(st);
     return JSON.stringify([st.dorsali, st.punti.map(p => p.box)]) !== prima;
   },
-  dimensioni(st) {   // larghezza/altezza della piantina in px
+  dimensioni(st) {   // larghezza/altezza in px della piantina del piano mostrato
     if (st._img) return [st._img.width, st._img.height];
-    return [Math.round(st.larg * S_PX) + 2 * M, Math.round(st.alt * S_PX) + 2 * M];
+    const f = Piani.foglio(st, Piani.att(st));
+    return [Math.round(f.larg * S_PX) + 2 * M, Math.round(f.alt * S_PX) + 2 * M];
   },
 };
 
@@ -542,12 +544,13 @@ class Editor {
     this.ox = Math.min(this.W - mx, Math.max(mx - w * this.k, this.ox));
     this.oy = Math.min(this.H - my, Math.max(my - h * this.k, this.oy));
   }
-  s2w(x, y) { return [(x - this.ox) / this.k, (y - this.oy) / this.k]; }
-  w2s(x, y) { return [x * this.k + this.ox, y * this.k + this.oy]; }
+  get fx() { return this.st ? Piani.off(Piani.att(this.st)) : 0; }   // dove comincia il foglio del piano mostrato
+  s2w(x, y) { return [(x - this.ox) / this.k + this.fx, (y - this.oy) / this.k]; }
+  w2s(x, y) { return [(x - this.fx) * this.k + this.ox, y * this.k + this.oy]; }
 
   /* --- modifiche con annulla/ripeti --- */
   cambia(fn) {
-    this.undo.push(JSON.stringify(this.datiStato()));
+    this.undo.push(this.istante());
     if (this.undo.length > 60) this.undo.shift();
     this.redo = [];
     const muri = (this.st.aperture || []).length ? copia(this.st.locali) : null;
@@ -556,17 +559,25 @@ class Editor {
     this.cb.cambiato();
     this.disegna();
   }
-  datiStato() { const { _img, ...d } = this.st; return d; }
+  datiStato() { return Piani.puro(this.st); }
+  istante(n = Piani.att(this.st)) { return JSON.stringify({ ...this.datiStato(), ...(Piani.piu(this.st) ? { _piano: n } : {}) }); }   // per annullare tornando al piano della modifica
   ripristina(json) {
-    const img = this.st._img;
-    const d = JSON.parse(json);
-    for (const k of Object.keys(this.st)) if (k !== "_img") delete this.st[k];
-    Object.assign(this.st, d, { _img: img });
+    const { _piano, ...d } = JSON.parse(json), prima = this.st._piano;
+    for (const k of Object.keys(this.st)) if (k[0] !== "_") delete this.st[k];
+    Object.assign(this.st, d);
+    if (_piano !== undefined) this.st._piano = _piano;
+    const n = Piani.att(this.st);
+    if (n !== prima && prima !== undefined) { Piani.imposta(this.st, n); this.adatta(); }
     if (this.sel && !this.oggetto(this.sel)) this.sel = null;
     this.cb.cambiato(); this.cb.seleziona(this.sel); this.disegna();
   }
-  annulla() { if (!this.undo.length) return; this.redo.push(JSON.stringify(this.datiStato())); this.ripristina(this.undo.pop()); }
-  ripeti() { if (!this.redo.length) return; this.undo.push(JSON.stringify(this.datiStato())); this.ripristina(this.redo.pop()); }
+  annulla() { this.passo(this.undo, this.redo); }
+  ripeti() { this.passo(this.redo, this.undo); }
+  passo(da, a) {
+    if (!da.length) return;
+    const json = da.pop(), n = JSON.parse(json)._piano;
+    a.push(this.istante(Piani.trova(this.st, n) ? n : undefined)); this.ripristina(json);
+  }
 
   oggetto(s) {
     if (!s || !this.st) return null;
@@ -575,9 +586,14 @@ class Editor {
     if (s.t === "r") return this.st.locali.find(r => r.nome === s.id);
     if (s.t === "z") return (this.st.sanitari || []).find(z => z.id === s.id);   // vasca o doccia
     if (s.t === "a") return Aperture.lista(this.st).find(a => a.id === s.id);   // porta o finestra
+    if (s.t === "s") return Piani.piu(this.st) && Piani.trova(this.st, s.id) ? Piani.salita(this.st, s.id) : null;   // salita dei tubi
     return null;
   }
-  seleziona(s) { this.sel = s; this.cb.seleziona(s); this.disegna(); }
+  seleziona(s) {
+    const o = s && this.oggetto(s), n = o ? Piani.di(s.t === "r" ? o.x0 : o.x) : null;
+    if (o && Piani.piu(this.st) && n !== Piani.att(this.st)) { this.sel = null; Piani.vai(n, false); }   // sta su un altro piano: si va lì
+    this.sel = s; this.cb.seleziona(s); this.disegna();
+  }
   impostaStrumento(t, opz = {}) {
     this.strumento = t; this.opzStrumento = opz;
     if (this.collega) this.fineCollega();
@@ -651,7 +667,7 @@ class Editor {
   aggancia(wx, wy, vicini = [], escludi = null, propri = []) {
     const tolV = 14 / this.k, tolM = 9 / this.k;
     let best = null, d = tolV;
-    const altri = this.st.locali.filter(r => r !== escludi);
+    const altri = Piani.vista(this.st).locali.filter(r => r !== escludi);
     const cand = altri.flatMap(r => Stanza.vertici(r));
     if (this.poli && this.poli.length >= 3 && !escludi) cand.push(this.poli[0]);
     cand.push(...propri);
@@ -703,7 +719,7 @@ class Editor {
 
   /* --- ricerca dell'oggetto sotto il dito --- */
   trova(sx, sy) {
-    const st = this.st, R = 22, vicini = [];
+    const st = Piani.vista(this.st), R = 22, vicini = [];
     const prova = (t, id, x, y) => { const [X, Y] = this.w2s(x, y), d = Math.hypot(X - sx, Y - sy); if (d < R) vicini.push({ t, id, d }); };
     const c = this.collega, p0 = c && (c.luce ? st.punti.find(p => p.id === c.luce) : null);
     if (c) {   // collegando i comandi vince l'elemento che si può collegare, anche se un altro è un po' più vicino
@@ -713,6 +729,7 @@ class Editor {
     if (!vicini.length) {
       st.scatole.forEach(b => prova("b", b.id, b.x, b.y));
       st.punti.forEach(p => prova("p", p.id, p.x, p.y));
+      if (Piani.piu(st)) { const n = Piani.att(st), s = Piani.salita(st, n); prova("s", n, s.x, s.y); }
     }
     if (vicini.length) {
       vicini.sort((a, b) => a.d - b.d);
@@ -791,22 +808,22 @@ class Editor {
         g.tipo = "mira";
       } else if (["sel", "stanza"].includes(this.strumento) && !this.collega && b && (b.t === "vertice" || b.t === "meta")) {
         const r = this.oggetto({ t: "r", id: b.id });
-        this.undo.push(JSON.stringify(this.datiStato())); this.redo = [];
+        this.undo.push(this.istante()); this.redo = [];
         if (!r.pt) r.pt = Stanza.vertici(r).map(q => [...q]);
         g.prima = r.pt.map(q => [...q]);
         if (b.t === "meta") { r.pt.splice(b.i + 1, 0, [...r.pt[b.i]]); g.i = b.i + 1; } else g.i = b.i;
         g.tipo = "vertice";
       } else if (this.strumento === "taglio") g.tipo = "taglio";
       else if (this.strumento === "stanza" && this.modoStanza !== "tocca") g.tipo = "stanza";
-      else if (this.strumento === "sel" && !this.collega && b && ["p", "b", "z", "a"].includes(b.t)) {
+      else if (this.strumento === "sel" && !this.collega && b && ["p", "b", "z", "a", "s"].includes(b.t)) {
         // mentre si trascina la piantina resta libera: niente pannello, si apre solo toccando l'elemento
         g.tipo = "sposta"; const o = this.oggetto(b), [px, py] = this.s2w(g.x0, g.y0);
         g.dx = o.x - px; g.dy = o.y - py;   // l'elemento segue il dito da dove era, senza saltarci sotto
         g.prima = Logica.clona(this.st); g.metri = Logica.metri(this.st);
-        this.undo.push(JSON.stringify(this.datiStato())); this.redo = []; this.sel = { t: b.t, id: b.id };
+        this.undo.push(this.istante()); this.redo = []; this.sel = { t: b.t, id: b.id };
         this.cb.mossa && this.cb.mossa({ fase: "inizio" });
       } else if (this.strumento === "sel" && b && b.t === "angolo") {
-        g.tipo = "angolo"; this.undo.push(JSON.stringify(this.datiStato())); this.redo = [];
+        g.tipo = "angolo"; this.undo.push(this.istante()); this.redo = [];
       } else g.tipo = "pan";
     }
     if (g.tipo === "pan") { this.ox += x - g.x; this.oy += y - g.y; this.limita(); this.disegna(); }
@@ -830,6 +847,7 @@ class Editor {
         const loc = Logica.locale(this.st, o.x, o.y); if (loc !== o.locale) o.locale = loc;
       }
       if (g.bersaglio.t === "z") { /* i sanitari non cambiano tubi e collegamenti */ }
+      else if (g.bersaglio.t === "s") Piani.rifaiSalite(this.st);
       else if (Logica.auto(this.st)) Logica.ottimizza(this.st);
       else if (g.bersaglio.t === "b") for (const d of this.st.dorsali) if (d.a === o.id || d.da === o.id) {
         const a = this.oggetto({ t: "b", id: d.da }), b = this.oggetto({ t: "b", id: d.a });
@@ -887,7 +905,8 @@ class Editor {
     if (g.tipo === "forse") return this.tap(g.x0, g.y0, g.bersaglio);
     if (g.tipo === "sposta") {
       const o = this.oggetto(g.bersaglio);
-      if (g.bersaglio.t === "z" || g.bersaglio.t === "a") { this.cb.cambiato(); this.disegna(); return; }
+      if (g.bersaglio.t === "s") Piani.rifaiSalite(this.st);
+      if (["z", "a", "s"].includes(g.bersaglio.t)) { this.cb.cambiato(); this.disegna(); return; }
       if (g.bersaglio.t === "p") {
         const loc = Logica.locale(this.st, o.x, o.y); if (loc !== o.locale) o.locale = loc;
         if (!o.box_fisso) o.box = "";
@@ -942,8 +961,8 @@ class Editor {
         const padri = this.st.scatole.filter(q => (t === "SD" ? ["SD", "Q"] : ["SS", "CM"]).includes(q.tipo) && q.id !== id);
         if (Logica.ottimizza(this.st) || Logica.auto(this.st)) { /* collegata da sola alla scatola migliore */ }
         else if (padri.length) {
-          const pa = padri.reduce((a, q) => (Math.abs(q.x - wx) + Math.abs(q.y - wy) < Math.abs(a.x - wx) + Math.abs(a.y - wy) ? q : a));
-          this.st.dorsali.push({ da: pa.id, a: id, mid: [[pa.x, Math.round(wy)]] });
+          const d = q => Piani.dist(this.st, [q.x, q.y], [wx, wy]), pa = padri.reduce((a, q) => (d(q) < d(a) ? q : a));
+          this.st.dorsali.push({ da: pa.id, a: id, mid: Piani.di(pa.x) === Piani.di(p.x) ? [[pa.x, Math.round(wy)]] : Logica.angolo(this.st, pa, p) });
         }
       });
       return this.cb.puntoAggiunto(p, true);
@@ -974,10 +993,11 @@ class Editor {
 
   /* --- disegno --- */
   disegna() {
-    const cx = this.cx, st = this.st;
+    const cx = this.cx;
     if (!cx || !this.W) return;
     cx.clearRect(0, 0, this.W, this.H);
-    if (!st) return;
+    if (!this.st) return;
+    const st = Piani.vista(this.st), qui = Piani.att(st), tutte = this.st.scatole;
     const k = this.k;
     cx.save();
     cx.translate(this.ox, this.oy); cx.scale(k, k);
@@ -993,6 +1013,7 @@ class Editor {
       cx.stroke();
       cx.strokeStyle = "#C8C8C2"; cx.lineWidth = 2 / k; cx.strokeRect(M, M, W - 2 * M, H - 2 * M);
     }
+    cx.translate(-this.fx, 0);   // da qui le coordinate sono quelle del progetto
     // stanze
     for (let r of st.locali) {
       const on = this.sel && this.sel.t === "r" && this.sel.id === r.nome;
@@ -1045,23 +1066,22 @@ class Editor {
       cx.fillText(`${((b.x1 - b.x0) / S_PX).toFixed(1)} × ${((b.y1 - b.y0) / S_PX).toFixed(1)} m`, b.x0 + 6 / k, b.y1 - 8 / k);
     }
     // dorsali
-    const box = Object.fromEntries(st.scatole.map(b => [b.id, b]));
+    const box = Object.fromEntries(tutte.map(b => [b.id, b]));
+    const traccia = (a, d, b) => { for (const p of Piani.pezzi([[a.x, a.y], ...(d.mid || []), [b.x, b.y]], qui)) { cx.beginPath(); p.forEach((q, i) => (i ? cx.lineTo(...q) : cx.moveTo(...q))); cx.stroke(); } };   // una dorsale tra piani si ferma alla salita
     cx.lineWidth = 3 / k; cx.strokeStyle = "rgba(217,58,58,.55)";
     for (const d of this.senzaDorsali ? [] : st.dorsali) {
       const a = box[d.da], b = box[d.a];
       if (!a || !b) continue;
-      cx.beginPath(); cx.moveTo(a.x, a.y);
-      for (const [x, y] of d.mid || []) cx.lineTo(x, y);
-      cx.lineTo(b.x, b.y); cx.stroke();
+      traccia(a, d, b);
     }
-    const bsel = !this.senzaDorsali && this.sel && this.sel.t === "b" ? box[this.sel.id] : null;
+    const bsel = !this.senzaDorsali && this.sel && this.sel.t === "b" ? st.scatole.find(b => b.id === this.sel.id) : null;
     if (bsel) {   // scatola scelta: la sua dorsale (rosso pieno) e i tubi verso i punti che arrivano qui (blu)
       cx.save(); cx.lineCap = "round"; cx.lineJoin = "round";
       cx.lineWidth = 5 / k; cx.strokeStyle = "#D93A3A";
       for (const d of st.dorsali) if (d.a === bsel.id || d.da === bsel.id) {
         const a = box[d.da], b = box[d.a];
         if (!a || !b) continue;
-        cx.beginPath(); cx.moveTo(a.x, a.y); for (const [x, y] of d.mid || []) cx.lineTo(x, y); cx.lineTo(b.x, b.y); cx.stroke();
+        traccia(a, d, b);
       }
       cx.beginPath();
       for (const p of st.punti) if (p.box === bsel.id) {
@@ -1075,9 +1095,12 @@ class Editor {
     if (this.disegnaSotto) this.disegnaSotto(cx, k);   // es. corrugati nella modalità cantiere
     cx.restore();
     // collegamenti comando -> utenza (in coordinate schermo)
+    this.cartelli = [];
     if (!this.senzaDorsali) this.disegnaComandi();
+    Piani.disegnaSalita(this);
     for (const b of st.scatole) this.simboloBox(b);
     for (const p of st.punti) this.simbolo(p);
+    this.cartelli.forEach((c, i) => this.cartello(...c, i));   // sopra ai simboli
     if (bsel) {   // cerchio attorno a ogni utilizzatore collegato alla scatola scelta
       cx.save(); cx.strokeStyle = "#2F6FED"; cx.lineWidth = 3;
       const r = this.dimSimbolo() * 1.75;
@@ -1140,7 +1163,11 @@ class Editor {
     const pos = Object.fromEntries(st.punti.map(q => [q.id, q]));
     for (const [a, b, forte] of coppie) {
       if (!pos[a] || !pos[b]) continue;
-      const [X0, Y0] = this.w2s(pos[a].x, pos[a].y), [X1, Y1] = this.w2s(pos[b].x, pos[b].y);
+      // uno dei due è su un altro piano: la linea va alla salita dei tubi, con scritto dove continua
+      const qui = Piani.att(st), fuori = [pos[a], pos[b]].filter(q => Piani.di(q.x) !== qui), s = fuori.length ? Piani.salita(st, qui) : null;
+      if (fuori.length > 1) continue;
+      const dove = q => (fuori.includes(q) ? this.w2s(s.x, s.y) : this.w2s(q.x, q.y)), [X0, Y0] = dove(pos[a]), [X1, Y1] = dove(pos[b]);
+      if (s) this.cartelli.push([this.w2s(s.x, s.y), `${fuori[0].id} · ${Piani.nomeDi(st, fuori[0].x)}`]);
       cx.save();
       cx.strokeStyle = forte ? "#9B4DD6" : "rgba(155,77,214,.35)"; cx.lineWidth = forte ? 3 : 2; cx.setLineDash([8, 6]);
       cx.beginPath(); cx.moveTo(X0, Y0); cx.lineTo(X1, Y1); cx.stroke();
@@ -1151,6 +1178,13 @@ class Editor {
       cx.lineTo(X1 - (r + 11) * Math.cos(ang + .35), Y1 - (r + 11) * Math.sin(ang + .35)); cx.fill();
       cx.restore();
     }
+  }
+  cartello([x, y], testo, riga) {
+    const cx = this.cx; cx.save();
+    cx.font = "600 12px -apple-system, Segoe UI, sans-serif"; cx.textBaseline = "middle";
+    const w = cx.measureText(testo).width + 12, X = Math.min(x + 18, this.W - w - 4), Y = y - 24 - riga * 22;
+    cx.fillStyle = "#9B4DD6"; cx.beginPath(); cx.roundRect ? cx.roundRect(X, Y - 10, w, 20, 6) : cx.rect(X, Y - 10, w, 20); cx.fill();
+    cx.fillStyle = "#fff"; cx.fillText(testo, X + 6, Y + 1); cx.restore();
   }
   dimSimbolo() { return Math.max(8, Math.min(18, 22 * this.k)); }   // proporzionato alla piantina (≈27 cm), il tocco resta largo 22 px
   simboloBox(b) {

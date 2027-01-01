@@ -172,7 +172,8 @@ function vaiA(k, id) {
   const [x, y] = k === "r" ? Stanza.centro(o) : [o.x, o.y];
   if (!["sel", "stanza"].includes(ed.strumento)) scegliStrumento("sel");
   ed.k = Math.max(ed.k, k === "r" ? ed.k : 0.9);
-  ed.ox = ed.W / 2 - x * ed.k; ed.oy = ed.H * 0.35 - y * ed.k;
+  Piani.vai(Piani.di(x), false);
+  ed.ox = ed.W / 2 - (x - ed.fx) * ed.k; ed.oy = ed.H * 0.35 - y * ed.k;
   ed.seleziona({ t: k, id });
 }
 
@@ -274,7 +275,7 @@ const Norme = {
   pagina(f) {
     const st = App.st, prob = this.tutte(f), ok = [...dati(f).ver.filter(r => r[0] === "OK").map(r => ({ esito: "OK", regola: r[1], ogg: "", det: "" })),
       ...Quadro.verifiche(Quadro.attuale()).filter(v => v[0] === "OK").map(v => ({ esito: "OK", regola: v[1], ogg: "Quadro", det: v[2], quadro: true })), ...CEI.verifiche().filter(v => v.esito === "OK")];
-    const liv = Dotazioni.livello(st), fatti = App.rec.controlli || {};
+    const liv = Dotazioni.livello(st), fatti = App.rec.controlli || {}, aMano = Spagna.attiva() ? A_MANO.filter(([k]) => !["entraesci", "tv6", "spia"].includes(k)) : A_MANO;   // queste tre sono della CEI 64-8
     this._voci = [...prob, ...ok];
     const riga = (v, i) => `<button class="voce voce-bottone" data-ver="${i}"><span class="esito ${v.esito}">${SEGNO[v.esito] || v.esito}</span>
       <div class="testo">${esc(v.regola.replace(/<=/g, "≤").replace(/>=/g, "≥").replace("piu'", "più"))}${v.esito === "OK" ? "" : `<small>${esc(v.ogg)}: ${esc(v.det)}</small>`}</div><span class="qta">›</span></button>`;

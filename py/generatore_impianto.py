@@ -23,7 +23,8 @@ import spagna
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.utils import get_column_letter
-from modello import PERCORSI_TUBI, percorso_collegamento, poligono_valido, area_poligono
+from modello import (PERCORSI_TUBI, PIANI, PASSO_PIANO, area_poligono, imposta_piani, man, nome_piano, percorso_collegamento,
+                     piano_di, poligono_valido, sul_piano, tappe_salita)
 
 def _cartella_progetto():
     d = os.environ.get("IMPIANTO_PROGETTO")
@@ -486,6 +487,7 @@ def db_progetto():
     con = sqlite3.connect(DB_PROG)
     con.execute("CREATE TABLE IF NOT EXISTS meta(chiave TEXT PRIMARY KEY, valore TEXT)")
     META.update(con.execute("SELECT chiave, valore FROM meta"))
+    imposta_piani(META.get("piani"))
     modello = META.setdefault("modello", "progetto")
     nuovo = META.get("inizializzato") != "1"
     # progetti creati prima della scelta del sistema: erano tutti a stella (comandi nel quadro)
@@ -621,7 +623,7 @@ def m(px):
     return px / S
 
 def manhattan(a, b):
-    return m(abs(a[0] - b[0]) + abs(a[1] - b[1]))
+    return man(a, b)      # tra piani diversi: fino alla salita dei tubi, più il dislivello
 
 def polyline_len(pts):
     return sum(manhattan(pts[i], pts[i + 1]) for i in range(len(pts) - 1))
@@ -1026,6 +1028,11 @@ def z_box(box):
         return Z_QPT_BOT if quadro else STD["z_der_pav"]
     return Z_QPT_TOP if quadro else Z_CS
 
+def testo_salita(seg):
+    """«, con salita da Piano terra a Primo piano» per le dorsali che cambiano piano."""
+    a, b = BOXP[seg[0]][0], BOXP[seg[1]][0]
+    return "" if piano_di(a) == piano_di(b) else f", con salita da {nome_piano(a)} a {nome_piano(b)}"
+
 def seg_len(seg):
     L = polyline_len(SEGPATH[seg])
     if a_pavimento():
@@ -1248,7 +1255,7 @@ def calcola():
                 nmin = len(soli) + (math.ceil(len(resto) / min(lim[c] for c in resto)) if resto else 0)
             tb = dict(tratto=f"{seg[0]}->{seg[1]}", da=seg[0], a=seg[1], cat=cat, cavi=cv, L=seg_len(seg),
                       posa=("dorsale a pavimento sotto massetto (corrugato PESANTE)" if a_pavimento()
-                            else "dorsale in controsoffitto/veletta"), path=SEGPATH[seg], dorsale=True, pav=a_pavimento(),
+                            else "dorsale in controsoffitto/veletta") + testo_salita(seg), path=SEGPATH[seg], dorsale=True, pav=a_pavimento(),
                       circs=circs, nmin=nmin, sez_pe=sezmax if circs_fn else None)
             if circs and soli:
                 tb["soli"] = soli
@@ -1273,7 +1280,7 @@ def calcola():
     if "QPT" in BOXP and "CM" in BOXP and not TRAD:
         tubi.append(dict(tratto="QPT->CM", da="QPT", a="CM", cat="S", cavi=["UTP Cat6"] * 2,
                          L=max(1.2, manhattan(BOXP["QPT"], BOXP["CM"])),
-                         posa="LAN Shelly Pro <-> switch (SELV, tubo separato)", path=[BOXP["QPT"], BOXP["CM"]], forza=25,
+                         posa="LAN Shelly Pro <-> switch (SELV, tubo separato)", path=[BOXP["QPT"], *tappe_salita(BOXP["QPT"], BOXP["CM"]), BOXP["CM"]], forza=25,
                          circs=set()))
 
     for tb in tubi:
@@ -1509,6 +1516,8 @@ def verifiche_norme(tubi, dv):
         cd = cond_punto(p)
         if not cd or circ not in CIRCUITI:
             continue
+        if circ not in {x[0] for x in cd}:                   # comando di sole luci di altri circuiti (es. le scale da un altro piano)
+            circ = cd[0][0]
         In = CIRCUITI[circ][1]
         att = [x[2] for x in cd if x[0] == circ and x[1] not in ("RP", "PE")]
         s = min(att, key=sezf)
@@ -1637,15 +1646,26 @@ def simbolo(d, t, X, Y, fs, ex=None):
         d.polygon([(X - 12, Y - 9), (X + 12, Y - 9), (X, Y + 11)], fill=c, outline="black")
         d.text((X - 4, Y - 10), lab, fill="white", font=fs)
 
-def base_img():
+def file_piantina(n):
+    """Piantina del piano n: piantina.* per il primo disegnato (0), piantina_1.*, piantina_2.* per gli altri."""
+    return next((f for f in (f"piantina_{n}.jpeg", f"piantina_{n}.png") if os.path.exists(f)), None) if n else PLAN
+
+def base_img(n=0):
     K = 2
-    base = Image.open(PLAN).convert("RGB")
+    base = Image.open(file_piantina(n)).convert("RGB")
     W, H = base.size
     base = base.resize((W * K, H * K), Image.LANCZOS)
     base = Image.blend(base, Image.new("RGB", base.size, "white"), 0.35)
     img = Image.new("RGB", (W * K + 860, H * K), "white")
     img.paste(base, (0, 0))
     return img, lingua.disegno(img), K, W
+
+def simbolo_salita(d, X, Y):
+    """Dove i tubi passano al piano sopra o sotto: cerchio con doppia freccia."""
+    d.ellipse([X - 15, Y - 15, X + 15, Y + 15], fill="white", outline=(28, 28, 30), width=3)
+    d.line([X, Y - 7, X, Y + 7], fill=(28, 28, 30), width=3)
+    for s in (-1, 1):
+        d.polygon([(X - 6, Y + s * 4), (X + 6, Y + s * 4), (X, Y + s * 11)], fill=(28, 28, 30))
 
 def linea(d, K, path, c, w, dash=None):
     pts = [(p[0] * K, p[1] * K) for p in path]
@@ -1663,14 +1683,14 @@ def linea(d, K, path, c, w, dash=None):
                     (a[0] + (b[0] - a[0]) * s1, a[1] + (b[1] - a[1]) * s1)], fill=c, width=w)
             k += 1
 
-def disegni_extra(d, K, tavola):
+def disegni_extra(d, K, tavola, piano=0):
     """Disegno dei tubi aggiunti con un tracciato evidenziato (es. strip LED dei gradini) sulla tavola E, S o V
     (velette). Ritorna le righe di legenda [(colore, spessore, tratteggio, testo)]."""
     leg = []
     for te in TUBI_EXTRA:
         ds = te.get("disegno") or {}
         tv = (ds.get("tavole") or {}).get(tavola)
-        if tv is None or (te["richiede"] and te["richiede"] not in P):
+        if tv is None or piano or (te["richiede"] and te["richiede"] not in P):
             continue
         c = tuple(ds.get("colore") or (255, 170, 0))
         linea(d, K, te["path"], c, tv.get("w", 5), dash=ds.get("tratteggio"))
@@ -1685,8 +1705,11 @@ def disegni_extra(d, K, tavola):
 
 COL = {"E15": (220, 30, 30), "E25": (240, 140, 0), "E6": (150, 0, 180), "S": (20, 90, 220), "E": (0, 0, 0)}
 
-def disegna(tubi, quali, nome, titolo, note):
-    img, d, K, W = base_img()
+def disegna(tubi, quali, nome, titolo, note, piano=0):
+    img, d, K, W = base_img(piano)
+    tubi = [dict(tb, path=q) for tb in tubi for q in sul_piano(tb["path"], piano)]
+    if len(PIANI) > 1:
+        titolo += " - " + PIANI[piano]["nome"].upper()
     f, fb, ft, fs, fxs = fonts()
     off = {"E15": -4, "E25": 0, "E6": 4, "S": 0, "E": 6}
     for tb in sorted(tubi, key=lambda t: 1 if t.get("dorsale") else 0):
@@ -1719,9 +1742,9 @@ def disegna(tubi, quali, nome, titolo, note):
     for k, (x, y, t, desc) in BOX.items():
         if t == "SD" and not energia:
             continue
-        if t in ("SS", "CM", "AZ") and "S" not in quali:
+        if t in ("SS", "CM", "AZ") and "S" not in quali or piano_di(x) != piano:
             continue
-        X, Y = x * K, y * K
+        X, Y = (x - piano * PASSO_PIANO) * K, y * K
         if t == "Q":
             d.rectangle([X - 40, Y - 14, X + 40, Y + 14], fill=(220, 30, 30), outline="black", width=2)
             d.text((X - 20, Y - 11), "QPT", fill="white", font=fb)
@@ -1741,12 +1764,15 @@ def disegna(tubi, quali, nome, titolo, note):
             d.text((X + 14, Y - 26), k, fill=c, font=fs)
     for p in PUNTI:
         pid, loc, t, x, y, z, box, circ, desc, ex = p
-        if categoria(p) not in quali:
+        if categoria(p) not in quali or piano_di(x) != piano:
             continue
-        X, Y = x * K, y * K
+        X, Y = (x - piano * PASSO_PIANO) * K, y * K
         simbolo(d, t, X, Y, fs, ex if t in ("P", "PU") else None)
         d.text((X + 12, Y + 6), pid, fill=(60, 60, 60), font=fxs)
-    legende_extra = disegni_extra(d, K, "S" if quali == {"S"} else "E")
+    if len(PIANI) > 1:
+        sx, sy = PIANI[piano]["salita"]
+        simbolo_salita(d, (sx - piano * PASSO_PIANO) * K, sy * K)
+    legende_extra = disegni_extra(d, K, "S" if quali == {"S"} else "E", piano)
     # legenda
     x0, y = W * K + 20, 20
     d.text((x0, y), titolo, fill="black", font=ft); y += 45
@@ -1783,6 +1809,9 @@ def disegna(tubi, quali, nome, titolo, note):
                "PIR": "Rivelatore allarme", "TZ": "Termostato Airzone (1,5 m)", "SPK": "Cassa a soffitto",
                "PRJ": "Proiettore (HDMI+LAN, Ø32)"}
     y += 10
+    if len(PIANI) > 1:
+        simbolo_salita(d, x0 + 30, y + 12)
+        d.text((x0 + 70, y + 2), "Salita dei tubi tra i piani", fill="black", font=f); y += 34
     for t in tipi:
         simbolo(d, t, x0 + 30, y + 12, fs, (3, 0) if t == "PU" else ((2, None) if t == "P" else None))
         d.text((x0 + 70, y + 2), lab[t], fill="black", font=f); y += 34
@@ -1810,32 +1839,36 @@ def velette_dati(con_fisse=False):
         out.append((nome, round(L, 1), round(W), int(math.ceil(W * 1.25 / 50.0) * 50), inj or max(1, math.ceil(L / 5.0))))
     return out
 
-def disegna_velette(nome):
-    img, d, K, W = base_img()
+def disegna_velette(nome, piano=0):
+    img, d, K, W = base_img(piano)
+    qui = lambda *v: [(x - piano * PASSO_PIANO * (i % 2 == 0)) * K for i, x in enumerate(v)]      # x, y, x, y sul foglio
     f, fb, ft, fs, fxs = fonts()
     for nomer, r in RIBASSATI:
-        x1, y1, x2, y2 = [v * K for v in r]
+        if piano_di(r[0]) != piano:
+            continue
+        x1, y1, x2, y2 = qui(*r)
         for k in range(int(x1), int(x2), 18):
             d.line([(k, y1), (min(k + (y2 - y1), x2), min(y2, y1 + (x2 - k)))], fill=(170, 170, 210), width=1)
         d.rectangle([x1, y1, x2, y2], outline=(110, 110, 170), width=3)
         d.text((x1 + 6, y1 + 6), "ribassato " + nomer, fill=(60, 60, 140), font=fs)
     for _, loc in VELETTE:
-        if loc not in LOCALI:
+        if loc not in LOCALI or piano_di(LOCALI[loc][0]) != piano:
             continue
         r = LOCALI[loc]
-        a = [v * K for v in r]
-        b = [v * K for v in inset(r, 26)]
+        a = qui(*r)
+        b = qui(*inset(r, 26))
         d.rectangle(a, outline=(150, 150, 150), width=2)
         d.rectangle(b, outline=(150, 150, 150), width=2)
-        s = [v * K for v in inset(r, 13)]
+        s = qui(*inset(r, 13))
         d.rectangle(s, outline=(255, 170, 0), width=5)
     for p in PUNTI:
-        if p[2] in ("LED", "L", "LC") or p[0].startswith("SD"):
-            simbolo(d, p[2], p[3] * K, p[4] * K, fs)
-            d.text((p[3] * K + 12, p[4] * K + 6), p[0], fill=(60, 60, 60), font=fxs)
-    disegni_extra(d, K, "V")
+        if (p[2] in ("LED", "L", "LC") or p[0].startswith("SD")) and piano_di(p[3]) == piano:
+            X, Y = qui(p[3], p[4])
+            simbolo(d, p[2], X, Y, fs)
+            d.text((X + 12, Y + 6), p[0], fill=(60, 60, 60), font=fxs)
+    disegni_extra(d, K, "V", piano)
     x0, y = W * K + 20, 20
-    d.text((x0, y), "TAVOLA 3 - VELETTE, RIBASSATI, LED", fill="black", font=ft); y += 45
+    d.text((x0, y), "TAVOLA 3 - VELETTE, RIBASSATI, LED" + (" - " + PIANI[piano]["nome"].upper() if len(PIANI) > 1 else ""), fill="black", font=ft); y += 45
     d.text((x0, y), f"{TITOLO} - Proposta {VER} (preliminare)", fill="black", font=f); y += 40
     d.rectangle([x0, y, x0 + 60, y + 20], outline=(150, 150, 150), width=2)
     d.text((x0 + 75, y), "Veletta perimetrale (larghezza ~35 cm)", fill="black", font=f); y += 30
@@ -2138,13 +2171,14 @@ def excel(tubi, dv, Lm, dvm, std_info=None):
     rows = []
     for p in PUNTI:
         pid, loc, t, x, y, z, box, circ, desc, ex = p
-        rows.append([pid, loc, t, desc, circ, z, box, round(m(x - ox), 2), round(m(y - oy), 2), ", ".join(cavi_punto(p)),
+        rows.append([pid, loc, t, desc, circ, z, box, round(m(x - piano_di(x) * PASSO_PIANO - ox), 2), round(m(y - oy), 2), ", ".join(cavi_punto(p)),
                      f"luci={ex[0]} tapp={ex[1]}" if t == "PU" else "parallelo" if ex == "par" else "",
                      CONTENUTO.get(pid, ("-", []))[0],
-                     ", ".join(f["c"] + (f" ({f['f']})" if f.get("f") else "") for f in CONTENUTO.get(pid, ("-", []))[1])])
+                     ", ".join(f["c"] + (f" ({f['f']})" if f.get("f") else "") for f in CONTENUTO.get(pid, ("-", []))[1])] + ([nome_piano(x)] if len(PIANI) > 1 else []))
     sheet(ws3, ["ID", "Locale", "Tipo", "Descrizione", "Circuito", "Quota (m)", "Scatola", f"X (m da {orig})" if orig else "X (m dal bordo sinistro della piantina)",
                 "Y (m)" if orig else "Y (m dal bordo superiore)",
-                "Cavi calata", "Extra", "Contenitore", "Frutti"], rows, [10, 16, 6, 55, 9, 9, 10, 12, 8, 50, 14, 10, 50])
+                "Cavi calata", "Extra", "Contenitore", "Frutti"] + (["Piano"] if len(PIANI) > 1 else []), rows,
+          [10, 16, 6, 55, 9, 9, 10, 12, 8, 50, 14, 10, 50] + ([16] if len(PIANI) > 1 else []))
 
     # serie civile: frutti, copriforo e placche dai contenitori
     fr_n, pl_n, copri = defaultdict(int), defaultdict(int), 0
@@ -2342,9 +2376,11 @@ if __name__ == "__main__":
         "- Termostati e sensori a stella dalla loro centrale",
         "  (in alternativa bus in entra-esci: meno tubi).",
     ])
-    disegna(tubi, {"E15", "E25", "E6", "E"}, f"Tavola_1_Energia_{VER}.png", "TAVOLA 1 - ENERGIA", note_e)
-    disegna(tubi, {"S"}, f"Tavola_2_Segnali_{VER}.png", "TAVOLA 2 - SEGNALI / SELV", note_s)
-    disegna_velette(f"Tavola_3_Velette_LED_{VER}.png")
+    for n in PIANI or [0]:      # una serie di tavole per piano: «…_v2.png» per il piano 0, «…_v2_P1.png» per gli altri
+        coda = f"{VER}_P{n}" if n else VER
+        disegna(tubi, {"E15", "E25", "E6", "E"}, f"Tavola_1_Energia_{coda}.png", "TAVOLA 1 - ENERGIA", note_e, n)
+        disegna(tubi, {"S"}, f"Tavola_2_Segnali_{coda}.png", "TAVOLA 2 - SEGNALI / SELV", note_s, n)
+        disegna_velette(f"Tavola_3_Velette_LED_{coda}.png", n)
     excel(tubi, dv, Lm, dvm, (passi, verif))
     for p in passi:
         print("Sezione aumentata:", p)

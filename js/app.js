@@ -188,7 +188,7 @@ function attivaCerca(el, voci, gruppi, titolo = "h4, .titolo-gruppo") {
     vuoto.classList.toggle("nascosto", n > 0);
   };
 }
-const nomeFile = s => (s || "Progetto").replace(/[^\w\- àèéìòù]/gi, "").trim().replace(/\s+/g, "_") || "Progetto";
+const nomeFile = s => (s || "Progetto").replace(/[^\p{L}\p{N}_\- ]/gu, "").trim().replace(/\s+/g, "_") || "Progetto";
 
 /* VoiceOver: ogni campo prende il nome dall'etichetta che ha accanto, la ricerca dal suo segnaposto */
 let nEtichette = 0;
@@ -1473,7 +1473,7 @@ function traduciStato(st) {
   const loc = n => (st.locali.find(r => r.nome === n) || {}).nuovo || T(n);
   for (const r of st.locali) { r.classe = r.classe || Dotazioni.classe(r); r.nuovo = T(r.nome); }
   st.nome = T(st.nome);
-  const ids = Object.fromEntries(st.scatole.map(b => { const [, pre, n] = /^(S[DS]-)(.+)$/.exec(b.id) || []; return [b.id, n ? pre + T(n).replace(/\W/g, "") : b.id]; }));
+  const ids = Object.fromEntries(st.scatole.map(b => { const [, pre, n] = /^(S[DS]-)(.+)$/.exec(b.id) || []; return [b.id, n ? pre + T(n).normalize("NFD").replace(/\W/g, "") : b.id]; }));
   for (const b of st.scatole) b.id = ids[b.id];
   for (const p of st.punti) p.box = ids[p.box] || p.box;
   for (const d of st.dorsali) { d.da = ids[d.da] || d.da; d.a = ids[d.a] || d.a; }

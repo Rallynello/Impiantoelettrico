@@ -20,8 +20,9 @@ function servi(radice) {
   });
 }
 let browser, URL_APP;
+const aperti = new (require("async_hooks").AsyncLocalStorage)();   // le finestre di ogni prova, da chiudere alla fine: tenerle tutte aperte riempie la memoria
 async function apriApp(url = URL_APP, lingua = "it-IT", schermo = "iPhone 13") {
-  const c = await browser.newContext({ ...devices[schermo], deviceScaleFactor: 1, locale: lingua }), p = await c.newPage();
+  const c = await browser.newContext({ ...devices[schermo], deviceScaleFactor: 1, locale: lingua }), p = await c.newPage(); (aperti.getStore() || []).push(c);
   p.setDefaultTimeout(20000);
   p.errori = [];
   p.on("pageerror", e => p.errori.push(e.message));
@@ -42,7 +43,7 @@ async function calcola(p) {
 }
 /* mette un elemento del menu «Altro» in mezzo al soggiorno, con un tocco sul disegno */
 const metti = (p, nome) => p.evaluate(nome => {
-  const [t, , o] = ALTRO.find(a => a[1] === nome), ed = App.editor, r = App.st.locali.find(l => ["Soggiorno", "Living room"].includes(l.nome)), q = ed.cv.getBoundingClientRect();
+  const [t, , o] = ALTRO.find(a => a[1] === nome), ed = App.editor, r = App.st.locali.find(l => ["Soggiorno", "Living room", "Salón", "Séjour", "Wohnzimmer"].includes(l.nome)), q = ed.cv.getBoundingClientRect();
   const prima = new Set(App.st.punti.map(x => x.id));
   scegliStrumento(t, o);
   const [x, y] = ed.w2s((r.x0 + r.x1) / 2 + 50, (r.y0 + r.y1) / 2 + 40);
@@ -66,6 +67,22 @@ ss = ["".join(t.text or "" for t in si.iter(N + "t")) for si in (E.fromstring(z.
 nomi = [s.get("name") for s in E.fromstring(z.read("xl/workbook.xml")).iter(N + "sheet")]
 print(json.dumps({n: [ss[int(c.find(N + "v").text)] if c.get("t") == "s" else "".join(t.text or "" for t in c.iter(N + "t")) for c in E.fromstring(z.read(f"xl/worksheets/sheet{i + 1}.xml")).iter(N + "c") if c.get("t") in ("s", "inlineStr")] for i, n in enumerate(nomi)}))`;
   return JSON.parse(execFileSync("python3", ["-c", py], { input: b, maxBuffer: 5e7 }));
+}
+
+/* la casa di esempio in un'altra lingua: niente italiano in giro, stanze riconosciute e gli stessi risultati dell'italiano */
+async function altraLingua(loc, stanze) {
+  const giro = async l => {
+    const p = await apriApp(URL_APP, l); await p.evaluate(() => { Modo.imposta("pro"); Mem.set(CHIAVI.paese, "IT"); }); await esempio(p); await metti(p, "Ricarica auto (wallbox)"); await calcola(p);
+    return [p, await p.evaluate(() => ({ circuiti: App.st.circuiti.map(c => [c.In_A, c.tipo, c.sez_d, c.sez_r].join(" ")), verifiche: CEI.verifiche().concat(Norme.tutte(App.ris.fogli)).map(v => v.esito + " " + v.regola).sort() }))];
+  };
+  const [p, suoi] = await giro(loc), [q, italiani] = await giro("it-IT"); assert.deepStrictEqual(suoi, italiani, "gli stessi risultati dell'italiano"); await q.context().close();
+  assert.strictEqual(await p.evaluate(() => document.documentElement.lang), loc.slice(0, 2));
+  assert.deepStrictEqual(await p.evaluate(nn => nn.map(nome => Dotazioni.classe({ nome })), stanze), ["cucina", "bagno", "corridoio", "camera", "esterno", "ripostiglio", "ordinaria"]);
+  const nomi = ["Soggiorno", "Cucina", "Bagno", "Camera", "Cameretta", "Corridoio", "Balcone", "Terrazzo", "Studio", "Lavanderia", "Ripostiglio", "Ingresso", "Disimpegno", "Cantina", "Garage", "Esterno", "Loggia", "Portico", "Taverna", "Soffitta", "Cabina armadio", "Sala da pranzo", "Salotto", "Locale tecnico", "Antibagno", "Angolo cottura"];
+  assert.deepStrictEqual(await p.evaluate(nn => nn.filter(n => Dotazioni.classe({ nome: T(n) }) !== Dotazioni.classe({ nome: n })).map(n => `${n}: ${T(n)}`), nomi), [], "stanze non riconosciute con il nome tradotto");
+  assert.deepStrictEqual(await giraSchermate(p), [], "testi rimasti in italiano");
+  const testi = Object.values(await excel(p)).flat(), codici = /^[a-z]\w*(_\w+)+$|^(posa|auto)$/;
+  assert.deepStrictEqual(await p.evaluate(tt => tt.filter(t => italiane(t).length), testi.filter(t => !codici.test(t))), [], "Excel"); assert.deepStrictEqual(p.errori, []);
 }
 
 const PROVE = {
@@ -371,7 +388,7 @@ print(json.dumps([sum(len(re.findall(r"<f[ >]", x)) for x in t), sum(x.count("=1
     const p = await apriApp(URL_APP, "en-GB"); await p.evaluate(() => { Modo.imposta("pro"); Mem.set(CHIAVI.paese, "IT"); });
     await esempio(p); await calcola(p);
     assert.deepStrictEqual(await giraSchermate(p), [], "testi rimasti in italiano");
-    const testi = Object.values(await excel(p)).flat(), codici = /^[a-z]\w*(_\w+)+$|^posa$/;   // le impostazioni del motore si chiamano con il loro codice
+    const testi = Object.values(await excel(p)).flat(), codici = /^[a-z]\w*(_\w+)+$|^(posa|auto)$/;   // le impostazioni del motore si chiamano con il loro codice
     assert.deepStrictEqual(await p.evaluate(tt => tt.filter(t => italiane(t).length), testi.filter(t => !codici.test(t))), [], "Excel");
     assert.deepStrictEqual(p.errori, []);
   },
@@ -390,7 +407,7 @@ print(json.dumps([sum(len(re.findall(r"<f[ >]", x)) for x in t), sum(x.count("=1
     await esempio(p); await metti(p, "Ricarica auto (wallbox)"); await calcola(p);
     await p.evaluate(() => App.editor.cambia(() => { Fornitura.imposta("tri"); Fornitura.linea(App.st.circuiti.find(c => +c.In_A === 32 && /charg/i.test(c.descrizione)), true); App.st.quadro = Quadro.proponi(); mostra("editor"); })); await calcola(p);
     assert(await p.evaluate(() => App.st.quadro.comp.some(x => x.c === "RCBO4"))); assert.deepStrictEqual(await giraSchermate(p), []);
-    const testi = Object.values(await excel(p)).flat(), codici = /^[a-z]\w*(_\w+)+$|^posa$/;
+    const testi = Object.values(await excel(p)).flat(), codici = /^[a-z]\w*(_\w+)+$|^(posa|auto)$/;
     assert.deepStrictEqual(await p.evaluate(tt => tt.filter(t => italiane(t).length), testi.filter(t => !codici.test(t))), [], "Excel");
     assert.deepStrictEqual(await p.evaluate(() => CAT_QUADRO.filter(x => x.tri).flatMap(x => [x.n, x.info]).filter(t => italiane(T(t)).length)), []); assert.deepStrictEqual(p.errori, []);
   },
@@ -400,7 +417,7 @@ print(json.dumps([sum(len(re.findall(r"<f[ >]", x)) for x in t), sum(x.count("=1
     for (const n of await p.evaluate(() => ALTRO.filter(a => a[2].linea).map(a => a[1]))) await metti(p, n);
     await metti(p, "Motore o macchina trifase"); await p.evaluate(() => App.editor.cambia(() => { Officina.motore(App.st.circuiti.at(-1), 4, true); for (const c of ["RFASI", "BOBINA", "MT4D", "CONTM"]) App.st.quadro.comp.push(Quadro.nuovo(c)); Quadro.adegua(); }));
     await calcola(p); await p.evaluate(() => { window.copiaSt = JSON.parse(JSON.stringify(App.st)); window.copiaRis = App.ris; window.copiaRec = App.rec; }); assert.deepStrictEqual(await giraSchermate(p), []);
-    const testi = Object.values(await excel(p)).flat(), codici = /^[a-z]\w*(_\w+)+$|^posa$/;
+    const testi = Object.values(await excel(p)).flat(), codici = /^[a-z]\w*(_\w+)+$|^(posa|auto)$/;
     assert.deepStrictEqual(await p.evaluate(tt => tt.filter(t => italiane(t).length), testi.filter(t => !codici.test(t))), [], "Excel");
     // anche gli avvisi degli sbagli, che nel progetto giusto non si vedono
     assert.deepStrictEqual(await p.evaluate(() => { App.st = window.copiaSt; App.ris = window.copiaRis; App.rec = window.copiaRec; const st = App.st, q = st.quadro, o = []; const giu = f => { f(); for (const v of CEI.verifiche().concat(Norme.tutte(App.ris.fogli))) for (const t of [v.regola, v.det, v.cosa, v.come]) if (t && italiane(T(t)).length) o.push(T(t)); };
@@ -428,6 +445,45 @@ print(json.dumps([sum(len(re.findall(r"<f[ >]", x)) for x in t), sum(x.count("=1
     await p.evaluate(async id => { await apri(id); mostraRisultati(); }, id);
     assert.match(await p.innerText("#r-contenuto"), /previous language/, "l'Excel vecchio va rifatto"); await p.click("[data-azione=ricalcola]"); await finito(p);
     assert.doesNotMatch(await p.innerText("#r-contenuto"), /previous language/); assert((await excel(p)).Conduits);
+  },
+  /* ---- spagnolo, francese e tedesco ---- */
+  async dizionari() {   // stesse chiavi dell'inglese, gli stessi pezzi variabili, e nomi dei circuiti uguali a quelli dei dizionari
+    const leggi = (f, n) => new Function(fs.readFileSync(path.join(RADICE, "js", f), "utf8") + `;return ${n}`)(), en = leggi("en.js", "DIZ_EN"), D = { en };
+    for (const l of ["es", "fr", "de"]) D[l] = leggi(l + ".js", "DIZ_" + l.toUpperCase());
+    const buchi = s => (s.match(/\{\d?\}/g) || []).length;
+    for (const l in D) {
+      assert.deepStrictEqual(Object.keys(en).filter(k => !D[l][k]), [], `${l}: testi da tradurre in js/${l}.js`);
+      assert.deepStrictEqual(Object.entries(D[l]).filter(([k, v]) => buchi(k) !== buchi(v)).map(([k]) => k), [], `${l}: pezzi variabili «{}» diversi`);
+    }
+    const p = await apriApp(), tutti = await p.evaluate(() => [CIRCUITI_LINGUE, [...CIRC_PRONTI, ...CIRC_PRONTI3, ...CIRC_PRONTI_ES].map(c => c[0])]);
+    for (const n of tutti[1]) assert.deepStrictEqual(tutti[0][n], ["en", "es", "fr", "de"].map(l => D[l][n]), `CIRCUITI_LINGUE in js/lingua.js: ${n}`);
+  },
+  async spagnolo() { await altraLingua("es-ES", ["Cocina", "Baño", "Pasillo", "Dormitorio 2", "Balcón", "Trastero", "Salón"]); },
+  async francese() { await altraLingua("fr-FR", ["Cuisine", "Salle de bain", "Couloir", "Chambre 2", "Balcon", "Débarras", "Séjour"]); },
+  async tedesco() { await altraLingua("de-DE", ["Küche", "Gästebad", "Flur", "Schlafzimmer 2", "Balkon", "Abstellraum", "Wohnzimmer"]); },
+  /* ---- Spagna: regolamento REBT ---- */
+  async spagna(loc = "es-ES") {
+    const p = await apriApp(URL_APP, loc); if (loc !== "es-ES") await p.evaluate(() => Mem.set(CHIAVI.paese, "ES")); await p.evaluate(() => Modo.imposta("pro")); assert.strictEqual(await p.evaluate(() => Paese.predefinito()), "ES");
+    await esempio(p); await calcola(p);
+    const c = await p.evaluate(() => App.st.circuiti.map(x => x.descrizione)); for (const n of await p.evaluate(() => ["Luci (C1)", "Prese e frigorifero (C2)", "Cucina e forno (C3)", "Prese bagno e piano cucina (C5)"].map(T))) assert(c.includes(n), n + " in " + c);
+    const q = await p.evaluate(() => { App.st.quadro = Quadro.proponi(); return Quadro.q().comp.map(x => [x.c, +x.In || 0]); });
+    assert(q.some(([t, a]) => t === "GEN" && a >= 25), "interruttore generale automatico: " + JSON.stringify(q)); await p.evaluate(() => mostra("editor")); await calcola(p);
+    const cei = /\bCEI\b|DM 37|D\.Lgs|FS17|Tecnomat/;
+    assert.deepStrictEqual(await giraSchermate(p, cei.source), []);
+    const fogli = await excel(p), testi = Object.values(fogli).flat(), codici = /^[a-z]\w*(_\w+)+$|^(posa|auto)$/;
+    assert.deepStrictEqual(await p.evaluate(tt => tt.filter(t => italiane(t).length), testi.filter(t => !codici.test(t))), [], "Excel"); assert.deepStrictEqual(testi.filter(t => cei.test(t)), []);
+    assert.deepStrictEqual(p.errori, []);
+  },
+  async spagnaInInglese() { await PROVE.spagna("en-GB"); },
+  async spagnaVerifiche() {   // gli sbagli si vedono, con l'articolo spagnolo; in trifase le prese di una stanza stanno sulla stessa fase
+    const p = await apriApp(); await p.evaluate(() => { Modo.imposta("pro"); Mem.set(CHIAVI.paese, "ES"); }); await esempio(p); await calcola(p);
+    const esiti = () => p.evaluate(() => Object.fromEntries(CEI.verifiche().concat(Norme.tutte(App.ris.fogli)).map(v => [v.regola, v.esito])));
+    await p.evaluate(() => { App.st.quadro = Quadro.proponi(); const c = App.st.circuiti.find(x => /\(C2\)/.test(x.descrizione)); c.In_A = 20; c.sez_d = c.sez_r = "1,5"; });
+    const a = await esiti(); assert.strictEqual(a["Protezione del circuito"], "ATTENZIONE"); assert.strictEqual(a["Sezione minima del circuito"], "ATTENZIONE");
+    await p.evaluate(() => { const c = App.st.circuiti.find(x => /\(C2\)/.test(x.descrizione)); c.In_A = 16; c.sez_d = c.sez_r = "2,5"; Fornitura.imposta("tri"); App.st.quadro = Quadro.proponi(); });
+    const b = await esiti(); assert(!("Protezione del circuito" in b) && !("Prese della stessa stanza sulla stessa fase" in b), JSON.stringify(b));
+    await p.evaluate(() => { const q = App.st.quadro.comp, c5 = App.st.circuiti.find(c => /\(C5\)/.test(c.descrizione)).id, [x] = q.splice(q.findIndex(x => x.circ === c5), 1); q.splice(q.findLastIndex(x => x.c === "DIFF") + 1, 0, x); });
+    assert.strictEqual((await esiti())["Prese della stessa stanza sulla stessa fase"], "NO"); assert.deepStrictEqual(p.errori, []);
   },
   /* ---- stanze dalla piantina ---- */
   async stanzeAutomatiche() {   // la stessa casa disegnata in modi diversi: quante stanze giuste (e con il nome) sulle 9 vere
@@ -691,9 +747,10 @@ print(json.dumps([sum(len(re.findall(r"<f[ >]", x)) for x in t), sum(x.count("=1
   let male = 0; const coda = [...nomi];
   await Promise.all(Array.from({ length: 3 }, async () => {   // tre alla volta
     for (let n; (n = coda.shift());) {
-      const t = Date.now();
-      try { await PROVE[n](); console.log(`✓ ${n} (${((Date.now() - t) / 1000).toFixed(1)} s)`); }
+      const t = Date.now(), finestre = [];
+      try { await aperti.run(finestre, () => PROVE[n]()); console.log(`✓ ${n} (${((Date.now() - t) / 1000).toFixed(1)} s)`); }
       catch (e) { male++; console.log(`✗ ${n}\n${String(e.stack || e).split("\n").slice(0, 25).join("\n")}`); }
+      for (const c of finestre) await c.close().catch(() => {});
     }
   }));
   await browser.close(); s.chiudi();

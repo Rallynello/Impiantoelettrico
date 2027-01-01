@@ -9,10 +9,12 @@ const CAT_QUADRO = [
     info: "Stacca tutta la casa e protegge la linea che arriva dal contatore. Va scelto per almeno 6 kW, quindi da 32 A in su anche con un contratto da 3 kW." },
   { c: "GEN_DIFF", g: "Generale", n: "Generale magnetotermico-differenziale 2P", m: 4, p: 95, In: [25, 32, 40], tipi: ["A", "AC"], idn: ["300 mA S", "30 mA"], circ: false,
     info: "Generale con anche il differenziale. Se è da 30 mA, quando scatta si spegne tutta la casa: meglio un selettivo «S» da 300 mA a monte dei differenziali da 30 mA." },
-  { c: "SEZ4", base: "SEZ", tri: true, g: "Generale", n: "Sezionatore generale 4P", m: 4, p: 45, In: [40, 63], circ: false,
+  { c: "SEZ4", base: "SEZ", tri: true, g: "Generale", n: "Sezionatore generale 4P", m: 4, p: 45, In: [40, 63, 80, 100, 125], circ: false,
     info: "Apre e chiude insieme le tre fasi e il neutro, ma non protegge: si usa quando ogni circuito ha già il suo salvavita e la protezione della linea è nel quadro del contatore." },
   { c: "GEN4", base: "GEN", tri: true, g: "Generale", n: "Interruttore generale magnetotermico 4P", m: 4, p: 75, In: [16, 20, 25, 32, 40, 50, 63], circ: false,
     info: "Stacca le tre fasi e il neutro e protegge la linea che arriva dal contatore. Non può essere più piccolo del circuito più grande." },
+  { c: "GEN4G", base: "GEN", tri: true, g: "Generale", n: "Interruttore generale magnetotermico 4P, 80–125 A", m: 6, p: 200, In: [80, 100, 125], circ: false,
+    info: "Per forniture trifase oltre 30 kW. Di solito occupa 6 moduli, alcuni modelli 4: controlla la scheda." },
   { c: "GEN_DIFF4", base: "GEN_DIFF", tri: true, g: "Generale", n: "Generale magnetotermico-differenziale 4P", m: 4, p: 190, In: [25, 32, 40, 63], tipi: ["A", "AC"], idn: ["300 mA S", "30 mA"], circ: false,
     info: "Generale a 4 poli con anche il differenziale: meglio un selettivo «S» da 300 mA a monte dei differenziali da 30 mA. Alcune serie occupano più di 4 moduli: controlla la scheda." },
   { c: "RIPART", tri: true, g: "Generale", n: "Ripartitore a 4 poli", m: 4, p: 30, circ: false,
@@ -25,6 +27,10 @@ const CAT_QUADRO = [
     info: "Protegge da fulmini e sbalzi tutte e tre le fasi e il neutro. Per la CEI 64-8 al livello 3 serve sempre; ai livelli 1 e 2 si può evitare solo se il calcolo del rischio (CRL) dà almeno 1000." },
   { c: "PROT_V4", base: "PROT_V", tri: true, g: "Protezioni", n: "Relè di controllo della tensione trifase", m: 3, p: 90, circ: false,
     info: "Controlla le tre fasi e il neutro e, con un contattore, stacca la casa. In trifase è utile: se si interrompe il neutro, su alcuni apparecchi a 230 V possono arrivare quasi 400 V." },
+  { c: "RFASI", tri: true, g: "Protezioni", n: "Relè mancanza e sequenza fasi", m: 1, p: 97, circ: true,
+    info: "Ferma il motore, tramite il suo contattore, se manca una fase o se le fasi sono scambiate e il motore girerebbe al contrario." },
+  { c: "BOBINA", g: "Protezioni", n: "Bobina di sgancio per pulsante di emergenza", m: 1, p: 75, circ: false,
+    info: "Si aggancia al generale: premendo il pulsante rosso fuori dal quadro toglie corrente a tutto. Va scelta della stessa serie del generale." },
   { c: "DIFF", g: "Differenziali", n: "Differenziale puro 2P", m: 2, p: 48, In: [25, 40, 63], tipi: ["A", "F", "AC", "B"], idn: ["30 mA", "10 mA", "300 mA", "300 mA S"], circ: false, ruolo: "diff",
     info: "Salvavita: protegge le persone dalla scossa (30 mA, 10 mA nei bagni). Non protegge i cavi: va messo a monte di uno o più magnetotermici (quelli alla sua destra nel quadro). Da 300 mA protegge solo da incendio, non dalla scossa." },
   { c: "DIFF_RIARMO", g: "Differenziali", n: "Differenziale con riarmo automatico 2P", m: 4, p: 190, In: [25, 40, 63], tipi: ["A", "F"], idn: ["30 mA", "300 mA"], circ: false, ruolo: "diff",
@@ -41,6 +47,10 @@ const CAT_QUADRO = [
     info: "Come il 1P+N ma protegge e apre anche il neutro: per linee lunghe, sottoquadri, pompe di calore, fotovoltaico e wallbox." },
   { c: "MT4", base: "MT", tri: true, g: "Circuiti", n: "Magnetotermico 4P curva C", m: 4, p: 60, In: [6, 10, 13, 16, 20, 25, 32, 40, 50, 63], circ: true, ruolo: "mt",
     info: "Protegge il cavo di una linea trifase. Serve un differenziale a 4 poli a monte (alla sua sinistra nel quadro)." },
+  { c: "MT4D", base: "MT", tri: true, g: "Circuiti", n: "Magnetotermico 4P curva D", m: 4, p: 90, In: [6, 10, 16, 20, 25, 32, 40, 50, 63], circ: true, ruolo: "mt",
+    info: "Per apparecchi con un forte spunto all'accensione, come saldatrici e trasformatori: la curva D non scatta per sbaglio. Serve un differenziale a 4 poli a monte." },
+  { c: "SALVAM", base: "MT", tri: true, g: "Circuiti", n: "Salvamotore trifase", m: 3, p: 37, In: Object.keys(TARATURE).map(Number).sort((a, b) => a - b), circ: true, ruolo: "mt",
+    info: "Protegge un motore da sforzo e cortocircuito: si regola sulla corrente scritta sulla targa. Serve un differenziale a 4 poli a monte (alla sua sinistra nel quadro)." },
   { c: "FUS", g: "Circuiti", n: "Portafusibili sezionabile 1P+N", m: 1, p: 10, circ: true, ruolo: "mt",
     info: "Per piccoli circuiti ausiliari: spie, alimentatori, centraline, campanello." },
   { c: "RELE", g: "Comandi", n: "Relè passo-passo modulare", m: 1, p: 22, circ: true,
@@ -49,6 +59,8 @@ const CAT_QUADRO = [
     info: "Comanda carichi grossi (boiler, pompa di calore, ricarica auto) con un segnale piccolo: timer, fotovoltaico, domotica." },
   { c: "CONT4", base: "CONT", tri: true, g: "Comandi", n: "Contattore 4P 25 A", m: 2, p: 45, circ: true,
     info: "Comanda un carico trifase (wallbox, pompa di calore) con un segnale piccolo: timer, fotovoltaico, domotica." },
+  { c: "CONTM", tri: true, g: "Comandi", n: "Contattore per motore 3P", m: 3, p: 25, In: [9, 12, 18, 25, 32, 40], circ: true,
+    info: "Accende e spegne il motore con i pulsanti di marcia e arresto. Se manca la corrente si apre e la macchina non riparte da sola. Scegli una corrente uguale o maggiore di quella del motore (categoria AC-3)." },
   { c: "DISTACCO", g: "Comandi", n: "Relè di distacco carichi", m: 2, p: 65, circ: false,
     info: "Spegne da solo forno o lavatrice quando superi la potenza del contatore, così non salta tutta la casa. Utile con contatori da 3 kW." },
   { c: "MINUT", g: "Comandi", n: "Temporizzatore luce scale (minuteria)", m: 1, p: 28, circ: true,
@@ -96,6 +108,7 @@ const isGenQ = x => ["SEZ", "GEN", "GEN_DIFF"].includes(baseQ(x)), is4Q = x => !
 const ruoloQ = x => (CATQ[x.c] || {}).ruolo;
 const USCITE_Q = { SH4PM: 4, SHDC: 2, SH1PM: 1, SH2PM: 2, SHDIM: 2 };   // uscite dei moduli domotici
 const isDiffQ = x => ruoloQ(x) === "diff", isMtQ = x => ruoloQ(x) === "mt", isProtQ = x => ["rcbo", "mt"].includes(ruoloQ(x));
+const inQ = x => (x.c === "SALVAM" ? Officina.campo(x.In) : num(x.In));   // il salvamotore ha un campo di taratura
 const idnQ = x => x.idn || (["diff", "rcbo"].includes(ruoloQ(x)) ? "30 mA" : "");
 const salvavitaQ = x => !/300/.test(idnQ(x));   // fino a 30 mA protegge le persone; 300 mA solo contro l'incendio
 const GRUPPI_Q = ["Generale", "Protezioni", "Differenziali", "Circuiti", "Comandi", "Servizi", "Domotica", "Riserva"];
@@ -105,13 +118,14 @@ const TAGLIE_Q = [12, 18, 24, 36, 54, 72];
 const IZ = { "1,5": 17.5, "2,5": 24, "4": 32, "6": 41, "10": 57, "16": 76 };   // portata cavi in tubo (CEI-UNEL, 2 conduttori)
 const IZ3 = { "1,5": 15.5, "2,5": 21, "4": 28, "6": 36, "10": 50, "16": 68 };   // come sopra, 3 conduttori caricati (linee trifase)
 const izQ = (c, s) => (c.tri && Fornitura.tri() ? IZ3 : IZ)[String(s).replace(".", ",")];
-const KW_IN3 = { 6: 16, 10: 20, 15: 32, 20: 40, 30: 63 };   // per fase: kW + 10 % del contatore, 400 V, cosφ 0,9
+const IZ_MONT3 = { 6: 44, 10: 60, 16: 80, 25: 105, 35: 128 };   // linea dal contatore: cavo FG16 a cinque fili in tubo (stessa dispensa, tab. 7.6, EPR)
+const KW_IN3 = { 6: 16, 10: 20, 15: 32, 20: 40, 30: 63, 40: 80, 50: 100 };   // per fase: kW + 10 % del contatore, 400 V, cosφ 0,9
 const FASI_Q = ["L1", "L2", "L3"];
 const KW_IN = { 3: 32, 4.5: 32, 6: 40, 10: 50 };
 const SIGLA_Q = { RCBO: "RCBO", MT: "MT", DIFF: "Δ 30mA", GEN: "GEN", GEN_DIFF: "GEN Δ", SEZ: "GEN", SPD: "SPD", FUS: "FUS", RELE: "PP",
   CONT: "KM", DISTACCO: "DIST", TIMER: "⏱", CREP: "☾", SUON: "🔔", ALIM: "24V", PRESA: "⏚", SPIA: "●", MISURA: "kWh", MORS: "N PE",
   SH4PM: "4PM", SHDC: "2×⇅", SHI4: "i4", MT2P: "MT 2P", DIFF_RIARMO: "Δ↻", PROT_V: "U<>", MINUT: "⏲", RELE_MONO: "KA",
-  SEZ4: "GEN", GEN4: "GEN", GEN_DIFF4: "GEN Δ", RIPART: "L1-3 N", SPD4: "SPD", PROT_V4: "3U<>", DIFF4: "Δ 4P", RCBO4: "RCBO", MT4: "MT 4P", CONT4: "KM",
+  SEZ4: "GEN", GEN4: "GEN", GEN_DIFF4: "GEN Δ", RIPART: "L1-3 N", SPD4: "SPD", PROT_V4: "3U<>", DIFF4: "Δ 4P", RCBO4: "RCBO", MT4: "MT 4P", CONT4: "KM", GEN4G: "GEN", RFASI: "3~", BOBINA: "⏏", MT4D: "MT D", SALVAM: "M 3~", CONTM: "KM",
   TRASF: "12V", SH1PM: "1PM", SH2PM: "2PM", SHDIM: "DIM", SH3EM: "3EM" };
 
 /* marche: nome della gamma per ogni tipo di componente (le sigle complete si scelgono dal catalogo del costruttore).
@@ -129,8 +143,8 @@ const MARCHE_Q = {
 /* ---------- fornitura: monofase (230 V) o trifase (400 V). Resta in st.fornitura; le linee trifase hanno c.tri ---------- */
 const Fornitura = {
   tri: (st = App.st) => !!st && st.fornitura === "tri",
-  potenze: st => (Fornitura.tri(st) ? [[6, "6 kW"], [10, "10 kW"], [15, "15 kW"], [20, "20 kW"], [30, "30 kW"]] : [[3, "3 kW"], [4.5, "4,5 kW"], [6, "6 kW"], [10, "10 kW"]]),
-  info: st => (Fornitura.tri(st) ? "Dal contatore arrivano tre fasi e il neutro. Luci e prese restano a 230 V, divise tra L1, L2 e L3; wallbox, pompa di calore e simili possono avere una linea a 400 V: si sceglie in Circuiti."
+  potenze: st => (Fornitura.tri(st) ? [[6, "6 kW"], [10, "10 kW"], [15, "15 kW"], [20, "20 kW"], [30, "30 kW"], [40, "40 kW"], [50, "50 kW"]] : [[3, "3 kW"], [4.5, "4,5 kW"], [6, "6 kW"], [10, "10 kW"]]),
+  info: st => (Fornitura.tri(st) ? "Dal contatore arrivano tre fasi e il neutro. Luci e prese restano a 230 V, divise tra L1, L2 e L3; wallbox, pompa di calore, motori e prese industriali possono avere una linea a 400 V: si sceglie in Circuiti."
     : "Una fase e il neutro a 230 V: è il contatore più comune nelle case."),
   /* da chiamare dentro App.editor.cambia */
   imposta(tipo, st = App.st) {
@@ -144,7 +158,10 @@ const Fornitura = {
   potenza(q, kw, st = App.st) {
     q.kw = kw;
     if (this.tri(st)) st.mont_kw = Math.max(6, kw); else delete st.mont_kw;   // la linea dal contatore porta almeno 6 kW
-    const g = (q.comp || []).find(x => baseQ(x) === "GEN"); if (g) g.In = Quadro.inGenerale(q);
+    const g = (q.comp || []).find(x => baseQ(x) === "GEN"), s = (q.comp || []).find(x => x.c === "SEZ4"); if (g) Quadro.metteGenerale(q, g);
+    if (s && s.In < KW_IN3[kw]) s.In = CATQ.SEZ4.In.find(v => v >= KW_IN3[kw]);
+    if (this.tri(st) && IZ_MONT3[st.mont_sez || "10"] < KW_IN3[kw]) st.mont_sez = Officina.sezMont(KW_IN3[kw]);
+    if (!this.tri(st) && mmq(st.mont_sez || "10") > 16) st.mont_sez = "16";
   },
   /* una linea monofase diventa trifase (o torna com'era): a parità di potenza la corrente per fase è un terzo */
   linea(c, tri) {
@@ -153,7 +170,7 @@ const Fornitura = {
       c.mono = { In_A: +c.In_A, Ib: +c.Ib };
       c.Ib = AUTO.test(inItaliano(c.descrizione)) ? 16 : Math.max(1, Math.round(c.Ib / 3 * 10) / 10);   // wallbox: 11 kW
       c.In_A = [10, 16, 20, 25, 32, 40].find(v => v >= Math.max(c.Ib, Math.min(16, c.In_A))); c.tri = true;
-    } else { Object.assign(c, c.mono || { In_A: Math.min(32, c.In_A), Ib: Math.min(32, c.Ib) }); delete c.tri; delete c.mono; }
+    } else { delete c.mot; Object.assign(c, c.mono || { In_A: Math.min(32, c.In_A), Ib: Math.min(32, c.Ib) }); delete c.tri; delete c.mono; }
   },
 };
 
@@ -161,23 +178,26 @@ const Quadro = {
   /* ---- trifase ---- */
   inGenerale(q = this.q()) {
     const prot = Math.max(0, ...(q.comp || []).filter(isProtQ).map(x => x.In || 0));
-    return Fornitura.tri() ? CATQ.GEN4.In.find(v => v >= Math.max(KW_IN3[q.kw] || 16, prot)) || 63 : KW_IN[q.kw];
+    return Fornitura.tri() ? [...CATQ.GEN4.In, ...CATQ.GEN4G.In].find(v => v >= Math.max(KW_IN3[q.kw] || 16, prot)) || 125 : KW_IN[q.kw];
   },
+  metteGenerale(q, g) { g.In = this.inGenerale(q); if (Fornitura.tri()) g.c = g.In > 63 ? "GEN4G" : "GEN4"; },   // oltre 63 A è più largo
   /* porta i componenti ai poli giusti: generale e scaricatore secondo la fornitura, protezioni secondo la linea */
   adegua(q = this.q()) {
     const tri = Fornitura.tri(), cambia = (x, c) => { const d = CATQ[c]; x.c = c; if (d.In && !d.In.includes(x.In)) x.In = d.In.find(v => v >= x.In) || d.In.at(-1); if (d.idn && !d.idn.includes(x.idn)) x.idn = d.idn[0]; delete x.fase; };
     for (const x of q.comp) {
       if (isProtQ(x)) {
         const c = App.st.circuiti.find(k => k.id === x.circ), vuole = tri && !!(c && c.tri);
-        if (x.c === "FUS" || is4Q(x) === vuole || (!c && tri)) continue;
+        if (x.c === "FUS" || (c && c.mot && tri) || is4Q(x) === vuole || (!c && tri)) continue;
         // sotto un differenziale a 2 poli una linea trifase non può stare: le serve il suo salvavita
         cambia(x, vuole ? (this.fasi(q).get(x).sotto === 2 || ruoloQ(x) === "rcbo" ? "RCBO4" : "MT4") : baseQ(x));
         if (x.c === "RCBO4" || x.c === "RCBO") { x.tipo = x.tipo || (this.circuitiTipoF().has(x.circ) ? "F" : (c && c.tipo) || "A"); x.idn = x.idn || "30 mA"; }
         if (c) x.In = +c.In_A;
       } else if (!tri && is4Q(x) && x.c !== "RIPART") cambia(x, baseQ(x));
-      else if (tri && CATQ[x.c + "4"] && !["DIFF", "CONT"].includes(x.c)) cambia(x, x.c + "4");
+      else if (tri && x.c === "GEN") { x.c = "GEN4"; this.metteGenerale(q, x); }
+      else if (tri && CATQ[x.c + "4"] && !["DIFF", "CONT", "GEN"].includes(x.c)) cambia(x, x.c + "4");
     }
-    q.comp = q.comp.filter(x => tri || x.c !== "RIPART");
+    q.comp = q.comp.filter(x => tri || !["RIPART", "RFASI", "CONTM"].includes(x.c));
+    Officina.nelQuadro(q);
     if (tri && !q.comp.some(x => x.c === "RIPART")) q.comp.splice(q.comp.findLastIndex(x => isGenQ(x) || baseQ(x) === "SPD") + 1, 0, this.nuovo("RIPART"));
     return q;
   },
@@ -270,7 +290,13 @@ const Quadro = {
     return { file, celle };
   },
   barra(t) { return t <= 12 ? 12 : t === 18 || t === 54 || t === 72 ? 18 : 12; },
-  prezzo(q = this.q()) { return q.comp.reduce((s, x) => s + (x.c === "RIS" ? 0 : this.prezzoDi(x, q)), 0) + Prezzi.di(`centralino ${this.taglia(q)}`, this.prezzoCentralino(this.taglia(q))); },
+  prezzo(q = this.q()) { return q.comp.reduce((s, x) => s + (x.c === "RIS" ? 0 : this.prezzoDi(x, q)), 0) + (c => Prezzi.di(c.chiave, c.base))(this.centralino(q)); },
+  /* centralino da incasso oppure da parete stagno: voce di prezzo, nome e prezzo */
+  centralino(q = this.q()) {
+    const t = this.taglia(q);
+    return q.parete ? { chiave: `centralino parete ${t}`, nome: `Quadro da parete stagno da ${t} moduli`, base: Listino.base(`centralino parete ${t}`, { 12: 25, 18: 35, 24: 40, 36: 60, 54: 165, 72: 185 }[t] || 185) }
+      : { chiave: `centralino ${t}`, nome: `Centralino da ${t} moduli`, base: this.prezzoCentralino(t) };
+  },
   prezzoCentralino(t) { return Listino.base(`centralino ${t}`, { 12: 35, 18: 45, 24: 60, 36: 85, 54: 120, 72: 150 }[t] || 150); },
   nuovo(c, extra = {}) {
     const d = CATQ[c];
@@ -285,9 +311,10 @@ const Quadro = {
   },
   proponi() {
     const st = App.st, tri = Fornitura.tri(st), v = st.quadro || {}, q = { kw: v.kw || (tri ? 6 : 3), taglia: 0, marca: v.marca || "", vista: v.vista || "disegno", acc: v.acc || {}, schema: v.schema || "rcbo", comp: [] };
+    if (v.parete) q.parete = true;
     const fogli = (App.ris && App.ris.ok && App.ris.fogli) || {};
     const righe = fogli["Quadro QPT"] || [];
-    q.comp.push(this.nuovo(tri ? "SEZ4" : "SEZ", { In: 63, et: T("Generale") }));
+    q.comp.push(this.nuovo(tri ? "SEZ4" : "SEZ", { In: tri ? Math.max(63, KW_IN3[q.kw] || 63) : 63, et: T("Generale") }));
     q.comp.push(this.nuovo(tri ? "SPD4" : "SPD", { et: T("Scaricatore") }));
     if (tri) q.comp.push(this.nuovo("RIPART"));
     const prot = Object.fromEntries(righe.filter(r => r && /^C\d/.test(r[0] || "")).map(r => [r[0], String(r[2] || "")]));
@@ -298,6 +325,7 @@ const Quadro = {
       const In = +(s.match(/C(\d+)/) || [])[1] || +c.In_A || 16;
       const tipo = tipoF.has(c.id) ? "F" : ((s.match(/tipo (\w+)/) || [])[1] || c.tipo || "A");
       // «a gruppi»: tipo F e B restano con il loro salvavita, gli altri vanno a due a due (o più) sotto un differenziale
+      if (tri && c.mot) continue;   // i motori hanno il salvamotore: li mette Officina
       if (tri && c.tri) q.comp.push(this.nuovo("RCBO4", { In: +c.In_A, tipo, circ: c.id, et: c.descrizione }));
       else if (gruppi && tipo === "A" && In <= 25) da.push({ c, In });
       else q.comp.push(this.nuovo("RCBO", { In, tipo, circ: c.id, et: c.descrizione }));
@@ -321,6 +349,7 @@ const Quadro = {
       if (cod) for (let i = 0; i < n; i++) q.comp.push(this.nuovo(cod, { circ }));
       if (/Alimentatore/.test(r && r[0] || "")) q.comp.push(this.nuovo("ALIM", { et: "LED / domotica" }));
     }
+    if (tri) Officina.nelQuadro(q, st);
     q.comp.push(this.nuovo("MORS"));
     return this.normalizza(q);
   },
@@ -340,25 +369,27 @@ const Quadro = {
     const st = App.st, q = this.q(), prima = x => { const i = q.comp.findIndex(y => !isGenQ(y)); q.comp.splice(i < 0 ? q.comp.length : i, 0, x); };
     const inFondo = x => { let i = q.comp.length; while (i && ["RIS", "MORS"].includes(q.comp[i - 1].c)) i--; q.comp.splice(i, 0, x); };
     const R = {
-      "Interruttore generale": [["Aggiungi il generale", () => q.comp.unshift(this.nuovo(Fornitura.tri() ? "GEN4" : "GEN", { In: this.inGenerale(q) }))]],
+      "Interruttore generale": [["Aggiungi il generale", () => { const g = this.nuovo(Fornitura.tri() ? "GEN4" : "GEN"); this.metteGenerale(q, g); q.comp.unshift(g); }]],
       "Scaricatore di sovratensione (SPD)": [["Aggiungi lo scaricatore", () => prima(this.nuovo(Fornitura.tri() ? "SPD4" : "SPD", { et: T("Scaricatore") }))]],
       "Ogni circuito ha la sua protezione": [["Aggiungi le protezioni che mancano", () => {
         const F = this.circuitiTipoF(st);
-        for (const c of st.circuiti) if (!q.comp.some(x => isProtQ(x) && x.circ === c.id)) inFondo(this.nuovo(c.tri && Fornitura.tri() ? "RCBO4" : "RCBO", { In: +c.In_A, tipo: F.has(c.id) ? "F" : c.tipo || "A", circ: c.id, et: c.descrizione }));
+        for (const c of st.circuiti) if (!(c.mot && Fornitura.tri()) && !q.comp.some(x => isProtQ(x) && x.circ === c.id)) inFondo(this.nuovo(c.tri && Fornitura.tri() ? "RCBO4" : "RCBO", { In: +c.In_A, tipo: F.has(c.id) ? "F" : c.tipo || "A", circ: c.id, et: c.descrizione }));
+        Officina.nelQuadro(q);
       }]],
       "Protezioni senza circuito": [["Toglile", () => { q.comp = q.comp.filter(x => !(isProtQ(x) && x.circ && !st.circuiti.some(c => c.id === x.circ))); }]],
       "Interruttori non assegnati": [["Toglili", () => { q.comp = q.comp.filter(x => !isProtQ(x) || x.circ); }]],
-      "Protezione adatta al cavo (In ≤ Iz)": [["Usa la corrente dei circuiti", () => { for (const x of q.comp) { const c = st.circuiti.find(k => k.id === x.circ); if (c && isProtQ(x)) x.In = +c.In_A; } }]],
+      "Protezione adatta al cavo (In ≤ Iz)": [["Usa la corrente dei circuiti", () => { for (const x of q.comp) { const c = st.circuiti.find(k => k.id === x.circ); if (c && isProtQ(x) && x.c !== "SALVAM") x.In = +c.In_A; } }]],
       "Tipo dei differenziali": [["Metti il tipo A", () => { for (const x of q.comp) if (x.tipo === "AC") x.tipo = "A"; }]],
       "Differenziale tipo F consigliato": [["Metti il tipo F", () => { const F = this.circuitiTipoF(st); for (const x of q.comp) if (ruoloQ(x) === "rcbo" && F.has(x.circ)) x.tipo = "F"; }]],
       "Contatore da 3 kW con induzione": [["Aggiungi il distacco carichi", () => inFondo(this.nuovo("DISTACCO"))], ["Il contatore è da 6 kW", () => Fornitura.potenza(q, 6)]],
       "Componenti e fornitura": [["Metti quelli giusti", () => { this.adegua(q); this.bilancia(q); }]],
       "Protezioni e linee trifase": [["Metti le protezioni giuste", () => { this.adegua(q); }]],
       "Fasi equilibrate": [["Dividi di nuovo i circuiti", () => { this.bilancia(q); }]],
-      "Generale più piccolo di un circuito": [["Alza il generale", () => { const g = q.comp.find(isGenQ), m = Math.max(...q.comp.filter(isProtQ).map(x => x.In || 0)); g.In = CATQ[g.c].In.find(v => v >= m) || Math.max(...CATQ[g.c].In); }]],
+      "Generale più piccolo di un circuito": [["Alza il generale", () => { const g = q.comp.find(isGenQ); if (baseQ(g) === "GEN") return this.metteGenerale(q, g); const m = Math.max(...q.comp.filter(isProtQ).map(x => x.In || 0)); g.In = CATQ[g.c].In.find(v => v >= m) || Math.max(...CATQ[g.c].In); }]],
       "Generale sotto i 6 kW": [["Metti il generale da 32 A", () => { const g = q.comp.find(isGenQ); if (g) g.In = CATQ[g.c].In.find(v => v >= 32); }]],
       "Generale non selettivo": [["Metti 300 mA S", () => { const g = q.comp.find(x => baseQ(x) === "GEN_DIFF"); if (g) g.idn = "300 mA S"; }]],
-      "Generale e potenza del contatore": [["Metti il generale giusto", () => { const g = q.comp.find(x => baseQ(x) === "GEN"); if (g) g.In = this.inGenerale(q); }]],
+      "Generale e potenza del contatore": [["Metti il generale giusto", () => { const g = q.comp.find(x => baseQ(x) === "GEN"); if (g) this.metteGenerale(q, g); }]],
+      "Sezionatore e potenza del contatore": [["Metti quello giusto", () => { Fornitura.potenza(q, q.kw); }]],
     };
     const moduli = () => {
       for (const x of q.comp) if (USCITE_Q[x.c] && !st.circuiti.some(c => c.id === x.circ)) x.circ = (this.stella(st, q).find(s => (x.c === "SHDC" ? s.utap < s.tap : s.uluci < s.luci)) || {}).c || "";
@@ -384,7 +415,7 @@ const Quadro = {
     const mancano = st.circuiti.filter(c => !prot.some(x => x.circ === c.id));
     add(mancano.length ? "NO" : "OK", "Ogni circuito ha la sua protezione", mancano.length ? `Senza protezione: ${mancano.map(c => c.id).join(", ")}` : `${st.circuiti.length} circuiti protetti`);
     const liberi = q.comp.filter(x => isProtQ(x) && !x.circ);
-    if (liberi.length) add("ATTENZIONE", "Interruttori non assegnati", `${liberi.map(x => `${CATQ[x.c].n} ${x.In} A`).join(", ")}: non protegge nessun circuito. Toccalo nel quadro e scegli il circuito, oppure toglilo.`);
+    if (liberi.length) add("ATTENZIONE", "Interruttori non assegnati", `${liberi.map(x => `${CATQ[x.c].n} ${inQ(x)} A`).join(", ")}: non protegge nessun circuito. Toccalo nel quadro e scegli il circuito, oppure toglilo.`);
     const orfani = prot.filter(x => !st.circuiti.some(c => c.id === x.circ));
     if (orfani.length) add("ATTENZIONE", "Protezioni senza circuito", `${orfani.map(x => x.circ).join(", ")}: il circuito non c'è più nel progetto.`);
     // magnetotermici senza differenziale a monte (a sinistra nel quadro)
@@ -422,6 +453,7 @@ const Quadro = {
       const giusto = this.inGenerale(q);
       if (baseQ(gen) === "GEN" && giusto && gen.In > giusto + 10) add("ATTENZIONE", "Generale e potenza del contatore", `Per ${String(q.kw).replace(".", ",")} kW basta un generale da ${giusto} A.`);
     }
+    if (tri && gen && gen.c === "SEZ4" && gen.In < KW_IN3[q.kw]) add("NO", "Sezionatore e potenza del contatore", `Il sezionatore è da ${gen.In} A, ma con ${num(q.kw)} kW la linea arriva a ${KW_IN3[q.kw]} A.`);
     if (q.kw <= 3 && st.punti.some(p => p.tipo === "IND") && !has("DISTACCO"))
       add("ATTENZIONE", "Contatore da 3 kW con induzione", "Induzione + forno o lavatrice superano i 3 kW: aggiungi un relè di distacco carichi o aumenta la potenza.");
     // trifase: poli, linee a 400 V e carico sulle tre fasi
@@ -429,7 +461,7 @@ const Quadro = {
     if (poli.length || tri) add(poli.length ? "NO" : "OK", "Componenti e fornitura", poli.length ? `${poli.map(x => CATQ[x.c].n).join(", ")}: ${tri ? "con la trifase servono a 4 poli." : "con la monofase non servono a 4 poli."}` : "Generale e scaricatore a 4 poli, adatti alla trifase");
     if (tri) {
       const ff = this.fasi(q), male = prot.filter(x => { const c = st.circuiti.find(k => k.id === x.circ); return c && (!!c.tri !== is4Q(x) || (is4Q(x) && ff.get(x).sotto === 2)); });
-      if (male.length || st.circuiti.some(c => c.tri)) add(male.length ? "NO" : "OK", "Protezioni e linee trifase", male.length ? `${male.map(x => x.circ).join(", ")}: una linea trifase vuole una protezione a 4 poli, e non può stare sotto un differenziale a 2 poli; una linea monofase vuole quella a 2 poli.` : "Le linee a 400 V hanno protezioni a 4 poli");
+      if (male.length || st.circuiti.some(c => c.tri)) add(male.length ? "NO" : "OK", "Protezioni e linee trifase", male.length ? `${male.map(x => x.circ).join(", ")}: una linea trifase vuole una protezione a 4 poli, e non può stare sotto un differenziale a 2 poli; una linea monofase vuole quella a 2 poli.` : "Le linee a 400 V hanno la protezione trifase adatta");
       const k = this.carichi(q), max = Math.max(...Object.values(k)), meglio = this._migliore(q), testo = FASI_Q.map(f => `${f} ${num(k[f], 1)} A`).join(", ");
       add(max > meglio * 1.15 + 1 ? "ATTENZIONE" : "OK", "Fasi equilibrate", `Carichi previsti: ${testo}.${max > meglio * 1.15 + 1 ? " Si possono dividere meglio." : ""}`);
     }
@@ -502,17 +534,20 @@ function disegnaQuadro() {
     <div class="riquadro"><h4>Impostazioni</h4><div style="padding:0 14px 12px">
       <p class="descr" style="margin-top:4px">Fornitura</p>${seg("q-forn", tri ? "tri" : "mono", [["mono", "Monofase 230 V"], ["tri", "Trifase 400 V"]])}
       <p class="descr" style="font-size:13px">${Fornitura.info()}</p>
+      <p class="descr">Dove serve</p>${seg("q-uso", Officina.lavoro() ? "lavoro" : "casa", [["casa", "Casa"], ["lavoro", "Officina o laboratorio"]])}
+      <p class="descr" style="font-size:13px">${Officina.info()}</p>
       <div class="campo" style="padding-top:4px"><label>Marca</label><select id="q-marca">${Object.entries(MARCHE_Q).map(([k, m]) => `<option value="${k}" ${k === (q.marca || "") ? "selected" : ""}>${esc(m.nome)}</option>`).join("")}</select></div>
       <p class="descr" style="margin-top:12px">Come sono protetti i circuiti</p>${seg("q-schema", schema, [["rcbo", "Un salvavita per circuito"], ["gruppi", "Salvavita a gruppi"]])}
       <p class="descr" style="font-size:13px">${schema === "gruppi" ? "Un differenziale protegge più circuiti: costa meno, ma se scatta si spegne tutto il gruppo." : "Se scatta un salvavita si spegne solo quel circuito: più comodo, costa e occupa di più."}</p>
       <p class="descr">Potenza del contatore</p>${seg("q-kw", q.kw, Fornitura.potenze())}
-      <p class="descr">Grandezza del quadro</p>${seg("q-taglia", q.taglia, [[0, "Auto"], ...TAGLIE_Q.map(x => [x, x])])}</div></div>
+      <p class="descr">Grandezza del quadro</p>${seg("q-taglia", q.taglia, [[0, "Auto"], ...TAGLIE_Q.map(x => [x, x])])}
+      <p class="descr">Montaggio</p>${seg("q-parete", q.parete ? "si" : "", [["", "Da incasso"], ["si", "Da parete, stagno IP65"]])}</div></div>
     <div class="riquadro"><h4 id="q-ver">Verifiche</h4>${ver.map((v, i) => `<button class="voce voce-bottone" data-ver="${i}"><span class="esito ${v[0]}">${v[0] === "ATTENZIONE" ? "!" : v[0]}</span><div class="testo">${esc(v[1])}<small>${esc(v[2])}</small></div><span class="qta">›</span></button>`).join("")}</div>
     <div class="riquadro"><h4>Componenti (${q.comp.filter(x => x.c !== "RIS").length})</h4>${q.comp.map((x, i) => x.c === "RIS" ? "" : `<button class="voce voce-bottone" data-i="${i}">
       <span class="pallino" style="background:${COL_Q[(CATQ[x.c] || {}).g] || "#ccc"}"></span>
-      <div class="testo">${esc(Quadro.nome(x, q))}<small>${[x.circ, testoFase(x), x.In && x.In + " A", x.tipo && "tipo " + x.tipo, x.idn, (CATQ[x.c] || {}).m + " mod.", x.et].filter(Boolean).map(esc).join(" · ")}</small></div>
+      <div class="testo">${esc(Quadro.nome(x, q))}<small>${[x.circ, testoFase(x), x.In && inQ(x) + " A", x.tipo && "tipo " + x.tipo, x.idn, (CATQ[x.c] || {}).m + " mod.", x.et].filter(Boolean).map(esc).join(" · ")}</small></div>
       <span class="qta">${num(Quadro.prezzoDi(x, q), 2)} €</span></button>`).join("")}
-      <div class="voce"><div class="testo"><b>Totale indicativo</b><small>componenti, accessori e centralino da ${t} moduli (${num(Prezzi.di(`centralino ${t}`, Quadro.prezzoCentralino(t)))} €)</small></div><span class="qta">${num(Quadro.prezzo(q) + Accessori.totale(q))} €</span></div></div>
+      <div class="voce"><div class="testo"><b>Totale indicativo</b><small>componenti, accessori e centralino da ${t} moduli (${num(Prezzi.di(Quadro.centralino(q).chiave, Quadro.centralino(q).base))} €)</small></div><span class="qta">${num(Quadro.prezzo(q) + Accessori.totale(q))} €</span></div></div>
     ${Accessori.html(q)}
     <p class="nota">Proposta indicativa: codici, potere di interruzione (almeno 4,5–6 kA) e scelte finali vanno confermati dall'installatore abilitato.</p>`;
   const el = $("#q-contenuto");
@@ -539,6 +574,8 @@ function disegnaQuadro() {
     if (k === "kw") Fornitura.potenza(q, +b.dataset.v); else q[k] = +b.dataset.v;
   })));
   el.querySelectorAll("#q-forn button").forEach(b => b.onclick = () => cambiaQuadro(() => Fornitura.imposta(b.dataset.v)));
+  el.querySelectorAll("#q-uso button").forEach(b => b.onclick = () => cambiaQuadro(() => Officina.imposta(b.dataset.v)));
+  el.querySelectorAll("#q-parete button").forEach(b => b.onclick = () => cambiaQuadro(() => { if (b.dataset.v) q.parete = true; else delete q.parete; }));
   if (tri) $("#q-bilancia").onclick = () => { cambiaQuadro(() => Quadro.bilancia()); toast("Circuiti divisi tra le tre fasi"); };
 }
 
@@ -583,7 +620,7 @@ function modificaComponente(i) {
       <div><p class="descr">${esc(d.info)}</p><button class="bottone piccolo" id="m-foto">📷 ${Dispositivi.mie()[Quadro.chiave(x, q)] ? "Togli la mia foto" : "Metti una foto"}</button></div></div>
     ${q.vista === "foto" && (Dispositivi.foto(x, q) || {}).simile ? `<p class="descr">Foto di un modello simile della stessa serie.</p>` : ""}
     <div class="campo"><label>Prezzo</label><button class="prezzo ${Prezzi.mio(Quadro.chiave(x, q)) ? "mio" : Listino.di(Quadro.chiave(x, q)) ? "trovato" : "dubbio"}" id="m-prezzo">${euro(Quadro.prezzoDi(x, q))}${Prezzi.mio(Quadro.chiave(x, q)) || Listino.di(Quadro.chiave(x, q)) ? "" : " · da verificare"}</button></div>
-    ${d.In ? `<div class="campo"><label>Corrente nominale</label><select id="m-In">${opz(d.In.map(v => v + " A"), x.In + " A")}</select></div>` : ""}
+    ${d.In ? `<div class="campo"><label>${x.c === "SALVAM" ? "Campo di taratura" : "Corrente nominale"}</label><select id="m-In">${d.In.map(v => `<option value="${v}" ${v === x.In ? "selected" : ""}>${inQ({ c: x.c, In: v })} A</option>`).join("")}</select></div>` : ""}
     ${d.tipi ? `<div class="campo"><label>Tipo differenziale</label><select id="m-tipo">${opz(d.tipi, x.tipo)}</select></div>` : ""}
     ${d.idn ? `<div class="campo"><label>Sensibilità</label><select id="m-idn">${opz(d.idn, x.idn)}</select></div>` : ""}
     ${d.circ ? `<div class="campo"><label>Circuito</label><select id="m-circ"><option value="">—</option>${circ.map(([v, t]) => `<option value="${esc(v)}" ${v === x.circ ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></div>` : ""}
@@ -593,7 +630,7 @@ function modificaComponente(i) {
     <div class="azioni"><button class="bottone pericolo" data-a="del">🗑 Togli</button><button class="bottone primario" data-a="ok">Fatto</button></div>`, {
     dopo: el => {
       const leggi = () => cambiaQuadro(() => {
-        if ($("#m-In", el)) x.In = parseInt($("#m-In", el).value, 10);
+        if ($("#m-In", el)) x.In = +$("#m-In", el).value;
         if ($("#m-tipo", el)) x.tipo = $("#m-tipo", el).value;
         if ($("#m-idn", el)) x.idn = $("#m-idn", el).value;
         if ($("#m-fase", el)) x.fase = $("#m-fase", el).value;
@@ -655,7 +692,7 @@ async function condividiQuadro() {
       g.font = "600 13px -apple-system, Segoe UI, sans-serif"; g.fillStyle = "#6B6B70";
       g.fillText(SIGLA_Q[x.c] || "", X + 2 + w / 2, y + 64);
       g.fillStyle = "#1C1C1E"; g.font = "600 15px -apple-system, Segoe UI, sans-serif";
-      g.fillText(x.In ? `${x.In}A${x.tipo ? " " + x.tipo : ""}` : "", X + 2 + w / 2, y + 90);
+      g.fillText(x.In ? `${inQ(x)}A${x.tipo ? " " + x.tipo : ""}` : "", X + 2 + w / 2, y + 90);
       g.fillText(x.circ || "", X + 2 + w / 2, y + 116);
       if (testoFase(x)) { g.font = "700 13px -apple-system, Segoe UI, sans-serif"; g.fillText(testoFase(x), X + 2 + w / 2, y + 138); }
       g.textAlign = "left";
@@ -667,7 +704,7 @@ async function condividiQuadro() {
   g.font = "15px -apple-system, Segoe UI, sans-serif";
   for (const x of vere) {
     const d = CATQ[x.c];
-    g.fillText(`${x._n}. ${Quadro.nome(x, q)}${x.In ? " " + x.In + " A" : ""}${x.tipo ? " tipo " + x.tipo : ""}${testoFase(x) ? " · " + testoFase(x) : ""}${x.circ ? " – " + x.circ : ""}${x.et ? " " + x.et : ""}`, pad, y);
+    g.fillText(`${x._n}. ${Quadro.nome(x, q)}${x.In ? " " + inQ(x) + " A" : ""}${x.tipo ? " tipo " + x.tipo : ""}${testoFase(x) ? " · " + testoFase(x) : ""}${x.circ ? " – " + x.circ : ""}${x.et ? " " + x.et : ""}`, pad, y);
     delete x._n; y += 30;
   }
   const blob = await new Promise(ok => c.toBlob(ok, "image/png"));

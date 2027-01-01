@@ -56,7 +56,7 @@ const Dispositivi = {
       R(W / 2 - 8, 70, 16, 10, "#0C0D0F", "#4A4E55", 1.5);
     } else if (r || isGenQ(x)) {
       viti();
-      const diff = r === "rcbo" || r === "diff" || tipo === "GEN_DIFF", In = x.In ? (["DIFF", "DIFF_RIARMO", "SEZ"].includes(tipo) ? x.In + "A" : "C" + x.In) : "";
+      const diff = r === "rcbo" || r === "diff" || tipo === "GEN_DIFF", In = x.In ? (["DIFF", "DIFF_RIARMO", "SEZ"].includes(tipo) ? x.In + "A" : x.c === "SALVAM" ? inQ(x) + "A" : (x.c === "MT4D" ? "D" : "C") + x.In) : "";
       if (x.c === "FUS") { R(8, 24, 20, 50, "#E2E3E0", "#989DA3", 3); R(14, 34, 8, 24, "#7FA7D9", "#4A6A90"); T(18, 20, 6, "10×38"); nome(); }
       else {
         const lx = diff || d.m === 1 ? (d.m === 1 ? 18 : 18 * d.m / 2) : W / 2;

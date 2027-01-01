@@ -226,6 +226,42 @@ print(json.dumps([sum(len(re.findall(r"<f[ >]", x)) for x in t), sum(x.count("=1
     r = await p.evaluate(() => [JSON.stringify(App.st.circuiti), App.st.quadro.comp.filter(is4Q).length, Quadro.verifiche().filter(v => v[0] === "NO").map(v => v[1]), App.st.mont_kw === undefined]);
     assert.deepStrictEqual(r, [prima, 0, [], true]); assert.deepStrictEqual(p.errori, []);
   },
+  /* ---- officine: prese industriali, motori, oltre 30 kW ---- */
+  async officina() {
+    const p = await apriApp(); await esempio(p);
+    // un apparecchio a 400 V chiede la trifase, e solo dopo il sì si mette
+    await p.evaluate(() => sceltaAltro()); await p.click("#foglio button:has-text('Presa industriale 400 V 16 A')"); assert.match(await testoFoglio(p), /Serve la trifase/);
+    await p.click("#foglio [data-r='1']"); assert(await p.evaluate(() => Fornitura.tri()));
+    await p.evaluate(() => { chiudiFoglio(); scegliStrumento("sel"); apriQuadro(); }); await p.click("#q-uso [data-v=lavoro]");
+    await p.evaluate(() => { App.editor.cambia(() => Fornitura.potenza(Quadro.q(), 50)); mostra("editor"); });
+    assert.deepStrictEqual(await p.evaluate(() => [App.st.mont_kw, App.st.mont_sez, App.st.quadro.parete, App.st.quadro.comp.find(x => x.c === "SEZ4").In, Officina.lavoro()]), [50, "25", true, 100, true]);
+    const id = {}; for (const [k, n] of [["p16", "Presa industriale 400 V 16 A"], ["p32", "Presa industriale 400 V 32 A"], ["blu", "Presa industriale 230 V 32 A"], ["m1", "Motore o macchina trifase"], ["m2", "Motore o macchina trifase"]]) id[k] = await metti(p, n);
+    const circ = k => p.evaluate(x => App.st.circuiti.findIndex(c => c.id === App.st.punti.find(q => q.id === x).circuito), id[k]);
+    // ogni apparecchio ha la sua linea; secondo motore da 7,5 kW con inverter
+    assert.strictEqual(new Set(await Promise.all(Object.keys(id).map(circ))).size, 5);
+    await p.evaluate(i => modificaCircuito(i), await circ("m2")); await p.selectOption("#ci-mot", "7.5"); await p.selectOption("#ci-inv", "1"); assert.match(await p.innerText("#ci-mot-nota"), /10,0–16,0 A|10–16 A/); await p.click("#ci-ok");
+    let r = await p.evaluate(id => { const c = k => App.st.punti.find(q => q.id === id[k]).circuito, q = App.st.quadro.comp, s = k => q.filter(x => x.circ === c(k)).map(x => [x.c, x.In]), d = k => Officina.sopra(App.st.quadro, q.find(x => x.circ === c(k)));
+      return { p16: s("p16"), p32: s("p32"), blu: s("blu"), m1: s("m1"), m2: s("m2"), t: [d("m1").tipo, d("m2").tipo], no: Quadro.verifiche().filter(v => v[0] === "NO" && !/^Spazio di riserva/.test(v[1])).map(v => v[1] + ": " + v[2]) }; }, id);
+    assert.deepStrictEqual(r, { p16: [["RCBO4", 16]], p32: [["RCBO4", 32]], blu: [["RCBO", 32]], m1: [["SALVAM", 6.3]], m2: [["SALVAM", 16]], t: ["A", "B"], no: [] });
+    await p.evaluate(() => chiudiFoglio()); await calcola(p);
+    r = await p.evaluate(() => ({ v: [...Norme.tutte(App.ris.fogli), ...CEI.verifiche()].map(v => `${v.esito} ${v.regola} ${v.ogg}: ${v.det}`), q: App.ris.fogli["Quadro QPT"].map(r => (r || []).join(" ")).filter(t => /[Ss]alvamotore/.test(t)).length }));
+    assert.deepStrictEqual(r.v.filter(t => /^NO/.test(t) && !/Spazio di riserva/.test(t)), []); assert(r.q >= 3);
+    for (const x of [/^ATTENZIONE Progetto di un professionista/, /^VERIFICA Denuncia/, /^OK Prese industriali/, /^OK Motori e salvamotori/, /^OK Motore con inverter/, /^VERIFICA Macchine/]) assert(r.v.some(t => x.test(t)), String(x));
+    assert(!r.v.some(t => /[Dd]otazion/.test(t)), "niente dotazioni delle case");
+    // sbagli: 300 mA sulle prese, salvamotore fuori campo, differenziale A sull'inverter, presa da 16 A sulla linea da 32, rossa su monofase
+    const no = f => p.evaluate(([f, id]) => { const st = JSON.parse(JSON.stringify(App.st)), vero = App.st; App.st = st; try { const c = k => st.punti.find(q => q.id === id[k]).circuito, x = k => st.quadro.comp.find(y => y.circ === c(k)); new Function("st", "id", "c", "x", f)(st, id, c, x); return CEI.verifiche(st).filter(v => v.esito === "NO").map(v => v.regola).join("|"); } finally { App.st = vero; } }, [f, id]);
+    assert.match(await no('x("p16").idn = "300 mA"'), /salvavita da 30 mA/); assert.match(await no('x("m1").In = 25'), /salvamotori/); assert.match(await no('Officina.sopra(st.quadro, x("m2")).tipo = "A"'), /tipo B/);
+    assert.match(await no('st.punti.find(q => q.id === id.p16).circuito = c("p32")'), /industriali: protezione/); assert.match(await no('st.punti.find(q => q.id === id.p16).circuito = c("blu")'), /tensione giusta/); assert.match(await no('st.mont_sez = "10"'), /contatore al quadro/);
+    // prezzi veri con link, e nessuna stima per le prese e il quadro da parete
+    r = await p.evaluate(() => { const q = { marca: "generico" }, k = (c, v) => Quadro.chiave(Quadro.nuovo(c, v), q), abb = (c, v) => Quadro.chiave(Quadro.nuovo(c, v), { marca: "abb" });
+      return ["frutto CEE5_16", "frutto CEE5_32", "frutto CEE3_32", "centralino parete 72", k("SALVAM", { In: 6.3 }), abb("SALVAM", { In: 16 }), k("RCBO4", { In: 32, tipo: "A" }), k("SEZ4", { In: 125 }), k("GEN4", { In: 63 }), k("RFASI", {}), k("DIFF4", { In: 40, tipo: "A" })].filter(x => !(Listino.di(x) || {}).url); });
+    assert.deepStrictEqual(r, []);
+    // esportata e riaperta conserva motori, uso e quadro; tornando monofase i salvamotori spariscono
+    r = await p.evaluate(async () => { const z = await Motore.chiama("esporta", await datiMotore()), x = (await Motore.chiama("importa", { dati: z.zip, id: uid() })).stato; return [x.circuiti.filter(c => c.mot).map(c => c.mot), x.cei.uso, x.quadro.parete, x.mont_kw, x.mont_sez, x.punti.flatMap(q => (q.frutti || []).map(f => f.c)).filter(c => /^CEE/.test(c)).sort()]; });
+    assert.deepStrictEqual(r, [[{ kw: 2.2 }, { kw: 7.5, inv: true }], "lavoro", true, 50, "25", ["CEE3_32", "CEE5_16", "CEE5_32"]]);
+    r = await p.evaluate(() => { mostra("editor"); App.editor.cambia(() => Fornitura.imposta("mono")); return [App.st.circuiti.filter(c => c.mot || c.tri).length, App.st.quadro.comp.filter(x => CATQ[x.c].tri).map(x => x.c), App.st.mont_sez]; });
+    assert.deepStrictEqual(r, [0, [], "16"]); assert.deepStrictEqual(p.errori, []);
+  },
   /* ---- primo utilizzo ---- */
   async modelli() {
     const p = await apriApp();
@@ -343,6 +379,21 @@ print(json.dumps([sum(len(re.findall(r"<f[ >]", x)) for x in t), sum(x.count("=1
     const testi = Object.values(await excel(p)).flat(), codici = /^[a-z]\w*(_\w+)+$|^posa$/;
     assert.deepStrictEqual(await p.evaluate(tt => tt.filter(t => italiane(t).length), testi.filter(t => !codici.test(t))), [], "Excel");
     assert.deepStrictEqual(await p.evaluate(() => CAT_QUADRO.filter(x => x.tri).flatMap(x => [x.n, x.info]).filter(t => italiane(T(t)).length)), []); assert.deepStrictEqual(p.errori, []);
+  },
+  async ingleseOfficina() {
+    const p = await apriApp(URL_APP, "en-GB"); await p.evaluate(() => { Modo.imposta("pro"); Mem.set(CHIAVI.paese, "IT"); }); await esempio(p);
+    await p.evaluate(() => { App.editor.cambia(() => { Fornitura.imposta("tri"); Officina.imposta("lavoro"); App.st.quadro = Quadro.proponi(); Fornitura.potenza(App.st.quadro, 40); }); mostra("editor"); });
+    for (const n of await p.evaluate(() => ALTRO.filter(a => a[2].linea).map(a => a[1]))) await metti(p, n);
+    await metti(p, "Motore o macchina trifase"); await p.evaluate(() => App.editor.cambia(() => { Officina.motore(App.st.circuiti.at(-1), 4, true); for (const c of ["RFASI", "BOBINA", "MT4D", "CONTM"]) App.st.quadro.comp.push(Quadro.nuovo(c)); Quadro.adegua(); }));
+    await calcola(p); await p.evaluate(() => { window.copiaSt = JSON.parse(JSON.stringify(App.st)); window.copiaRis = App.ris; window.copiaRec = App.rec; }); assert.deepStrictEqual(await giraSchermate(p), []);
+    const testi = Object.values(await excel(p)).flat(), codici = /^[a-z]\w*(_\w+)+$|^posa$/;
+    assert.deepStrictEqual(await p.evaluate(tt => tt.filter(t => italiane(t).length), testi.filter(t => !codici.test(t))), [], "Excel");
+    // anche gli avvisi degli sbagli, che nel progetto giusto non si vedono
+    assert.deepStrictEqual(await p.evaluate(() => { App.st = window.copiaSt; App.ris = window.copiaRis; App.rec = window.copiaRec; const st = App.st, q = st.quadro, o = []; const giu = f => { f(); for (const v of CEI.verifiche().concat(Norme.tutte(App.ris.fogli))) for (const t of [v.regola, v.det, v.cosa, v.come]) if (t && italiane(T(t)).length) o.push(T(t)); };
+      giu(() => { q.comp.forEach(x => { if (x.idn) x.idn = "300 mA"; if (x.c === "SALVAM") x.In = 40; if (x.mot) x.tipo = "A"; if (x.c === "SEZ4") x.In = 63; }); st.mont_sez = "6"; });
+      giu(() => { const ind = st.punti.filter(z => Officina.prese(z).length), m = st.circuiti.find(c => c.mot); ind.forEach((z, i) => { z.circuito = ind[(i + 1) % ind.length].circuito; }); ind[0].circuito = ind[1].circuito = m.id; });
+      giu(() => { Fornitura.potenza(q, 6); }); return [...new Set(o)]; }), []);
+    assert.deepStrictEqual(await p.evaluate(() => CAT_QUADRO.filter(x => x.tri || x.c === "BOBINA").flatMap(x => [x.n, x.info]).filter(t => italiane(T(t)).length)), []); assert.deepStrictEqual(p.errori, []);
   },
   async ingleseEstero() {
     const p = await apriApp(URL_APP, "en-GB"); assert.strictEqual(await p.evaluate(() => Paese.predefinito()), "GB");

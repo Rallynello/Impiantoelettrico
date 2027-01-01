@@ -71,7 +71,7 @@ STD_DEF = OrderedDict([
     # se non c'è la scatola MONT), attraversamento solaio, sezione del cavo e potenza per la caduta di tensione
     ("mont_l_monte", 5.0), ("mont_solaio", 3.0), ("mont_sez", "10"), ("mont_kw", 6.0),
 ])
-SEZ_MONT = ("6", "10", "16")
+SEZ_MONT = ("6", "10", "16", "25", "35")
 POSE = ("controsoffitto", "pavimento")
 STD = dict(STD_DEF)
 AVVISI_STD = []
@@ -80,12 +80,12 @@ SENZA_CIRC = []      # punti di energia esclusi dal calcolo: [(id, motivo)]
 # ---------------------------------------------------------------------------
 CAVI = {
     "FS17 1,5": 3.0, "FS17 2,5": 3.6, "FS17 4": 4.2, "FS17 6": 4.8, "FS17 10": 6.2,
-    "FG16OR16 3G6": 15.0, "FG16OR16 3G10": 17.5, "FG16OR16 3G16": 20.0, "FG16OR16 5G6": 18.0, "FG16OR16 5G10": 21.0, "FG16OR16 5G16": 24.0, "FG16OR16 4G1,5 (interconn. clima)": 10.5, "Bus clima 2x0,75 sch.": 6.0,
+    "FG16OR16 3G6": 15.0, "FG16OR16 3G10": 17.5, "FG16OR16 3G16": 20.0, "FG16OR16 5G6": 18.0, "FG16OR16 5G10": 21.0, "FG16OR16 5G16": 24.0, "FG16OR16 3G25": 24.5, "FG16OR16 3G35": 27.5, "FG16OR16 5G25": 29.5, "FG16OR16 5G35": 33.0, "FG16OR16 4G1,5 (interconn. clima)": 10.5, "Bus clima 2x0,75 sch.": 6.0,
     "UTP Cat6": 6.0, "Coax SAT": 6.8, "Allarme 2x0,22+2x0,75 sch.": 5.0,
     "Bus Airzone 2x0,22+2x0,5 sch.": 5.5, "Bus videocitofono 2x1,5 twist.": 7.0,
     "Cavo casse 2x1,5": 6.5, "HDMI (con connettore)": 8.0, "Cavo LED 24V 4x0,75 (+,-,dati,riserva)": 6.5,
 }
-CORR = OrderedDict([(20, 14.1), (25, 18.3), (32, 24.3), (40, 31.2), (50, 39.6)])
+CORR = OrderedDict([(20, 14.1), (25, 18.3), (32, 24.3), (40, 31.2), (50, 39.6), (63, 50.6)])
 
 # Portata posa B1 (cavi unipolari in tubo), PVC, 2 conduttori caricati, 30 °C (CEI-UNEL 35024/1)
 IZ0 = {"1,5": 17.5, "2,5": 24.0, "4": 32.0, "6": 41.0, "10": 57.0}
@@ -110,6 +110,7 @@ CIRCUITI = OrderedDict()
 CIRCUITI_STD = OrderedDict()            # come impostati dall'utente, prima dell'aumento automatico
 CIRCUITO_GENERICO = ("", 16, "A", "2,5", "2,5", 10)   # valori di riserva se un dato del DB non è leggibile
 TRIFASE = False    # fornitura a 400 V (meta «trifase»); le linee monofase restano a 230 V, su una delle tre fasi
+MOTORI = {}        # circuiti con un motore trifase: id -> {"kw", "inv"} (protezione con salvamotore)
 CIRC_TRI = set()   # circuiti con linea trifase: L1, L2, L3, neutro e terra
 BOX = OrderedDict()
 DORSALI = []
@@ -147,6 +148,7 @@ CAT_CONT = [
     ("507", "Scatola 507 (7 moduli)", 7, 3.20, 16.90, "parete"),
     ("503N", "Scatola 503 senza placca (termostato/monitor)", 0, 0.57, 0.0, "parete"),
     ("IP55", "Scatola stagna IP55 esterna (3 moduli)", 3, 9.50, 0.0, "parete"),
+    ("CEE", "Presa industriale da parete (corpo compreso)", 3, 0.0, 0.0, "parete"),
     ("PAV", "Scatola da pavimento / torretta (3 moduli)", 3, 25.0, 0.0, "pavimento"),
     ("TONDA", "Scatola tonda Ø65 (uscita cavo / sensore)", 0, 0.60, 0.0, "parete"),
     ("APPL", "Punto luce a parete (scatola tonda Ø65)", 0, 0.60, 0.0, "parete"),
@@ -169,6 +171,10 @@ CAT_FRUTTI = [
     ("RJ45", "Presa RJ45 Cat6", 1, "dati", 1, 12.0, "Vimar Linea (stima)"),
     ("TV", "Presa TV-SAT", 1, "tv", 1, 8.00, "Vimar Linea (stima)"),
     ("USCITA", "Uscita cavo con fermacavo", 1, "uscita", 0, 3.00, "Vimar Linea (stima)"),
+    ("CEE5_16", "Presa industriale 3P+N+T 16A 400V da parete, interbloccata", 3, "presa", 1, 28.50, "CEI EN 60309"),
+    ("CEE5_32", "Presa industriale 3P+N+T 32A 400V da parete, interbloccata", 3, "presa", 1, 36.50, "CEI EN 60309"),
+    ("CEE3_16", "Presa industriale 2P+T 16A 230V da parete, interbloccata", 3, "presa", 1, 25.90, "CEI EN 60309"),
+    ("CEE3_32", "Presa industriale 2P+T 32A 230V da parete, interbloccata", 3, "presa", 1, 75.00, "CEI EN 60309"),
     ("EMERG", "Lampada di emergenza estraibile 3 moduli", 3, "emergenza", 0, 27.99, "Beghelli"),
     ("SUON", "Pulsante campanello", 1, "campanello", 0, 4.50, "Vimar Linea (stima)"),
     ("TERMOST", "Termostato Airzone (montaggio su 503)", 0, "termostato", 0, 0.0, "prezzo nel kit Airzone"),
@@ -276,7 +282,9 @@ def leggi_trifase():
         d = {}
     TRIFASE = d.get("fornitura") == "tri"
     CIRC_TRI.clear()
+    MOTORI.clear()
     if TRIFASE:
+        MOTORI.update({c: v for c, v in (d.get("motori") or {}).items() if c in CIRCUITI})
         CIRC_TRI.update(c for c in d.get("circuiti") or {} if c in CIRCUITI)
 
 
@@ -362,7 +370,7 @@ def leggi_standard(raw):
         STD[k] = v
     num("mont_l_monte", 0.0, 300.0, "lunghezza del montante a monte")
     num("mont_solaio", 0.0, 30.0, "attraversamento del solaio del montante")
-    num("mont_kw", 1.0, 30.0, "potenza impegnata per la caduta del montante")
+    num("mont_kw", 1.0, 60.0, "potenza impegnata per la caduta del montante")
     ms = str(raw.get("mont_sez", STD_DEF["mont_sez"])).strip().replace(".", ",")
     if ms not in SEZ_MONT:
         AVVISI_STD.append(f"mont_sez = {ms} mm² non prevista: uso {STD_DEF['mont_sez']}")
@@ -1412,6 +1420,11 @@ def solo_uscita_cavo(pid):
     return any(f["c"] == "USCITA" for f in frutti) and not any((CAT_F.get(f["c"]) or ("",) * 5)[3] == "presa" for f in frutti)
 
 
+def prese_cee(pid):
+    """Prese industriali del punto: [(trifase, corrente in A)]."""
+    return [(f["c"][3] == "5", int(f["c"][5:])) for f in CONTENUTO.get(pid, ("-", []))[1] if f["c"].startswith("CEE")]
+
+
 def verifiche_norme(tubi, dv):
     """Righe [esito, regola, oggetto, dettaglio]; esito NO / ATTENZIONE / OK."""
     R = OrderedDict([
@@ -1448,7 +1461,8 @@ def verifiche_norme(tubi, dv):
     for p in PUNTI:
         usati[p[7]].append(p)
     for c in sorted(CIRC_TRI):
-        mono = [p[0] for p in usati.get(c, []) if p[2] not in PUNTI_TRI or (p[2] == "PD" and not solo_uscita_cavo(p[0]))]
+        mono = [p[0] for p in usati.get(c, []) if p[2] not in PUNTI_TRI or (p[2] == "PD" and not solo_uscita_cavo(p[0])
+                                                  and not (prese_cee(p[0]) and all(t for t, _ in prese_cee(p[0]))))]
         if mono:
             add("NO", "tri", c, f"punti a 230 V su una linea a 400 V: {', '.join(mono)}. Spostali su un circuito monofase, "
                                 "oppure rendi monofase la linea")
@@ -1477,13 +1491,14 @@ def verifiche_norme(tubi, dv):
         s = min(att, key=sezf)
         if portata(circ, s) < In:
             add("NO", "iz", pid, f"calata {s} mm² (Iz {portata(circ, s):g} A) su {circ} protetto a {In} A")
-        if t in ("P", "PD") and not cavo_fisso and In > 16:
+        cee = prese_cee(pid)                                 # le prese industriali hanno la loro corrente nominale
+        if t in ("P", "PD") and not cavo_fisso and In > (min(a for _, a in cee) if cee else 16) and not (cee and In <= 16):
             alt = [c for c, v in CIRCUITI.items() if v[1] == 16 and usati.get(c)]
             add("NO", "prese", pid, f"presa 16 A su {circ} da {In} A: la presa non e' protetta dal sovraccarico. "
                 f"Spostarla su un circuito da 16 A" + (f" (es. {', '.join(alt[:3])})" if alt else ""))
         if sezf(s) < sezf("2,5" if t in ("P", "PD", "AC", "CAL") else "1,5"):
             add("NO", "sez", pid, f"calata {s} mm² sotto il minimo")
-        if t in ("P", "PD", "AC", "CAL") and not cavo_fisso and sezf(s) > sezf(STD["sez_max_der"]):
+        if t in ("P", "PD", "AC", "CAL") and not cavo_fisso and not cee and sezf(s) > sezf(STD["sez_max_der"]):
             add("ATTENZIONE", "mors", pid, f"calata {s} mm²: i morsetti del frutto accettano di solito al massimo "
                 f"{STD['sez_max_der']} mm² (usare un morsetto di giunzione in scatola)")
     for tb in tubi:
@@ -1823,6 +1838,10 @@ def disegna_velette(nome):
 # ---------------------------------------------------------------------------
 # Dotazioni minime CEI 64-8 cap. 37 (tabella A): livello 1 = minimo obbligatorio, 2 = standard, 3 = domotico.
 # (prese, di cui piano lavoro, luci, tv) per i livelli 1, 2, 3
+try:
+    LAVORO = (json.loads(META.get("cei_app") or "{}").get("cei") or {}).get("uso") == "lavoro"   # officina: niente dotazioni minime delle case
+except ValueError:
+    LAVORO = False
 LIVELLO = min(3, max(1, int(META.get("livello_cei") or 1)))
 CLASSI_PAROLE = [   # parole nel nome della stanza -> classe (l'ordine conta)
     ("cottura", ("angolo cottura",)), ("cucina", ("cucina", "cucinino")), ("lavanderia", ("lavanderia",)),
@@ -1893,6 +1912,8 @@ def req_locale(loc):
 
 def dotazioni():
     rows = []
+    if LAVORO:
+        return rows
     nomi = list(OrderedDict.fromkeys(list(DOTAZ) + list(LOCALI) + [p[1] for p in PUNTI]))
     for loc in nomi:
         req = req_locale(loc)
@@ -1929,14 +1950,19 @@ def quadro():
         ch, t_circ = {}, {}
         rit = sum(g["rele"] for g in GRUPPI)
     n_mono = len(CIRCUITI) - len(CIRC_TRI)
-    righe = [["Sezionatore generale 4P 63 A (senza differenziale: ogni linea ha il suo RCBO)", 4, ""],
+    righe = [[f"Sezionatore generale 4P {'63' if STD['mont_kw'] <= 30 else '80' if STD['mont_kw'] <= 40 else '100'} A (senza differenziale: ogni linea ha il suo RCBO)", 4, ""],
              ["SPD tipo 2 trifase 3P+N", 4, "controllare sulla scheda se serve una protezione a monte"],
              ["Ripartitore a 4 poli", 4, "divide le tre fasi e il neutro tra i circuiti"]] if TRIFASE else [
              ["Sezionatore generale 2P 63 A (senza differenziale: ogni linea ha il suo RCBO)", 2, ""],
              ["SPD tipo 2 autoprotetto BTicino F10AP2 ", 2, "nessuna protezione a monte necessaria"]]
     righe.append([f"RCBO 1P+N 30 mA ({n_mono} circuiti)", 2 * n_mono, "2 moduli cad. (esistono anche da 1 modulo)"])
-    if CIRC_TRI:
-        righe.append([f"RCBO 4P 30 mA ({len(CIRC_TRI)} linee trifase)", 4 * len(CIRC_TRI), "4 moduli cad."])
+    n_tri, n_inv = len(CIRC_TRI - set(MOTORI)), sum(1 for v in MOTORI.values() if v.get("inv"))
+    if n_tri:
+        righe.append([f"RCBO 4P 30 mA ({n_tri} linee trifase)", 4 * n_tri, "4 moduli cad."])
+    if MOTORI:
+        n_dif = n_inv + (1 if len(MOTORI) > n_inv else 0)
+        righe.append([f"Differenziale 4P per i motori ({n_dif})", 4 * n_dif, "tipo B per ogni motore con inverter"])
+        righe.append([f"Salvamotore ({len(MOTORI)} motori)", 3 * len(MOTORI), "da tarare sulla corrente di targa"])
     pro4 = 0
     for c in sorted(ch):
         n = math.ceil(ch[c] / 4)
@@ -2198,7 +2224,7 @@ def excel(tubi, dv, Lm, dvm, std_info=None):
     ws4b = wb.create_sheet("Quadro QPT")
     rows = []
     for c, (desc, In, tipo, sd, sc_, Ib) in CIRCUITI.items():
-        rows.append([c, desc, f"RCBO {'4P' if c in CIRC_TRI else '1P+N'} C{In} 30 mA tipo {tipo}", "10 kA (verificare Icc)" if c in CIRC_TRI else "6 kA (verificare Icc)", f"{sd} / {sc_} mm²"])
+        rows.append([c, desc, f"Salvamotore per {MOTORI[c].get('kw'):g} kW sotto differenziale 4P tipo {tipo}" if c in MOTORI else f"RCBO {'4P' if c in CIRC_TRI else '1P+N'} C{In} 30 mA tipo {tipo}", "10 kA (verificare Icc)" if c in CIRC_TRI else "6 kA (verificare Icc)", f"{sd} / {sc_} mm²"])
     sheet(ws4b, ["Circuito", "Descrizione", "Protezione", "Potere di interruzione", "Sezione dorsale / derivazione"],
           rows, [8, 60, 30, 20, 26])
     righe, rit, ingressi, ch, n_t = quadro()

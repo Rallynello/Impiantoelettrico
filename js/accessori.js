@@ -24,9 +24,9 @@ const Accessori = {
     add("tappi", "Tappi isolanti per pettine", "Chiudono le estremità tagliate: senza, il rame resta scoperto.", pezzi * 2, 0.5);
     add("alimentazione", "Morsetto di alimentazione per pettine", "Collega il filo del generale al pettine quando il morsetto dell'interruttore non ha posto per tutti e due.", pet.length, 3.5);
     // filo tra generale, scaricatore, differenziali e pettini: circa 40 cm a collegamento, per fase e neutro
-    const gen = vere.find(isGenQ), sez = gen && gen.In > 40 ? 16 : gen && gen.In > 32 ? 10 : 6;
+    const gen = vere.find(isGenQ), sez = gen && gen.In > 80 ? 35 : gen && gen.In > 63 ? 25 : gen && gen.In > 40 ? 16 : gen && gen.In > 32 ? 10 : 6;
     const arrivi = pet.length + vere.filter(x => ["DIFF", "DIFF_RIARMO", "SPD", "PROT_V", "DISTACCO", "MISURA"].includes(x.c)).length + (gen ? 1 : 0);
-    const metri = Math.ceil(arrivi * 0.4), pf = { 6: 1.02, 10: 1.8, 16: 2.8 }[sez];
+    const metri = Math.ceil(arrivi * 0.4), pf = { 6: 1.02, 10: 1.8, 16: 2.8, 25: 4.4, 35: 6.2 }[sez];
     if (Fornitura.tri()) return this.trifase(q, vere, sez, pf, pet, add), this.fine(q, vere, t, add), out;
     add(`filo ${sez} marrone`, `Filo di cablaggio ${sez} mm² marrone`, `Fase dal generale agli altri apparecchi: ${arrivi} collegamenti da circa 40 cm.`, metri, pf, "m");
     add(`filo ${sez} blu`, `Filo di cablaggio ${sez} mm² blu`, `Neutro dal generale agli altri apparecchi: ${arrivi} collegamenti da circa 40 cm.`, metri, pf, "m");
@@ -58,6 +58,7 @@ const Accessori = {
     // puntalini dei circuiti in arrivo: fase e neutro nella protezione, terra nella morsettiera
     const per = {};
     for (const c of st.circuiti) if (vere.some(x => isProtQ(x) && x.circ === c.id)) per[c.sez_d] = (per[c.sez_d] || 0) + (c.tri && Fornitura.tri() ? 5 : 3);
+    if (vere.some(x => x.c === "BOBINA")) add("fungo", "Pulsante di emergenza a fungo", "Si mette fuori dal quadro, in vista. Premendolo la bobina stacca il generale.", 1, 17);
     for (const [s, n] of Object.entries(per).sort((a, b) => mmq(a[0]) - mmq(b[0]))) add(`puntalini ${s}`, `Puntalini a tubetto ${s} mm²`, "Fase, neutro e terra di ogni circuito, con il 10 % di scorta. Di solito in buste da 100.", Math.ceil(n * 1.1), 0.05);
     if (!vere.some(x => x.c === "MORS")) {
       add("barra PE", "Morsettiera di terra (PE)", "Raccoglie le terre di tutti i circuiti e quella del dispersore.", 1, 7);

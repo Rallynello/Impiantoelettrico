@@ -2,9 +2,9 @@
    Prima vale il prezzo scritto a mano, poi quello trovato nei negozi (listino.js, con link e data); i BASE_ qui sotto sono solo stime
    e nella lista compaiono come «da verificare». I prezzi scritti a mano valgono per tutti i progetti e finiscono nel backup. */
 const CHIAVE_PREZZI = "ie-prezzi", CHIAVE_ACQUISTO = "ie-acquisto";
-const BASE_TUBO = { 20: 0.48, 25: 0.67, 32: 1, 40: 1.4, 50: 1.9 };
+const BASE_TUBO = { 20: 0.48, 25: 0.67, 32: 1, 40: 1.4, 50: 1.9, 63: 2.8 };
 const BASE_CAVO = { "FS17 1,5": 0.27, "FS17 2,5": 0.42, "FS17 4": 0.74, "FS17 6": 1.02, "FS17 10": 1.8 };
-const BASE_CAVO_ALTRI = [[/^UTP/, 0.45], [/^Coax/, 0.33], [/^Allarme/, 0.45], [/^FG16.*3G6/, 4], [/^FG16.*3G10/, 6.5], [/^FG16.*3G16/, 10], [/^FG16.*5G6/, 6.5], [/^FG16.*5G10/, 10.5], [/^FG16.*5G16/, 16], [/^HDMI/, 5]];
+const BASE_CAVO_ALTRI = [[/^UTP/, 0.45], [/^Coax/, 0.33], [/^Allarme/, 0.45], [/^FG16.*3G6/, 4], [/^FG16.*3G10/, 6.5], [/^FG16.*3G16/, 10], [/^FG16.*5G6/, 6.5], [/^FG16.*5G10/, 10.5], [/^FG16.*5G16/, 16], [/^FG16.*5G25/, 25], [/^FG16.*5G35/, 35], [/^HDMI/, 5]];
 const BASE_SCATOLA = [[/196x152/, 3.5], [/150x110/, 8.9], [/100x100/, 6.9], [/503/, 0.3], [/504/, 0.9], [/506|507/, 1.2], [/IP55/, 6], [/tonda/i, 0.35]];
 const WAGO = { "221-412": ["Wago 221-412 · 2 fili fino a 4 mm²", 0.35], "221-413": ["Wago 221-413 · 3 fili fino a 4 mm²", 0.4], "221-415": ["Wago 221-415 · 5 fili fino a 4 mm²", 0.6],
   "221-612": ["Wago 221-612 · 2 fili fino a 6 mm²", 0.7], "221-613": ["Wago 221-613 · 3 fili fino a 6 mm²", 0.9], "221-615": ["Wago 221-615 · 5 fili fino a 6 mm²", 1.3] };
@@ -120,12 +120,12 @@ const Spesa = {
     const it = Paese.italia(), q = Quadro.attuale(), m = new Map();
     for (const x of q.comp) {
       if (x.c === "RIS" || !CATQ[x.c]) continue;
-      const sotto = [x.In && x.In + " A", x.tipo && "tipo " + x.tipo, x.idn].filter(Boolean).join(" · "), k = `quadro ${q.marca || "generico"} ${x.c}${x.In ? " " + x.In : ""}${x.tipo ? " " + x.tipo : ""}`;
+      const sotto = [x.In && inQ(x) + " A", x.tipo && "tipo " + x.tipo, x.idn].filter(Boolean).join(" · "), k = `quadro ${q.marca || "generico"} ${x.c}${x.In ? " " + x.In : ""}${x.tipo ? " " + x.tipo : ""}${x.idn && x.idn !== "30 mA" ? " " + x.idn : ""}`;
       const v = m.get(k) || pezzi(k, Quadro.nome(x, q), sotto, 0, Quadro.base(x, q));
       v.qta++; v.testoQta = `${v.qta} pz`; m.set(k, v);
     }
-    const t = Quadro.taglia(q);
-    if (it) out.push({ gruppo: "Quadro elettrico", voci: [pezzi(`centralino ${t}`, `Centralino da ${t} moduli`, "", 1, Quadro.prezzoCentralino(t)), ...m.values()] });
+    const ce = Quadro.centralino(q);
+    if (it) out.push({ gruppo: "Quadro elettrico", voci: [pezzi(ce.chiave, ce.nome, "", 1, ce.base), ...m.values()] });
     if (it) out.push({ gruppo: "Accessori del quadro", voci: Accessori.voci(q).filter(v => v.qta > 0).map(v => ({ k: v.chiave, chiave: v.chiave, nome: v.nome, sotto: "", unita: v.unita, qta: v.qta, base: v.base, testoQta: `${num(v.qta)} ${v.unita}` })) });
     for (const g of out) { for (const v of g.voci) { const col = (v.k.split("#")[1] || ""); v.colFonte = col; v.fonte = it ? Listino.di(v.chiave, col) : null; if (v.fonte) v.base = v.fonte.prezzo; if (!it) v.base = 0; v.prezzo = Prezzi.di(v.chiave, v.base); v.totale = v.prezzo * v.qta; } g.totale = g.voci.reduce((s, v) => s + v.totale, 0); }
     return out.filter(g => g.voci.length);

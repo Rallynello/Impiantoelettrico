@@ -2,7 +2,8 @@
    Quello che non è qui dentro resta «da verificare» nella lista della spesa. Per aggiornarlo: cambiare prezzo e data qui.
    Voce: [prezzo della confezione, quantità nella confezione, articolo, negozio, indirizzo, data, nota] */
 const LM = "https://www.leroymerlin.it/prodotti/", TM = "https://www.tecnomat.it/it/", SH = "https://www.shelly.com/it/";
-const OGGI_L = "28/12/2026", L_ = "Leroy Merlin", T_ = "Tecnomat";
+const OGGI_L = "28/12/2026", L_ = "Leroy Merlin", T_ = "Tecnomat", OGGI_3 = "01/01/2027";
+const CINQUE = "Occupa 5 moduli invece di 4: tienine conto nel quadro.", CURVA = "Controlla sulla scheda che sia in curva C.";
 const LISTINO = {
   "tubo 20": [12.1, 25, "Corrugato Ø20, matassa 25 m", T_, TM + "tubo-corrugato-o-20mm-matassa-da-25-m-25055378/", OGGI_L],
   "tubo 25": [16.7, 25, "Corrugato Ø25, matassa 25 m", T_, TM + "tubo-corrugato-o-25mm-matassa-da-25-m-25055379/", "21/10/2026"],
@@ -65,7 +66,64 @@ const LISTINO = {
   "quadro * SH2PM": [99.9, 1, "Shelly Pro 2PM", "Shelly", SH + "collections/smart-professional-devices", OGGI_L],
   "accessorio pettine": [7.7, 1, "Pettine Gewiss 2P 63 A, 12 moduli", T_, TM + "pettine-di-collegamento-2p-63a-12-moduli-10979794/", OGGI_L, "È della Gewiss: con interruttori di un'altra marca serve il pettine di quella marca."],
   "accessorio puntalini 2,5": [23.79, 100, "Puntalini isolati 2,5 mm², 100 pezzi", L_, LM + "100-pezzi-di-capicorda-blu-da-2-5-mm2-puntalini-per-cavi-isolati-puntalini-flessibili-per-fili-elettrici-connettori-per-cavi-2-5-mm2-x-8-mm-75132899.html", OGGI_L],
+  "cavo FG16OR16 5G6": [8.3, 1, "Electraline FG16OR16 5x6, al metro", L_, LM + "cavo-elettrico-flessibile-fg16or16-5-x-6-mm2-electraline-grigio-vendita-al-metro-36305892.html", "07/11/2026"],
+  "frutto CEE5_16": [28.5, 1, "Presa da parete interbloccata 3P+N+T 16 A IP67", T_, TM + "presa-parete-interbloccata-3p-n-t-16a-12097471/", OGGI_3],
+  "frutto CEE5_32": [36.5, 1, "Presa da parete interbloccata 3P+N+T 32 A IP67", T_, TM + "presa-parete-interbloccata-3p-n-t-32a-12097473/", OGGI_3],
+  "frutto CEE3_16": [25.9, 1, "Presa da parete interbloccata 2P+T 16 A IP67", T_, TM + "presa-parete-interbloccata-2p-t-16a-12097467/", OGGI_3],
+  "frutto CEE3_32": [75, 1, "Gewiss GW66215N, presa interbloccata 2P+T 32 A IP67", T_, TM + "presa-par-interbl-gewiss-2p-t-32a-25014373/", OGGI_3, "Il sito la descrive a 380/415 V: controlla che sia la versione blu a 230 V."],
+  "centralino parete 12": [20.1, 1, "Centralino Sartel da parete IP65, 12 moduli", T_, TM + "centralino-da-parete-stagno-ip65-12m-10040850/", OGGI_3],
+  "centralino parete 24": [33.9, 1, "Centralino Sartel da parete IP65, 24 moduli", T_, TM + "centralino-da-parete-stagno-ip65-24m-10040851/", "13/10/2026"],
+  "centralino parete 36": [49.5, 1, "Centralino Sartel da parete IP65, 36 moduli", T_, TM + "centralino-da-parete-stagno-ip65-36m-10040852/", OGGI_3],
+  "centralino parete 54": [163.15, 1, "Gewiss GW40108 da parete IP65, 54 moduli", L_, LM + "gewiss-centralino-parete-54-moduli-stagno-ip65-gw40108-84309384.html", OGGI_3],
+  "centralino parete 72": [181.5, 1, "Quadro Schneider da parete IP65, 72 moduli", L_, LM + "quadro-elettrico-vuoto-a-parete-72-moduli-ip65-schneider-82795058.html", OGGI_3],
+  "quadro generico SEZ4 63": [42.9, 1, "ABB SD204/63, 4P 63 A", T_, TM + "interruttore-sezionatore-4p-63a-440v-ca-10070258/", "15/10/2026"],
+  "quadro generico SEZ4 125": [18.7, 1, "Ettroit JXH1-125, 4P 125 A", L_, LM + "interruttore-sezionatore-4p-125a-415vac-guida-din-jxh1-125-4p-125a-94865325.html", "22/10/2026"],
+  "quadro schneider SEZ4 63": [54.52, 1, "Schneider Resi9 iSW, 4P 63 A", L_, LM + "sezionatore-elettrico-schneider-electric-4p-poli-4-moduli-82017693.html", OGGI_3],
+  "quadro generico MT4 16": [48.42, 1, "Siemens 5SL6416-7BB, 4P C16 6 kA", L_, LM + "interruttore-magnetotermico-siemens-4p-16a-6ka-tipo-c-4-moduli-5sl64167bb-88480730.html", OGGI_3],
+  "quadro generico MT4 20": [19.9, 1, "Tecnoline 4P 20 A 10 kA", T_, TM + "magn-tecnoline-4p-20a-10ka-4-mod-25116917/", "15/10/2026", CURVA],
+  "quadro generico MT4 32": [20.2, 1, "Tecnoline 4P 32 A 10 kA", T_, TM + "magn-tecnoline-4p-32a-10ka-4-mod-25116927/", "15/10/2026", CURVA],
+  "quadro generico MT4 63": [21.9, 1, "Tecnoline 4P 63 A", T_, "https://www.tecnomat.it/am/it/quadro-elettrico/p/2", "02/11/2026", CURVA],
+  "quadro abb MT4 32": [67.01, 1, "ABB S204-C32, 4P 6 kA", L_, LM + "interruttore-magnetotermico-4p-32a-6-ka-c-4m-abb-s204-c32-82105589.html", "19/12/2026"],
+  "quadro abb MT4 40": [69, 1, "ABB 4P 40 A 6 kA", T_, TM + "inter-magnetotermico-abb-40a-415v-6ka-4p-10071386/", "15/10/2026", CURVA],
+  "quadro abb MT4 63": [211.89, 1, "ABB S204M, 4P C63 10 kA", L_, LM + "interruttore-magnetotermico-abb-s204m-4p-63a-10ka-tipo-c-4-moduli-83953709.html", OGGI_3],
+  "quadro schneider GEN4G 100": [199.9, 1, "Schneider C120N, 4P C100 10 kA", L_, LM + "interruttore-magnetotermico-c120n-4p-100a-curva-c-10ka-82796875.html", OGGI_3],
+  "quadro bticino GEN4G 80": [229, 1, "BTicino FT84C80, 4P C80", L_, LM + "bticino-ft84c80-interruttore-magnetotermico-modulare-btdin160-4p-80a-curva-c-89069117.html", OGGI_3],
+  "quadro generico GEN_DIFF4 63 A": [79.9, 1, "Tecnoline 4P 63 A 30 mA tipo A, 10 kA", T_, TM + "magn-diff-tecnoline-4p-63a-30ma-10ka-5m-25116909/", OGGI_3, CINQUE],
+  "quadro generico RCBO4 16 A": [75, 1, "Tecnoline 4P 16 A 30 mA tipo A, 10 kA", T_, TM + "magn-diff-tecnoline-4p-16a-30ma-10ka-5m-25116915/", OGGI_3, CINQUE],
+  "quadro generico RCBO4 25 A 300 mA": [79.9, 1, "Tecnoline 4P 25 A 300 mA tipo A, 10 kA", T_, TM + "magn-diff-tecnoline-4p-25a-300ma-10ka-5m-25116886/", "15/10/2026", CINQUE],
+  "quadro generico RCBO4 32 A": [79, 1, "Tecnoline 4P 32 A 30 mA tipo A, 10 kA", T_, TM + "magn-diff-tecnoline-4p-32a-30ma-10ka-5m-25116902/", "15/10/2026", CINQUE],
+  "quadro generico RCBO4 40 A": [79, 1, "Tecnoline 4P 40 A 30 mA tipo A, 10 kA", T_, TM + "magn-diff-tecnoline-4p-40a-30ma-10ka-5m-25116921/", "15/10/2026", CINQUE],
+  "quadro bticino RCBO4 16 AC": [272.9, 1, "BTicino GA8843AC16, 4P C16 30 mA tipo AC", L_, LM + "interruttore-magnetotermico-differenziale-bticino-ga8843ac16-4p-poli-16a-4-5ka-30ma-4-moduli-380v-82378716.html", OGGI_3],
+  "quadro generico DIFF4 40 A": [69.49, 1, "Differenziale puro 4P 40 A 30 mA tipo A", L_, LM + "interruttore-differenziale-puro-4-poli-40a-0-03-tipo-a-82220636.html", OGGI_3],
+  "quadro generico DIFF4 63 A": [86.41, 1, "Differenziale puro 4P 63 A 30 mA tipo A", L_, LM + "interruttore-differenziale-puro-4-poli-63a-0-03-tipo-a-89956863.html", OGGI_3],
+  "quadro schneider DIFF4 40 A": [291, 1, "Schneider 4P 40 A 30 mA tipo A", L_, LM + "differenziale-salvavita-schneider-electric-4p-poli-40a-82796927.html", OGGI_3],
+  "quadro generico SPD4": [52.68, 1, "A2ZWorld tipo 2, 3P+N 20-40 kA", L_, LM + "a2zworld-spd-scaricatore-di-sovratensione-modulare-tipo-2-t2-3p-n-4m-20ka-40ka-ac-275v-ip20-iec61643-11-n8ue2-73189205.html", OGGI_3],
+  "quadro schneider SPD4": [355.03, 1, "Schneider Acti9 Quick PRD40r 3P+N", L_, LM + "limitatore-di-sovratensioni-transitorie-quick-prd40r-3p-n-83994973.html", OGGI_3],
+  "quadro generico RIPART": [8.9, 1, "Tecnoline, morsettiera a 4 poli 125 A, 7 fori", T_, TM + "morsettiera-tetrapolare-7-fori-125a-din-25101758/", OGGI_3],
+  "quadro generico RFASI": [97.16, 1, "Schneider RM17-TT, 183-484 V", L_, LM + "rele-controllo-fasi-rm17-tt-183-484-vac-schneider-82959027.html", OGGI_3],
+  "quadro generico BOBINA": [75.55, 1, "ABB, bobina di sgancio 110-415 V", L_, LM + "bobina-di-sgancio-abb-110-415vca-110-250vcc-82175831.html", OGGI_3, "È della ABB: con un generale di un'altra marca serve la bobina di quella marca."],
+  "quadro generico CONT4": [23.88, 1, "Schneider Acti9 iCT, 4 contatti 25 A", L_, LM + "contattore-ict-25a-4-na-230-240v-ca-44547545.html", OGGI_3],
+  "quadro generico CONTM 9": [16, 1, "ABB, 3 poli 9 A, bobina 220 V", T_, TM + "contattore-abb-3-poli-9a-220-vac-50hz-10057654/", OGGI_3],
+  "quadro schneider SALVAM 1.6": [26.4, 1, "Telemecanique GV2ME06, 1-1,6 A", L_, LM + "interruttore-salvamotore-telemecanique-gv2me-1-1-6a-2-5-moduli-gv2me06-81990548.html", OGGI_3],
+  "quadro bticino SALVAM 1.6": [90.9, 1, "BTicino, salvamotore 1-1,6 A", L_, LM + "interruttore-magnetotermico-3p-6a-10-ka-d-2-5m-bticino-1-1-6a-0-37-0-55kw-salvamotore-82030477.html", OGGI_3],
+  "quadro bticino SALVAM 2.5": [90.9, 1, "BTicino, salvamotore 1,6-2,5 A", L_, LM + "interruttore-magnetotermico-3p-2a-10-ka-d-2-5m-bticino-1-6-2-5a-0-75kw-salvamotore-82030478.html", OGGI_3],
+  "quadro bticino SALVAM 4": [90.9, 1, "BTicino, salvamotore 2,5-4 A", L_, LM + "interruttore-magnetotermico-3p-4a-10-ka-d-2-5m-bticino-2-5-4a-1-5kw-salvamotore-82030479.html", OGGI_3],
+  "quadro abb SALVAM 2.5": [94.69, 1, "ABB, salvamotore 1,6-2,5 A", L_, LM + "salvamotore-abb-1-6-2-5a-2-5-moduli-88480397.html", OGGI_3],
+  "quadro abb SALVAM 4": [36.49, 1, "ABB MS116, 2,5-4 A", L_, LM + "interruttore-magnetotermico-3p-4a-3m-abb-salvamotore-ms116-2-5-4a-82379501.html", OGGI_3],
+  "quadro abb SALVAM 6.3": [36.49, 1, "ABB MS116, 4-6,3 A", L_, LM + "interruttore-magnetotermico-3p-6a-3m-abb-salvamotore-ms116-4-6-30a-82379504.html", OGGI_3],
+  "quadro abb SALVAM 16": [136.35, 1, "ABB, salvamotore 10-16 A", L_, LM + "salvamotore-abb-10-16a-2-5-moduli-83954154.html", OGGI_3],
+  "quadro generico SALVAM 2.5": [62.15, 1, "Eaton PKZM0-2,5, 1,6-2,5 A", L_, LM + "eaton-072736-pkzm0-2-5-interruttore-salvamotore-1-6-2-5a-nuovo-89956868.html", OGGI_3],
+  "quadro generico SALVAM 4": [29.9, 1, "Plikc SM4, 2,5-4 A", L_, LM + "interruttore-salvamotore-termico-magnetotermico-per-motori-2-5-4a-plikc-sm4-91990909.html", OGGI_3],
+  "quadro generico SALVAM 6.3": [29.9, 1, "Plikc SM6.3, 4-6,3 A", L_, LM + "interruttore-salvamotore-termico-magnetotermico-per-motori-4-6-3a-plikc-sm6-3-91990869.html", OGGI_3],
+  "quadro generico SALVAM 10": [29.9, 1, "Plikc SM10, 6,3-10 A", L_, LM + "interruttore-salvamotore-termico-magnetotermico-per-motori-6-3-10a-plikc-sm10-91990892.html", OGGI_3],
+  "quadro generico SALVAM 25": [28.99, 1, "Salvamotore 3P, 20-25 A", L_, LM + "interruttore-salvamotore-3p-ca-690-v-20-a-25-a-con-protezione-da-sovraccarico-e-pulsante-manuale-su-guida-35-mm-60564612.html", OGGI_3],
+  "quadro generico SALVAM 32": [28.99, 1, "Salvamotore 3P, 24-32 A", L_, LM + "interruttore-salvamotore-3p-ca-690-v-24-a-32-a-con-protezione-da-sovraccarico-e-pulsante-manuale-su-guida-35-mm-65295408.html", OGGI_3],
+  "quadro generico SALVAM 40": [125.73, 1, "Eaton PKZM4-40", L_, LM + "eaton-222354-pkzm4-40-interruttore-salvamotore-40a-89956807.html", OGGI_3],
+  "accessorio fungo": [17.3, 1, "Pulsante di emergenza in scatola, 2 scambi", T_, TM + "pulsante-di-emergenza-2-scambi-10054611/", OGGI_3],
 };
+/* stesso articolo per voci diverse: il generale a 4 poli è un magnetotermico; i componenti di marca trovati sotto «generico» */
+for (const k of Object.keys(LISTINO)) if (/ MT4 \d+$/.test(k)) LISTINO[k.replace(" MT4 ", " GEN4 ")] = LISTINO[k];
+for (const [m, c] of [["abb", "SEZ4 63"], ["abb", "BOBINA"], ["abb", "CONTM 9"], ["schneider", "RFASI"], ["schneider", "CONT4"]]) LISTINO[`quadro ${m} ${c}`] = LISTINO[`quadro generico ${c}`];
 Object.assign(LISTINO, { "frutto P16": LISTINO["frutto BIPASSO"], "frutto PLS_L": LISTINO["frutto PLS1"], "frutto PLS_T": LISTINO["frutto PLS1T"], "frutto PLS_L2": LISTINO["frutto PLS1T"] });
 for (const s of [6, 10]) for (const c of ["marrone", "blu"]) LISTINO[`accessorio filo ${s} ${c}`] = LISTINO[`cavo FS17 ${s}`];
 

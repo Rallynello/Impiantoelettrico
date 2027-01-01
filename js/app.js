@@ -523,6 +523,11 @@ const ALTRO = [
   ["AUX", "Basculante garage", { z: 2.4, descrizione: "Basculante garage" }, "Esterno e garage"],
   ["AUX", "Irrigazione", { z: 1.0, descrizione: "Centralina irrigazione", cont: "IP55" }, "Esterno e garage"],
   ["AUX", "Pompa (pozzo, autoclave)", { z: 1.0, descrizione: "Pompa sommersa / autoclave", cont: "IP55" }, "Esterno e garage"],
+  ["PD", "Presa industriale 400 V 16 A", { z: 1.2, descrizione: "Presa industriale 400 V 16 A", frutti: ["CEE5_16"], cont: "CEE", linea: "CEE5_16", tri: true }, "Officina e laboratorio"],
+  ["PD", "Presa industriale 400 V 32 A", { z: 1.2, descrizione: "Presa industriale 400 V 32 A", frutti: ["CEE5_32"], cont: "CEE", linea: "CEE5_32", tri: true }, "Officina e laboratorio"],
+  ["PD", "Presa industriale 230 V 16 A", { z: 1.2, descrizione: "Presa industriale 230 V 16 A", frutti: ["CEE3_16"], cont: "CEE", linea: "CEE3_16" }, "Officina e laboratorio"],
+  ["PD", "Presa industriale 230 V 32 A", { z: 1.2, descrizione: "Presa industriale 230 V 32 A", frutti: ["CEE3_32"], cont: "CEE", linea: "CEE3_32" }, "Officina e laboratorio"],
+  ["PD", "Motore o macchina trifase", { z: 1.0, descrizione: "Motore trifase", frutti: ["USCITA"], cont: "IP55", linea: "MOT", tri: true }, "Officina e laboratorio"],
   ["CAMP", "Campanello esterno", {}, "Esterno e garage"], ["CAM", "Telecamera", {}, "Esterno e garage"],
   ["MM", "Presa TV + rete", {}, "Rete, TV e citofono"], ["LAN", "Presa di rete", {}, "Rete, TV e citofono"],
   ["AP", "Access point Wi-Fi", {}, "Rete, TV e citofono"], ["VCI", "Videocitofono", {}, "Rete, TV e citofono"],
@@ -599,7 +604,8 @@ function sceltaAltro() {
     `<button data-i="${i}" data-cerca="${esc([(TIPI[t] || [""])[0], (o && o.descrizione) || ""].join(" "))}"><span class="sim">${Aperture.TIPI[t] ? Aperture.TIPI[t][2] : SANITARI[t] ? (t === "VASCA" ? "🛁" : "🚿") : Icone.html(t, { parete: !!(o && o.applique), descr: (o && o.descrizione) || "" }, 30)}</span>${esc(n)}</button>`).join("")}</div></div>`).join("")}`, {
     dopo: el => {
       attivaCerca(el, "[data-i]", ".gruppo-altro");
-      el.querySelectorAll("[data-i]").forEach(b => b.onclick = () => {
+      el.querySelectorAll("[data-i]").forEach(b => b.onclick = async () => {
+        if (!await Officina.pronta(ALTRO[+b.dataset.i][2])) return;
         altroScelto = ALTRO[+b.dataset.i]; chiudiFoglio(); costruisciStrumenti(); scegliStrumento(altroScelto[0], altroScelto[2]);
       });
     } });
@@ -621,7 +627,7 @@ async function apri(id) {
       cambiato: () => { salvaPresto(); aggiornaBarra(); if (typeof Guida !== "undefined") Guida.aggiorna(); },
       seleziona: s => pannello(s),
       stanzaDisegnata: r => nomeStanza(r),
-      puntoAggiunto: (p, box) => { toast(box ? `${p.id} aggiunta: si collega al quadro con una dorsale` : Aperture.consiglio(App.st, p) || `${p.id} aggiunto · tocca ancora per aggiungerne un altro`); aggiornaBarra(); },
+      puntoAggiunto: (p, box) => { toast(box ? `${p.id} aggiunta: si collega al quadro con una dorsale` : Aperture.consiglio(App.st, p) || (App.editor.opzStrumento.linea === "MOT" ? `${p.id} aggiunto con la linea ${p.circuito}: scegli la potenza del motore in Circuiti` : "") || `${p.id} aggiunto · tocca ancora per aggiungerne un altro`); aggiornaBarra(); },
       suggerisci: t => { $("#suggerimento").textContent = t; clearTimeout(App.tSugg); App.tSugg = setTimeout(() => $("#suggerimento").textContent = "", 4500); },
       collegamento: c => bannerCollega(c),
       avviso: t => toast(t),
@@ -1183,6 +1189,7 @@ function impostazioni() {
     <div class="solo-pro"><p class="descr">Neutro nelle scatole degli interruttori</p>${seg("i-neutro", neutro, [["no", "Solo fase e ritorni"], ["si", "Anche il neutro"]])}${nota(`<span id="d-neutro_comandi">${SPIEGA.neutro_comandi[neutro]}</span>`)}
     <p class="descr">Luce comandata da 3 o più punti</p>${seg("i-multi", st.comandi_multipli || "rele", [["rele", "Pulsanti + relè"], ["invertitori", "Deviatori + invertitori"]])}</div>
     <p class="descr">Fornitura del contatore</p>${seg("i-forn", Fornitura.tri(st) ? "tri" : "mono", [["mono", "Monofase 230 V"], ["tri", "Trifase 400 V"]])}${nota(`<span id="d-forn">${Fornitura.info(st)}</span>`)}
+    <p class="descr">Dove serve</p>${seg("i-uso", Officina.lavoro(st) ? "lavoro" : "casa", [["casa", "Casa"], ["lavoro", "Officina o laboratorio"]])}${nota(`<span id="d-uso">${Officina.info(st)}</span>`)}
     <p class="descr">Dove passano i tubi</p>${seg("i-posa", st.posa || "controsoffitto", [["controsoffitto", "Soffitto / controsoffitto"], ["pavimento", "Pavimento"]])}
     <div class="campo" id="c-soff" style="${st.posa === "pavimento" ? "display:none" : ""}"><label>Altezza del soffitto (cm)</label><input id="i-zs" type="number" inputmode="numeric" value="${cm}"></div>
     <div class="solo-pro"><p class="descr">Strada dei tubi dalla scatola ai punti</p>${seg("i-perc", st.percorso_tubi || "breve", [["breve", "Più corta"], ["muri", "Lungo i muri"], ["centro", "Dal centro"]])}${nota(`<span id="d-percorso_tubi">${SPIEGA.percorso_tubi[st.percorso_tubi || "breve"]}</span>`)}
@@ -1216,6 +1223,7 @@ function impostazioni() {
       });
       legame("i-sis", "sistema", v => v, () => setTimeout(costruisciStrumenti));
       el.querySelectorAll("#i-forn button").forEach(b => b.onclick = () => { App.editor.cambia(() => Fornitura.imposta(b.dataset.v)); attiva("i-forn", b); $("#d-forn").textContent = Fornitura.info(st); });
+      el.querySelectorAll("#i-uso button").forEach(b => b.onclick = () => { App.editor.cambia(() => Officina.imposta(b.dataset.v)); attiva("i-uso", b); $("#d-uso").textContent = Officina.info(st); });
       legame("i-neutro", "neutro_comandi");
       legame("i-multi", "comandi_multipli");
       legame("i-posa", "posa", v => { $("#c-soff").style.display = v === "pavimento" ? "none" : ""; return v; });
@@ -1266,9 +1274,9 @@ function circuiti() {
   const uso = id => st.punti.filter(p => p.circuito === id).length;
   foglio(`<h3>Circuiti</h3>
     <p class="descr">Ogni circuito ha la sua protezione nel quadro. Se non li crei tu, «Calcola» crea quelli tipici (luci e prese zona giorno/notte, cucina, bagni, wallbox, boiler…). Tocca un circuito per cambiarlo.</p>
-    ${Fornitura.tri() ? `<p class="descr">Hai la fornitura trifase: per wallbox, pompa di calore o piano a induzione a 400 V apri il circuito e scegli «Trifase».</p>` : ""}
+    ${Fornitura.tri() ? `<p class="descr">Hai la fornitura trifase: per wallbox, pompa di calore o piano a induzione a 400 V apri il circuito e scegli «Trifase». Per un motore scegli anche la potenza.</p>` : ""}
     <div class="riquadro">${st.circuiti.length ? st.circuiti.map((c, i) => { const pr = problemaCircuito(c); return `<button class="voce voce-bottone" data-i="${i}"><div class="testo">${esc(c.descrizione)}
-      <small>${esc(c.id)} · ${c.tri && Fornitura.tri() ? "trifase · " : ""}${num(c.In_A)} A tipo ${esc(c.tipo || "A")} · cavi ${esc(c.sez_d)}${c.sez_r !== c.sez_d ? "/" + esc(c.sez_r) : ""} mm² · ${uso(c.id)} punti</small>
+      <small>${esc(c.id)} · ${c.tri && Fornitura.tri() ? (c.mot ? `motore ${num(c.mot.kw, 2)} kW · ` : "trifase · ") : ""}${num(c.In_A)} A tipo ${esc(c.tipo || "A")} · cavi ${esc(c.sez_d)}${c.sez_r !== c.sez_d ? "/" + esc(c.sez_r) : ""} mm² · ${uso(c.id)} punti</small>
       ${pr ? `<small style="color:var(--rosso)">⚠ ${esc(pr)}</small>` : ""}</div><span class="qta">›</span></button>`; }).join("")
       : `<div class="voce"><div class="testo"><small>Nessun circuito: li creo io al calcolo.</small></div></div>`}</div>
     <div class="azioni"><button class="bottone" id="ci-nuovo">＋ Nuovo circuito</button><button class="bottone primario" onclick="chiudiFoglio()">Fatto</button></div>`, {
@@ -1286,7 +1294,10 @@ function modificaCircuito(i) {
   foglio(`<h3>${nuovo ? "Nuovo circuito" : esc(c.id)}</h3>
     ${nuovo ? `<p class="descr">Scegli un circuito pronto o scrivi il tuo:</p><div class="gruppo-scelte">${pronti.map((r, j) => `<button class="scelta" data-p="${j}">${esc(r[0])}</button>`).join("")}</div>` : ""}
     <div class="campo"><label>Nome</label><input type="text" id="ci-d" value="${esc(c.descrizione)}" placeholder="es. Prese garage"></div>
-    ${tri ? `<p class="descr">Tipo di linea</p><div class="segmenti" id="ci-tri"><button data-v="">Monofase 230 V</button><button data-v="1">Trifase 400 V</button></div><p class="descr" style="font-size:13px" id="ci-tri-nota"></p>` : ""}
+    ${tri ? `<p class="descr">Tipo di linea</p><div class="segmenti" id="ci-tri"><button data-v="">Monofase 230 V</button><button data-v="1">Trifase 400 V</button></div><p class="descr" style="font-size:13px" id="ci-tri-nota"></p>
+    <div class="campo" id="ci-mot-c"><label>Motore</label>${sel("ci-mot", ["", ...Object.keys(MOTORI_A).map(Number).sort((a, b) => a - b)], (c.mot || {}).kw || "", x => x ? num(x, 2) + " kW" : "No")}</div>
+    <div class="campo" id="ci-inv-c"><label>Ha un inverter (variatore)</label>${sel("ci-inv", ["", "1"], (c.mot || {}).inv ? "1" : "", x => x ? "Sì" : "No")}</div>
+    <p class="descr" style="font-size:13px" id="ci-mot-nota"></p>` : ""}
     <div class="campo"><label>Protezione (A)</label>${sel("ci-in", IN_C, c.In_A, x => x + " A")}</div>
     <div class="campo"><label>Differenziale tipo</label>${sel("ci-t", ["A", "F", "AC", "B"], c.tipo || "A")}</div>
     <div class="campo"><label>Cavo dal quadro (mm²)</label>${sel("ci-sd", SEZ_C, c.sez_d)}</div>
@@ -1305,16 +1316,24 @@ function modificaCircuito(i) {
         if (!tri) return;
         el.querySelectorAll("#ci-tri button").forEach(b => b.classList.toggle("attivo", !!b.dataset.v === !!c.tri));
         $("#ci-tri-nota").textContent = c.tri ? "Cinque fili: L1, L2, L3, neutro e terra. Correnti per ogni fase. Solo per apparecchi trifase: controlla la scheda." : "Tre fili: una fase, neutro e terra.";
+        $("#ci-mot-c").style.display = c.tri ? "" : "none"; $("#ci-inv-c").style.display = c.mot ? "" : "none";
+        $("#ci-mot-nota").textContent = c.mot ? `Salvamotore ${Officina.campo(Officina.taratura(c.Ib))} A. La corrente è quella tipica di un motore da ${num(c.mot.kw, 2)} kW: se la targa dice altro, scrivila in «Carico previsto».` : "";
       };
       el.querySelectorAll("#ci-tri button").forEach(b => b.onclick = () => {
         leggi(); Fornitura.linea(c, !!b.dataset.v); segnaLinea();
         $("#ci-in").value = c.In_A; $("#ci-ib").value = c.Ib; leggi();
+      });
+      for (const id of ["#ci-mot", "#ci-inv"]) if ($(id)) $(id).addEventListener("change", () => {
+        leggi(); Officina.motore(c, +$("#ci-mot").value, !!$("#ci-inv").value); segnaLinea();
+        for (const [k, v] of [["in", c.In_A], ["ib", c.Ib], ["t", c.tipo], ["sd", c.sez_d], ["sr", c.sez_r]]) $("#ci-" + k).value = v;
+        leggi();
       });
       segnaLinea();
       el.querySelectorAll("select, input").forEach(x => x.onchange = leggi);
       leggi();
       el.querySelectorAll("[data-p]").forEach(b => b.onclick = () => {
         const r = pronti[+b.dataset.p], t3 = CIRC_PRONTI3.includes(r);
+        delete c.mot; if (tri) { $("#ci-mot").value = ""; $("#ci-inv").value = ""; }
         if (t3) { c.tri = true; delete c.mono; } else { delete c.tri; delete c.mono; }
         segnaLinea();
         $("#ci-d").value = T(r[0]); $("#ci-in").value = r[1]; $("#ci-t").value = r[2]; $("#ci-sd").value = r[3]; $("#ci-sr").value = r[4]; $("#ci-ib").value = r[5];

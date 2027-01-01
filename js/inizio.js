@@ -66,7 +66,7 @@ const Mancanti = {
       agg(x.r.nome, "luce", x.manca.luci); agg(x.r.nome, "presa TV", x.manca.tv);
     }
     const mq = CEI.mq(st), liv = Dotazioni.livello(st), n = (...t) => st.punti.filter(p => t.includes(p.tipo)).length;
-    if (mq) {
+    if (mq && !Officina.lavoro(st)) {
       agg("", "luce di emergenza", (mq > 100 ? 2 : 1) + (liv > 1 ? 1 : 0) - n("EM"));
       const tv = out.filter(o => o.cosa === "presa TV").reduce((s, o) => s + o.n, 0);
       agg("", "presa di rete", (mq <= 50 ? 1 : mq <= 100 ? 2 : liv === 3 ? 4 : 3) - n("MM", "LAN") - tv);

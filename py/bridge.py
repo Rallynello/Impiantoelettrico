@@ -195,7 +195,8 @@ def scrivi(st_json, piantina=None):
                                           mont={k: st[k] for k in STD_MONT if st.get(k)}))
         meta["tipi_stanza"] = json.dumps({r["nome"]: r["classe"] for r in st.get("locali", []) if r.get("classe")})
         meta["trifase"] = json.dumps(dict(fornitura=st.get("fornitura") or "mono",
-                                          circuiti={c["id"]: c.get("mono") for c in st.get("circuiti", []) if c.get("tri")}))
+                                          circuiti={c["id"]: c.get("mono") for c in st.get("circuiti", []) if c.get("tri")},
+                                          motori={c["id"]: c["mot"] for c in st.get("circuiti", []) if c.get("tri") and c.get("mot")}))
         if st.get("quadro"):
             meta["quadro_app"] = json.dumps(st["quadro"])
         con.executemany("INSERT OR REPLACE INTO meta VALUES (?,?)", list(meta.items()))
@@ -265,6 +266,8 @@ def leggi(folder):
                 c["tri"] = True
                 if tri["circuiti"][c["id"]]:
                     c["mono"] = tri["circuiti"][c["id"]]
+                if (tri.get("motori") or {}).get(c["id"]):
+                    c["mot"] = tri["motori"][c["id"]]
     finally:
         con.close()
     return json.dumps(st)

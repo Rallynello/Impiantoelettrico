@@ -37,6 +37,7 @@ const Dotazioni = {
     return null;
   },
   righe(st) {
+    if (Officina.lavoro(st)) return [];   // le dotazioni minime valgono per le case
     return st.locali.map(r => {
       const q = this.richieste(st, r);
       if (q === "escludi") return null;
@@ -97,6 +98,7 @@ const SPIEGA = [
   [/3 kW/, "Con 3 kW non si possono usare insieme piano a induzione e forno. Il distacco carichi spegne da solo quello meno importante."],
   [/Componenti e fornitura/, "Con la trifase generale e scaricatore devono lavorare su tre fasi e neutro insieme, quindi sono a 4 poli. Con la monofase ne bastano 2.", "Scegli la fornitura giusta nel quadro, poi fai mettere all'app i componenti adatti."],
   [/linee trifase|Linee trifase/, "Una linea trifase porta 400 V: la sua protezione deve staccare insieme le tre fasi e il neutro, e sulla stessa linea non si collegano prese o luci a 230 V.", "Usa una protezione a 4 poli e lascia sulla linea solo apparecchi trifase."],
+  [/Sezionatore e potenza/, "Il sezionatore deve reggere tutta la corrente della fornitura, altrimenti si scalda.", "Scegli un sezionatore più grande."],
   [/Fasi equilibrate/, "Se quasi tutti i circuiti stanno sulla stessa fase, quella si sovraccarica mentre le altre restano scariche.", "Fai dividere i circuiti all'app, oppure cambia la fase toccando l'interruttore nel quadro."],
   [/Generale/, "Il generale va scelto in base alla potenza del contatore e non può essere più piccolo di uno dei circuiti a valle."],
   [/riserva|troppo piccolo/, "La norma chiede quadri più grandi del 30 % rispetto ai moduli installati (minimo 2 posti liberi) per aggiungere linee in futuro."],
@@ -169,14 +171,14 @@ const Norme = {
   dalVivo(st) {
     const out = [], add = (regola, ogg, det, extra = {}) => out.push({ esito: "ATTENZIONE", regola, ogg, det, ...extra });
     for (const x of Dotazioni.righe(st)) if (!x.ok) add("Dotazione minima della stanza", x.r.nome, Dotazioni.testoManca(x), { stanza: x.r.nome, manca: x.manca });
-    const liv = Dotazioni.livello(st), mq = st.locali.filter(r => !["esterno", "box", "escludi"].includes(Dotazioni.classe(r))).reduce((s, r) => s + Dotazioni.area(r), 0);
+    const liv = Dotazioni.livello(st), mq = st.locali.filter(r => !["esterno", "box", "escludi"].includes(Dotazioni.classe(r))).reduce((s, r) => s + Dotazioni.area(r), 0), casa = !Officina.lavoro(st);
     const usati = st.circuiti.filter(c => st.punti.some(p => p.circuito === c.id));
     const pesanti = p => p.tipo === "IND" || ["AC", "CAL"].includes(p.tipo) || /wallbox|ricarica auto|boiler|scaldabagno/i.test(inItaliano(p.descrizione));
     const dedicati = usati.filter(c => st.punti.filter(p => p.circuito === c.id && p.tipo !== "PU").every(pesanti));
     const min = CIRCUITI_MIN.find(([lim]) => mq <= lim)[1][liv - 1], n = usati.length - dedicati.length;
-    if (mq && usati.length && n < min) add("Numero di circuiti", `${num(mq)} m²`, `Ce ne sono ${n} (senza le linee dedicate), al livello ${liv} ne servono almeno ${min}.`, { azioni: [["Apri i circuiti", () => { vaiEditor(); circuiti(); }]] });
+    if (casa && mq && usati.length && n < min) add("Numero di circuiti", `${num(mq)} m²`, `Ce ne sono ${n} (senza le linee dedicate), al livello ${liv} ne servono almeno ${min}.`, { azioni: [["Apri i circuiti", () => { vaiEditor(); circuiti(); }]] });
     const em = st.punti.filter(p => p.tipo === "EM").length, emMin = (mq > 100 ? 2 : 1) + (liv > 1 ? 1 : 0);
-    if (mq && em < emMin) add("Luce di emergenza", `${em} su ${emMin}`, `Al livello ${liv} ${emMin === 1 ? "serve almeno 1 punto" : `servono almeno ${emMin} punti`}.`, { azioni: [["Mettila sulla piantina", () => { vaiEditor(); scegliStrumento("EM"); }]] });
+    if (casa && mq && em < emMin) add("Luce di emergenza", `${em} su ${emMin}`, `Al livello ${liv} ${emMin === 1 ? "serve almeno 1 punto" : `servono almeno ${emMin} punti`}.`, { azioni: [["Mettila sulla piantina", () => { vaiEditor(); scegliStrumento("EM"); }]] });
     for (const p of st.punti) if (["P", "PD", "LC", "MM", "LAN"].includes(p.tipo) && p.contenitore !== "PAV" && p.z < 0.175) add("Altezza delle prese", p.id, `È a ${Math.round(p.z * 100)} cm dal pavimento.`, { punto: p.id, azioni: [["Portala a 30 cm", () => { App.editor.cambia(() => { p.z = 0.3; }); toast(`${p.id} ora è a 30 cm`); mostraRisultati(); }]] });
     for (const v of Aperture.verifiche(st)) add(v.regola, v.ogg, v.det, v.extra);
     for (const p of st.punti) if ((p.tipo === "IND" || /wallbox|ricarica auto|boiler|scaldabagno/i.test(inItaliano(p.descrizione))) && p.circuito && st.punti.some(q => q !== p && q.circuito === p.circuito && q.tipo !== "PU"))

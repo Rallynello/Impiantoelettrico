@@ -4,7 +4,7 @@ const EMOJI_DESCR = [
   [/forno/i, "♨️"], [/lavastoviglie/i, "🍽️"], [/frigo|congelatore/i, "🧊"], [/lavatrice/i, "🧺"], [/asciugatrice/i, "💨"],
   [/boiler|scaldabagno/i, "🚿"], [/wallbox|ricarica/i, "🚗"], [/cancello|basculante/i, "🚧"], [/irrigaz/i, "💧"],
   [/pompa sommersa|pozzo|autoclave/i, "💦"], [/cappa/i, "🌫️"], [/scaldasalviette/i, "♨️"], [/VMC|ventil/i, "🌀"],
-  [/termostato/i, "🌡️"], [/gas/i, "⚠️"],
+  [/termostato/i, "🌡️"], [/gas/i, "⚠️"], [/motore|compressore|tornio|saldatrice/i, "⚙️"],
 ];
 const Icone = {
   emoji(tipo, descr) {

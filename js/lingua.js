@@ -49,6 +49,7 @@ const Lingua = {
         }
         return null;
       };
+      if (/^C\d+: .*; C\d+: /.test(x)) return x.split(/; (?=C\d+: )/).map(p => this.t(p, prof + 1)).join("; ");   // elenco di circuiti: una frase per ognuno
       const lungo = modello(false);
       if (lungo !== null) return lungo;
       const simbolo = /^([^A-Za-zÀ-ú0-9«"'(]+)([\s\S]+)$/.exec(x);   // «⚡ Quadro elettrico», «✓ Pronta»

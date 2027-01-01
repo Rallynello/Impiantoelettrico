@@ -50,13 +50,15 @@ const CAT_FR = {
   TV: ["Presa TV", 1, "Rete, TV e telefono"], TV_SAT: ["Presa TV + SAT", 1, "Rete, TV e telefono"], HDMI: ["Presa HDMI", 1, "Rete, TV e telefono"],
   INT2P: ["Interruttore bipolare 16A", 1, "Comandi e protezioni"], INT_SPIA: ["Interruttore bipolare con spia (boiler, forno)", 1, "Comandi e protezioni"],
   MT_FRUTTO: ["Magnetotermico da frutto", 2, "Comandi e protezioni"],
+  CEE5_16: ["Presa industriale 400 V 16 A (3P+N+T)", 3, "Prese industriali"], CEE5_32: ["Presa industriale 400 V 32 A (3P+N+T)", 3, "Prese industriali"],
+  CEE3_16: ["Presa industriale 230 V 16 A (2P+T)", 3, "Prese industriali"], CEE3_32: ["Presa industriale 230 V 32 A (2P+T)", 3, "Prese industriali"],
   USCITA: ["Uscita cavo (apparecchio fisso)", 1, "Altro"], SUON: ["Pulsante campanello", 1, "Altro"], RONZ: ["Ronzatore / suoneria", 1, "Altro"],
   EMERG: ["Lampada di emergenza estraibile", 3, "Altro"], LUCE_NOTTE: ["Luce notturna LED", 1, "Altro"],
   TERMOST_G: ["Termostato / cronotermostato", 3, "Altro"], TERMOST: ["Termostato Airzone", 0, "Altro"],
   RIVEL_GAS: ["Rivelatore gas / CO", 3, "Altro"], COPRI: ["Copriforo", 1, "Altro"],
 };
 const CONT_SCELTE = [["503", "503 · 3 moduli"], ["504", "504 · 4 moduli"], ["506", "506 · 6 moduli"], ["507", "507 · 7 moduli"],
-  ["IP55", "Stagna IP55 (esterno, bagno)"], ["PAV", "Torretta a pavimento"], ["503N", "503 senza placca"], ["TONDA", "Tonda (uscita cavo)"]];
+  ["IP55", "Stagna IP55 (esterno, bagno)"], ["CEE", "Presa industriale da parete"], ["PAV", "Torretta a pavimento"], ["503N", "503 senza placca"], ["TONDA", "Tonda (uscita cavo)"]];
 function contenitoreModuli(frutti) {
   const m = (frutti || []).reduce((s, f) => s + ((CAT_FR[f.c] || [0, 1])[1]), 0);
   return m <= 3 ? "503" : m === 4 ? "504" : m <= 6 ? "506" : "507";
@@ -963,7 +965,7 @@ class Editor {
     }
     if (!TIPI[t]) return;
     let p;
-    this.cambia(() => { p = Logica.nuovoPunto(this.st, t, wx, wy, this.opzStrumento); });
+    this.cambia(() => { p = Logica.nuovoPunto(this.st, t, wx, wy, this.opzStrumento); if (this.opzStrumento.linea) Officina.nuova(this.st, p, this.opzStrumento.linea); });
     this.sel = { t: "p", id: p.id };
     if (t === "PU") { this.iniziaCollega(p.id, 0, 0); }
     this.cb.puntoAggiunto(p);

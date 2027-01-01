@@ -18,6 +18,12 @@ const FONTI = {
   cc: ["CEI 0-21, art. 5.1.3 (testo consolidato sul sito CEI)", "https://static.ceinorme.it/strumenti-online/doc/0-21consolidata.pdf"],
   ev: ["ANIE, differenziali per la ricarica in modo 3 (luglio 2023)", "https://anie.it/wp-content/uploads/2025/06/cd-211-luglio-2023-dispositivo-di-rilevamento-della-corrente-continua-residua-rdc-dd-utilizzato-per-la-ricarica-in-modo-3-dei-veicoli-elettrici.pdf"],
   ev2: ["ANIE, stazioni di ricarica in modo 3 (settembre 2023)", "https://anie.it/wp-content/uploads/2025/06/cv-010-settembre-2023-stazioni-di-ricarica-in-corrente-alternata-per-veicoli-elettrici-in-modo-3.pdf"],
+  abb7: ["ABB, Quaderno tecnico 7: il motore asincrono trifase", "https://library.e.abb.com/public/3baadd9082d84787a3e32e921614ea44/1SDC007106G0901.pdf"],
+  tipoB: ["Hager, differenziali di tipo B", "https://hager.com/it/chi-siamo/news/interruttori-differenziali-puri-b"],
+  d81: ["D.Lgs. 81/2008, allegato V", "https://tussl.it/allegati/allegato-v"],
+  d462: ["DPR 462/2001", "https://www.bosettiegatti.eu/info/norme/statali/2001_0462.htm"],
+  marci: ["Certifico, ambienti a maggior rischio in caso di incendio (CEI 64-8:2024)", "https://certifico.com/id/5442"],
+  q2351: ["Progetto CEI 3568, guida ai quadri elettrici (inchiesta pubblica)", "https://static.ceinorme.it/inchieste-pubbliche/doc/PRJ-CEI%203568.pdf"],
   dm37: ["DM 37/2008, art. 5", "https://www.tb.camcom.gov.it/uploads/CCIAA/normative-/DM37_2008.pdf"],
 };
 /* articolo e fonte delle verifiche già presenti (calcolo e quadro); [] = soglia ripresa dal programma per PC, non ritrovata in una fonte consultabile */
@@ -26,7 +32,7 @@ const RIF = [
   [/caduta di tensione/, "525", ["portate"]], [/PE >=/, "543.1", ["terra2"]], [/interno tubo/, "37.2", ["p3"]],
   [/prese 16 A protette/, "433", ["sovr"]], [/Dotazione minima/, "37, tabella A", ["tabA", "p3"]], [/Numero di circuiti/, "37, tabella A", ["hager", "tabA"]],
   [/Luce di emergenza/, "37, tabella A", ["tabA"]], [/Almeno 2 salvavita/, "37.4.1", ["p3", "hager"]], [/riserva|troppo piccolo/, "37.4.1", ["p3"]],
-  [/Fasi equilibrate|Componenti e fornitura|[Ll]inee trifase/, "", []],
+  [/Fasi equilibrate|Componenti e fornitura|[Ll]inee trifase|Sezionatore e potenza/, "", []],
   [/Scaricatore/, "37, tabella A (note 15 e 16)", ["p3", "hager"]], [/Differenziale a monte/, "411.3.3 e 411.3.4", ["p4"]],
   [/tipo F/, "37.4.1", ["p3"]], [/tipo B/, "722", ["ev"]], [/Generale sotto/, "37.2", ["p3", "hager"]], [/Generale non selettivo/, "37.4.1", ["p3"]],
   [/sezione minima/, "524.1", []], [/neutro con la stessa/, "524.2", []], [/tubi separati/, "528.1", []], [/blu solo neutro/, "514.3", []],
@@ -91,20 +97,21 @@ const CEI = {
   metti(tipo, stanza) { vaiA("r", stanza); chiudiFoglio(); scegliStrumento(tipo); },
 
   /* ---- corrente di cortocircuito al quadro: rete convenzionale più il montante. Fase-neutro 6 kA cosφ 0,7; tra le tre fasi
-     (tre = true, forniture trifase fino a 33 kW) 10 kA cosφ 0,5, con un solo filo di montante per fase ---- */
+     (tre = true) 10 kA cosφ 0,5 fino a 33 kW e 15 kA cosφ 0,3 oltre, con un solo filo di montante per fase ---- */
+  oltre33: st => +(st.quadro || {}).kw > 33,
   icc(st, tre = false) {
-    const L = this.num(st.mont_l_monte), S = mmq(st.mont_sez || "10"), [I, c] = tre ? [10000, 0.5] : [6000, 0.7], z = 230 / I, r = z * c, x = z * Math.sqrt(1 - c * c);
+    const L = this.num(st.mont_l_monte), S = mmq(st.mont_sez || "10"), [I, c] = tre ? (this.oltre33(st) ? [15000, 0.3] : [10000, 0.5]) : [6000, 0.7], z = 230 / I, r = z * c, x = z * Math.sqrt(1 - c * c);
     return 230 / Math.hypot(r + (L ? (tre ? 1 : 2) * 0.018 * L / S : 0), x);   // reattanza del montante trascurata: risultato prudente
   },
   protezioni(st, q, add) {
     const d = this.d(st), L = this.num(st.mont_l_monte), tri = Fornitura.tri(st), quattro = tri && q.comp.some(x => is4Q(x) && (isProtQ(x) || ["GEN", "GEN_DIFF"].includes(baseQ(x))));
     const come = L ? `con ${num(L)} m di montante da ${st.mont_sez || "10"} mm²` : "senza contare il montante, di cui non conosco la lunghezza";
     for (const tre of quattro ? [false, true] : [false]) {
-      const icc = this.icc(st, tre), kA = num(icc / 1000, 1), icn = this.num(tre ? d.icn4 : d.icn), nome = tre ? "Potere di interruzione a 4 poli" : "Potere di interruzione degli interruttori", rete = tre ? 10 : 6;
+      const icc = this.icc(st, tre), kA = num(icc / 1000, 1), icn = this.num(tre ? d.icn4 : d.icn), nome = tre ? "Potere di interruzione a 4 poli" : "Potere di interruzione degli interruttori", rete = tre ? (this.oltre33(st) ? 15 : 10) : 6;
       if (!icn) add("VERIFICA", nome, "Quadro", `Al quadro può arrivare un cortocircuito di circa ${kA} kA (${come}). Leggi il valore scritto sugli interruttori (4500${tre ? ", 6000 o 10000" : " o 6000"}) e inseriscilo.`, { ...this.R.icn, dati: true });
       else if (icn * 1000 >= icc) add("OK", nome, "Quadro", `${num(icn, 1)} kA, e al quadro arrivano circa ${kA} kA (${come}).`, this.R.icn);
       else if (!L) add("VERIFICA", nome, "Quadro", `Gli interruttori interrompono ${num(icn, 1)} kA e al contatore si considerano ${rete} kA. Inserisci la lunghezza del cavo dal contatore: più è lungo, più la corrente scende.`, { ...this.R.icn, dati: true });
-      else add("NO", nome, "Quadro", `Gli interruttori interrompono ${num(icn, 1)} kA, ma al quadro possono arrivarne circa ${kA} (${come}). Servono da ${icc > 6000 ? 10 : 6} kA, oppure una protezione a monte coordinata secondo le tabelle del costruttore.`, { ...this.R.icn, dati: true });
+      else add("NO", nome, "Quadro", `Gli interruttori interrompono ${num(icn, 1)} kA, ma al quadro possono arrivarne circa ${kA} (${come}). Servono da ${icc > 10000 ? 15 : icc > 6000 ? 10 : 6} kA, oppure una protezione a monte coordinata secondo le tabelle del costruttore.`, { ...this.R.icn, dati: true });
       const sez = [...new Set(st.circuiti.filter(c => !!(tri && c.tri) === tre).flatMap(c => [c.sez_d, c.sez_r]).filter(Boolean).map(mmq))].sort((a, b) => a - b)[0];
       if (sez) add("VERIFICA", "Energia passante nel cortocircuito", tre ? `${num(sez, 1)} mm², linee trifase` : `${num(sez, 1)} mm²`, `Il cavo più sottile sopporta ${num((K_PVC * sez) ** 2)} A²s. Sulla scheda dell'interruttore l'energia passante (I²t) a ${kA} kA deve essere più bassa.`, { ...this.R.i2t, conferma: `i2t ${sez} ${kA} ${q.marca || ""}` });
     }
@@ -116,7 +123,7 @@ const CEI = {
     const d = this.d(st), lt = Collaudo.limiteTerra(), re = this.num((App.rec.collaudo || {}).re), lim = `Limite ${lt.reMax} Ω: 50 V diviso ${num(lt.idn * 1000)} mA.`;
     if (!re) add("VERIFICA", "Resistenza di terra", "Impianto di terra", `Non è ancora misurata. ${lim}`, { ...this.R.re, dati: true });
     else add(re <= lt.reMax ? "OK" : "NO", "Resistenza di terra", "Impianto di terra", `Misurati ${num(re, 1)} Ω. ${lim}`, { ...this.R.re, dati: re > lt.reMax });
-    const ct = this.num(d.ct), eqp = this.num(d.eqp), pe = mmq(st.mont_sez || "10"), min = pe <= 10 ? 6 : 10;
+    const ct = this.num(d.ct), eqp = this.num(d.eqp), pe = mmq(st.mont_sez || "10"), min = pe <= 10 ? 6 : pe <= 16 ? 10 : pe <= 25 ? 16 : 25;
     if (!ct) add("VERIFICA", "Conduttore di terra", "Impianto di terra", "Manca la sezione del cavo che va dal quadro al dispersore.", { ...this.R.ct, dati: true });
     else add(ct >= 16 ? "OK" : "ATTENZIONE", "Conduttore di terra", "Impianto di terra", ct >= 16 ? `${num(ct)} mm²` : `È da ${num(ct)} mm². Sotto 16 mm² va bene solo se è protetto da urti e corrosione e non è più sottile della terra del montante.`, { ...this.R.ct, dati: ct < 16 });
     if (!eqp) add("VERIFICA", "Collegamento equipotenziale principale", "Impianto di terra", `Acqua, gas e riscaldamento, se entrano con tubi metallici, vanno collegati alla terra con almeno ${min} mm².`, { ...this.R.eqp, dati: true });
@@ -125,7 +132,7 @@ const CEI = {
   },
   dotazioni(st, q, add) {
     const mq = this.mq(st), liv = Dotazioni.livello(st), n = t => st.punti.filter(p => t.includes(p.tipo)).length;
-    if (!mq) return;
+    if (!mq || Officina.lavoro(st)) return;
     const reti = n(["MM", "LAN"]), rMin = mq <= 50 ? 1 : mq <= 100 ? 2 : liv === 3 ? 4 : 3;
     add(reti >= rMin ? "OK" : "ATTENZIONE", "Prese di rete e telefono", `${num(mq)} m²`, `Ce ne sono ${reti}, il minimo è ${rMin}.`, { ...this.R.rete, azioni: [["＋ Presa di rete", () => { vaiEditor(); scegliStrumento("LAN"); }]] });
     const cit = n(["VCI"]) && n(["CAMP"]);
@@ -144,7 +151,7 @@ const CEI = {
     for (const p of st.punti) if (cl[p.locale] === "esterno" || /estern/i.test(inItaliano(p.descrizione))) {
       const nome = p.descrizione || (TIPI[p.tipo] || [""])[0];
       if (AUTO.test(inItaliano(p.descrizione))) continue;   // ha la sua voce più sotto
-      if (["P", "PD", "AUX", "PU", "LC"].includes(p.tipo) && p.contenitore !== "IP55") add("ATTENZIONE", "All'esterno: protezione dall'acqua", p.id, `${nome}: sul progetto non c'è una scatola stagna.`, { ...this.R.ip, punto: p.id,
+      if (["P", "PD", "AUX", "PU", "LC"].includes(p.tipo) && !["IP55", "CEE"].includes(p.contenitore)) add("ATTENZIONE", "All'esterno: protezione dall'acqua", p.id, `${nome}: sul progetto non c'è una scatola stagna.`, { ...this.R.ip, punto: p.id,
         azioni: [["Metti la scatola IP55", () => { App.editor.cambia(() => { p.contenitore = "IP55"; p.cont_fisso = true; }); toast(`${p.id} ora è in scatola IP55`); mostraRisultati(true); }]] });
       else if (["L", "LED", "EM", "CAM", "CAMP", "PRS"].includes(p.tipo)) add("VERIFICA", "All'esterno: protezione dall'acqua", p.id, `${nome}: controlla sulla scheda che sia per uso esterno e abbia il grado IP giusto per quella posizione.`, { ...this.R.ip, punto: p.id, conferma: "ip " + p.id });
     }
@@ -158,12 +165,12 @@ const CEI = {
     for (const [k, t, art] of ALTRI_IMPIANTI) if ((d.altri || []).includes(k))
       add("VERIFICA", "Parte che l'app non sa verificare", t, `Ha regole sue nella sezione ${art} della norma. Falla controllare a un progettista.`, { art, fonte: ["p7"], conferma: "altro " + k, cosa: "Per questi impianti l'app non ha le regole: qui segnala solo che servono verifiche in più." });
     const kw = +Quadro.attuale().kw || 3, mq = this.mq(st);
-    if (kw > 6 || mq > 400) add("ATTENZIONE", "Progetto di un professionista", "Casa", `${kw > 6 ? `Con ${num(kw)} kW` : `Con ${num(mq)} m²`} il progetto deve essere firmato da un professionista iscritto all'albo.`, this.R.dm);
+    if (!Officina.lavoro(st) && (kw > 6 || mq > 400)) add("ATTENZIONE", "Progetto di un professionista", "Casa", `${kw > 6 ? `Con ${num(kw)} kW` : `Con ${num(mq)} m²`} il progetto deve essere firmato da un professionista iscritto all'albo.`, this.R.dm);
   },
   R: {
     bagno: { art: "701", fonte: ["bagni", "p7"], cosa: "Acqua e corrente insieme sono pericolose. Attorno a vasca e doccia ci sono zone, alte fino a 2,25 m. La zona 1 è sopra la vasca o il piatto, la zona 2 arriva a 60 cm dal bordo. Senza piatto doccia la zona 1 arriva a 1,20 m dal soffione.",
       come: "Sposta prese e interruttori fuori dalle zone. L'app misura in linea d'aria sulla piantina e non conta pareti o box doccia fissi, che possono ridurre le zone." },
-    icn: { art: "434.3 e CEI 0-21 5.1.3", fonte: ["cc", "sovr"], cosa: "In un cortocircuito la corrente è enorme. L'interruttore deve riuscire a interromperla senza rompersi. Al contatore si considerano 6 kA tra fase e neutro, e 10 kA tra le tre fasi con una fornitura trifase fino a 33 kW; poi il cavo la riduce.", come: "Usa interruttori con un valore più alto, oppure verifica il coordinamento con l'interruttore a monte." },
+    icn: { art: "434.3 e CEI 0-21 5.1.3", fonte: ["cc", "sovr"], cosa: "In un cortocircuito la corrente è enorme. L'interruttore deve riuscire a interromperla senza rompersi. Al contatore si considerano 6 kA tra fase e neutro, e 10 kA tra le tre fasi con una fornitura trifase (15 kA oltre 33 kW); poi il cavo la riduce.", come: "Usa interruttori con un valore più alto, oppure verifica il coordinamento con l'interruttore a monte." },
     i2t: { art: "434.3", fonte: ["sovr"], cosa: "Prima che l'interruttore scatti, il cavo si scalda. L'energia che lascia passare deve restare sotto quella che l'isolante sopporta: K²S², con K = 115 per il PVC.", come: "Cerca il grafico «energia specifica passante» sulla scheda dell'interruttore. Se il valore è troppo alto, aumenta la sezione o cambia interruttore." },
     re: { art: "413.1.4", fonte: ["terra"], cosa: "Con il contatore in bassa tensione la terra di casa lavora insieme al differenziale: resistenza per corrente di scatto non deve superare 50 V.", come: "Aggiungi un dispersore, oppure usa differenziali più sensibili." },
     ct: { art: "542.3", fonte: ["terra", "terra2"], cosa: "È il cavo che collega il quadro o il nodo di terra al dispersore. Isolato e senza protezione meccanica deve essere almeno 16 mm² in rame.", come: "Sostituiscilo con uno da 16 mm² o più." },
@@ -181,7 +188,7 @@ const CEI = {
       if (v.conferma && ok[v.conferma]) { v.esito = "OK"; v.fatta = ok[v.conferma]; v.det = `Controllato da te il ${v.fatta}.`; }
       out.push(v);
     };
-    this.bagni(st, add); this.protezioni(st, q, add); this.terra(st, add); this.dotazioni(st, q, add); this.ambienti(st, add);
+    this.bagni(st, add); this.protezioni(st, q, add); this.terra(st, add); this.dotazioni(st, q, add); this.ambienti(st, add); Officina.verifiche(st, q, add);
     return out;
   },
   /* articolo e fonte di una voce qualsiasi */
@@ -192,7 +199,7 @@ const CEI = {
   },
   rifHTML(v) {
     const { art, fonte } = this.rif(v);
-    return `<div class="fonte">${art ? `<b>${/DM|CEI/.test(art) ? "" : "CEI 64-8, "}${esc(art)}</b><br>` : ""}${fonte.length ? fonte.map(k => `<a href="${esc(FONTI[k][1])}" target="_blank" rel="noopener noreferrer">${esc(FONTI[k][0])} ›</a>`).join("<br>")
+    return `<div class="fonte">${art ? `<b>${/DM|CEI|DPR|D\.Lgs/.test(art) ? "" : "CEI 64-8, "}${esc(art)}</b><br>` : ""}${fonte.length ? fonte.map(k => `<a href="${esc(FONTI[k][1])}" target="_blank" rel="noopener noreferrer">${esc(FONTI[k][0])} ›</a>`).join("<br>")
       : "⚠ Regola di buona tecnica o soglia <b>da verificare</b>: non l'ho ritrovata in una fonte pubblica affidabile."}</div>`;
   },
   /* dati che il disegno non può dire */
@@ -201,13 +208,13 @@ const CEI = {
     foglio(`<h3>Dati per la verifica CEI</h3><p class="descr">Lascia vuoto quello che non sai: resta «da verificare».</p>
       <div class="riquadro"><h4>Dal contatore al quadro</h4>
         <div class="campo"><label>Lunghezza del cavo (m)</label><input id="cd-l" inputmode="decimal" placeholder="es. 15" value="${esc(st.mont_l_monte ?? "")}"></div>
-        <div class="campo"><label>Sezione del cavo</label>${sel("cd-s", [["6", "6 mm²"], ["10", "10 mm²"], ["16", "16 mm²"]], st.mont_sez || "10")}</div>
+        <div class="campo"><label>Sezione del cavo</label>${sel("cd-s", [["6", "6 mm²"], ["10", "10 mm²"], ["16", "16 mm²"], ...(Fornitura.tri(st) ? [["25", "25 mm²"], ["35", "35 mm²"]] : [])], st.mont_sez || "10")}</div>
         <div class="campo"><label>Scritto sugli interruttori</label>${sel("cd-icn", [["", "Non lo so"], ["4.5", "4500 (4,5 kA)"], ["6", "6000 (6 kA)"], ["10", "10000 (10 kA)"]], d.icn)}</div>
-        ${Fornitura.tri(st) ? `<div class="campo"><label>Scritto su quelli a 4 poli</label>${sel("cd-icn4", [["", "Non lo so"], ["4.5", "4500 (4,5 kA)"], ["6", "6000 (6 kA)"], ["10", "10000 (10 kA)"]], d.icn4)}</div>` : ""}</div>
+        ${Fornitura.tri(st) ? `<div class="campo"><label>Scritto su quelli a 4 poli</label>${sel("cd-icn4", [["", "Non lo so"], ["4.5", "4500 (4,5 kA)"], ["6", "6000 (6 kA)"], ["10", "10000 (10 kA)"], ["15", "15000 (15 kA)"], ["25", "25000 (25 kA)"]], d.icn4)}</div>` : ""}</div>
       <div class="riquadro"><h4>Impianto di terra</h4>
         <div class="campo"><label>Resistenza misurata (Ω)</label><input id="cd-re" inputmode="decimal" placeholder="es. 35" value="${esc((App.rec.collaudo || {}).re || "")}"></div>
         <div class="campo"><label>Cavo verso il dispersore</label>${sel("cd-ct", [["", "Non lo so"], ...[6, 10, 16, 25, 35, 50].map(v => [String(v), `${v} mm²`])], d.ct)}</div>
-        <div class="campo"><label>Cavo ai tubi metallici</label>${sel("cd-eqp", [["", "Non lo so"], ["0.01", "Nessun tubo metallico"], ...[2.5, 4, 6, 10, 16].map(v => [String(v), `${num(v, 1)} mm²`])], d.eqp)}</div></div>
+        <div class="campo"><label>Cavo ai tubi metallici</label>${sel("cd-eqp", [["", "Non lo so"], ["0.01", "Nessun tubo metallico"], ...[2.5, 4, 6, 10, 16, 25].map(v => [String(v), `${num(v, 1)} mm²`])], d.eqp)}</div></div>
       <div class="riquadro"><h4>Protezioni</h4>
         <div class="campo"><label>Rischio fulmini calcolato (CRL)</label><input id="cd-crl" inputmode="decimal" placeholder="se lo conosci" value="${esc(d.crl ?? "")}"></div>
         ${ev ? `<div class="campo"><label>Wallbox con protezione 6 mA</label>${sel("cd-rdc", [["", "Non lo so"], ["si", "Sì"], ["no", "No"]], d.rdc)}</div>` : ""}</div>

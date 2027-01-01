@@ -12,6 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone/icona-180.png">
 <link rel="icon" href="icone/icona-192.png">
+<script src="js/tema.js"></script>
 <link rel="stylesheet" href="css/stile.css">
 </head>
 <body>
@@ -41,6 +42,7 @@
       <button id="b-ripristina" class="bottone piccolo">⇩ Ripristina</button>
       <button id="b-pref" class="bottone piccolo">⚙ Preferenze</button>
       <button id="b-info" class="bottone piccolo">ⓘ Info e privacy</button>
+      <button id="b-segnala" class="bottone piccolo">💬 Segnala un problema</button>
     </div>
     <p class="nota" id="nota-home">Calcoli indicativi (progettazione preliminare): prima dei lavori l'impianto va verificato e
       dichiarato da un'impresa abilitata.</p>
@@ -119,6 +121,7 @@
     <div id="c-filtri" class="c-filtri"></div>
     <div id="c-tela-box" class="c-tela-box">
       <canvas id="c-tela"></canvas>
+      <div id="c-nota" class="c-nota nascosto">Ingrandisci per vedere tutti i numeri</div>
       <div class="zoom"><button class="icona tonda" id="c-z-legenda" aria-label="Legenda di icone e sigle">?</button><button class="icona tonda" id="c-z-adatta" aria-label="Adatta">⤢</button></div>
     </div>
     <div id="c-legenda" class="c-legenda"></div>
@@ -171,5 +174,6 @@
 <script src="js/quadro.js"></script>
 <script src="js/cantiere.js"></script>
 <script src="js/aiuto.js"></script>
+<script src="js/segnala.js"></script>
 </body>
 </html>

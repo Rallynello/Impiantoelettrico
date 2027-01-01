@@ -129,7 +129,7 @@ class VistaCantiere extends Editor {
         const sel = this.tuboSel === t.key;
         cx.globalAlpha = scelto && !sel ? 0.3 : 1;   // con un tubo scelto gli altri si attenuano
         cx.lineCap = "round"; cx.lineJoin = "round";
-        cx.strokeStyle = sel ? "#2F6FED" : "rgba(255,255,255,.9)"; cx.lineWidth = larg + (sel ? 8 / k : 3 / k);
+        cx.strokeStyle = sel ? Tema.d.scelta : Tema.d.tubo; cx.lineWidth = larg + (sel ? 8 / k : 3 / k);
         cx.beginPath(); pts.forEach(([x, y], j) => j ? cx.lineTo(x, y) : cx.moveTo(x, y)); cx.stroke();
         cx.strokeStyle = col; cx.lineWidth = larg;
         if (Cantiere.colori === "tubo" && Cantiere.stato(t) === "dafare") cx.setLineDash([]);
@@ -142,24 +142,31 @@ class VistaCantiere extends Editor {
     }
     cx.globalAlpha = 1;
   }
+  dimSimbolo() { return Math.max(7, Math.min(16, 17 * this.k)); }   // qui contano i tubi: icone un po' più piccole che nell'editor
+  sogliaSigle() { return 0.9; }
+  disegnaNomi() { this.disegnaNumeri(); super.disegnaNomi(); }   // prima i numeri dei tubi, poi i nomi delle stanze dove resta posto
   disegna() {
     super.disegna();
-    if (!this._geo || !this.st) return;
-    // numeri dei tubi (in coordinate schermo, sempre leggibili)
-    const cx = this.cx;
+    $("#c-nota").classList.toggle("nascosto", !this.nascosti);
+  }
+  /* numeri dei tubi: lungo il tubo, dove non coprono icone o altri numeri; quelli che non ci stanno compaiono ingrandendo */
+  disegnaNumeri() {
+    this.nascosti = 0;
+    const cx = this.cx, geo = this._geo || [], scelto = geo.find(([t]) => t.key === this.tuboSel);
     cx.save();
-    cx.font = "600 11px -apple-system, Segoe UI, sans-serif"; cx.textAlign = "center"; cx.textBaseline = "middle";
-    const presi = [];
-    for (const [t, pts] of this._geo) {
-      const [mx, my] = puntoMedio(pts), [X, Y] = this.w2s(mx, my);
-      if (X < -20 || Y < -20 || X > this.W + 20 || Y > this.H + 20) continue;
-      if (this.k < 0.32 && this.tuboSel !== t.key) continue;
-      if (presi.some(([a, b]) => Math.abs(a - X) < 34 && Math.abs(b - Y) < 16)) continue;
-      presi.push([X, Y]);
-      const w = cx.measureText(t.num).width + 10, sel = this.tuboSel === t.key;
-      cx.fillStyle = sel ? "#2F6FED" : "rgba(28,28,30,.85)";
-      cx.beginPath(); cx.roundRect ? cx.roundRect(X - w / 2, Y - 9, w, 18, 9) : cx.rect(X - w / 2, Y - 9, w, 18); cx.fill();
-      cx.fillStyle = "#fff"; cx.fillText(t.num, X, Y + 0.5);
+    cx.font = "600 12px -apple-system, Segoe UI, sans-serif"; cx.textAlign = "center"; cx.textBaseline = "middle";
+    const messi = [];
+    for (const [t, pts] of scelto ? [scelto, ...geo.filter(g => g !== scelto)] : geo) {
+      const s = pts.map(q => this.w2s(...q)), sel = t === (scelto || [])[0], w = cx.measureText(t.num).width + 10, h = 18, dove = [];
+      const tratti = s.slice(1).map((b, i) => [s[i], b]).sort(([a, b], [c, d]) => Math.hypot(d[0] - c[0], d[1] - c[1]) - Math.hypot(b[0] - a[0], b[1] - a[1]));
+      for (const [a, b] of tratti) for (const f of [0.5, 0.35, 0.65, 0.2, 0.8]) dove.push([a[0] + (b[0] - a[0]) * f - w / 2, a[1] + (b[1] - a[1]) * f - h / 2]);
+      const q = this.posto(dove, w, h) || (sel ? dove[0] : null);
+      if (q) messi.push([t, q, w, h, sel]); else this.nascosti++;
+    }
+    for (const [t, [x, y], w, h, sel] of messi) {
+      cx.fillStyle = sel ? "#2F6FED" : "#2A2A2D"; Icone.tondo(cx, x, y, w, h, 9); cx.fill();
+      if (Tema.scuro) { cx.strokeStyle = "#8A8A90"; cx.lineWidth = 1; cx.stroke(); }
+      cx.fillStyle = "#fff"; cx.fillText(t.num, x + w / 2, y + h / 2 + 0.5);
     }
     cx.restore();
   }
@@ -539,3 +546,4 @@ ${Fornitura.tri() ? `<h2>Trifase</h2><table><tr><th>Tensioni e senso delle fasi<
 <div class="firma"><div>Eseguito da: ${esc(d.chi || "______________________")}</div><div>Firma: ______________________</div></div></html>`;
   condividi(new Blob([Traduttore.documento(html)], { type: "text/html" }), `${nomeFile(App.rec.nome)}_${nomeFile(T("Verbale di collaudo"))}.html`, T("Verbale di collaudo"));
 }
+addEventListener("tema", () => { for (const v of [App.editor, Cantiere.vista]) if (v) v.disegna(); });

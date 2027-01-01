@@ -18,7 +18,7 @@ const Icone = {
     cx.save();
     cx.lineWidth = o.scelto ? lw * 1.6 : lw; cx.strokeStyle = bordo; cx.lineJoin = "round"; cx.lineCap = "round";
     if (tipo === "L") {   // lampadina; a parete: con il muro di fianco
-      if (o.parete) { cx.fillStyle = "#55555A"; cx.fillRect(X - r * 1.12, Y - r, r * 0.3, r * 2); }
+      if (o.parete) { cx.fillStyle = "#7C7C82"; cx.fillRect(X - r * 1.12, Y - r, r * 0.3, r * 2); }
       const x = X + (o.parete ? r * 0.16 : 0), R = r * 0.76, cy = Y - r * 0.26;
       cx.fillStyle = "#FFD60A";
       cx.beginPath(); cx.arc(x, cy, R, Math.PI * 0.75, Math.PI * 0.25); cx.lineTo(x + R * 0.45, Y + r * 0.55); cx.lineTo(x - R * 0.45, Y + r * 0.55); cx.closePath(); cx.fill(); cx.stroke();

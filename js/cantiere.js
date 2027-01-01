@@ -2,7 +2,7 @@
    avanzamento (tubo posato / cavi tirati) salvato sul telefono, etichette e codici da stampare e attaccare. */
 
 const RUOLO_BREVE = {
-  "fase": ["fase", "F"], "neutro": ["neutro", "N"], "protezione PE": ["terra PE", "PE"], "fase circuito tapparelle": ["fase tapparelle", "FT"],
+  "fase": ["fase", "F"], "fase L1": ["fase L1", "L1"], "fase L2": ["fase L2", "L2"], "fase L3": ["fase L3", "L3"], "neutro": ["neutro", "N"], "protezione PE": ["terra PE", "PE"], "fase circuito tapparelle": ["fase tapparelle", "FT"],
   "ritorno luce/carico (uscita Shelly)": ["ritorno luce", "RL"], "ritorno pulsante/sensore (ingresso Shelly)": ["ritorno pulsante", "RP"],
   "salita motore": ["salita motore", "SU"], "discesa motore": ["discesa motore", "GIU"],
   "commutazione deviatori/invertitori": ["commutazione deviatori", "RD"], "ritorno lampada (dal comando)": ["ritorno lampada", "RL"],
@@ -57,7 +57,7 @@ function progressoCantiere() {
 }
 
 function schedaCantiere(k, resta = false) {   // resta: dopo una scelta nell'elenco si rimane alla stessa altezza
-  if (k === "collaudo" && !Paese.italia()) k = "mappa";
+  if (k === "collaudo" && !Paese.verificato()) k = "mappa";
   Cantiere.scheda = k;
   document.querySelectorAll("#c-schede button").forEach(b => b.classList.toggle("attivo", b.dataset.k === k));
   $("#c-mappa").classList.toggle("nascosto", k !== "mappa");
@@ -96,8 +96,9 @@ document.querySelectorAll("#c-schede button").forEach(b => b.onclick = () => sch
 function filtriMappa() {
   const d = Cantiere.dati();
   const seg = (id, val, voci) => `<div class="segmenti piccoli" id="${id}">${voci.map(([v, t]) => `<button data-v="${esc(v)}" class="${v === val ? "attivo" : ""}">${esc(t)}</button>`).join("")}</div>`;
-  $("#c-filtri").innerHTML = seg("c-col", Cantiere.colori, [["tubo", "Colore tubi"], ["stato", "Avanzamento"]]) +
+  $("#c-filtri").innerHTML = (Piani.piu(App.st) ? `<div class="segmenti piccoli" id="c-piani">${Piani.scelte(App.st)}</div>` : "") + seg("c-col", Cantiere.colori, [["tubo", "Colore tubi"], ["stato", "Avanzamento"]]) +
     seg("c-fase", Cantiere.fase, [["tutte", "Tutto"], ...d.fasi.map(([k, t]) => [k, t.split(" · ")[0] + " · " + t.split(" · ")[1].split(":")[0]])]);
+  $("#c-filtri").querySelectorAll("#c-piani button").forEach(b => b.onclick = () => { Piani.imposta(App.st, +b.dataset.piano); Cantiere.vista.tuboSel = null; filtriMappa(); Cantiere.vista.adatta(); Piani.barra(); });
   $("#c-filtri").querySelectorAll("#c-col button").forEach(b => b.onclick = () => { Cantiere.colori = b.dataset.v; filtriMappa(); });
   $("#c-filtri").querySelectorAll("#c-fase button").forEach(b => b.onclick = () => { Cantiere.fase = b.dataset.v; filtriMappa(); });
   const leg = Cantiere.colori === "stato" ? STATI.map(([, t, c]) => [c, t])
@@ -113,7 +114,8 @@ class VistaCantiere extends Editor {
   }
   tubiVisibili() {
     const d = Cantiere.dati();
-    return d ? d.tubi.filter(t => t.path && (Cantiere.fase === "tutte" || t.fase === Cantiere.fase)) : [];
+    const tt = d ? d.tubi.filter(t => t.path && (Cantiere.fase === "tutte" || t.fase === Cantiere.fase)) : [];
+    return Piani.piu(this.st) ? tt.flatMap(t => Piani.pezzi(t.path, Piani.att(this.st)).map(path => ({ ...t, path }))) : tt;   // un tubo che sale si vede su tutti e due i piani
   }
   disegnaSotto(cx, k) {
     const tubi = this.tubiVisibili();
@@ -129,7 +131,7 @@ class VistaCantiere extends Editor {
         const sel = this.tuboSel === t.key;
         cx.globalAlpha = scelto && !sel ? 0.3 : 1;   // con un tubo scelto gli altri si attenuano
         cx.lineCap = "round"; cx.lineJoin = "round";
-        cx.strokeStyle = sel ? "#2F6FED" : "rgba(255,255,255,.9)"; cx.lineWidth = larg + (sel ? 8 / k : 3 / k);
+        cx.strokeStyle = sel ? Tema.d.scelta : Tema.d.tubo; cx.lineWidth = larg + (sel ? 8 / k : 3 / k);
         cx.beginPath(); pts.forEach(([x, y], j) => j ? cx.lineTo(x, y) : cx.moveTo(x, y)); cx.stroke();
         cx.strokeStyle = col; cx.lineWidth = larg;
         if (Cantiere.colori === "tubo" && Cantiere.stato(t) === "dafare") cx.setLineDash([]);
@@ -142,24 +144,31 @@ class VistaCantiere extends Editor {
     }
     cx.globalAlpha = 1;
   }
+  dimSimbolo() { return Math.max(7, Math.min(16, 17 * this.k)); }   // qui contano i tubi: icone un po' più piccole che nell'editor
+  sogliaSigle() { return 0.9; }
+  disegnaNomi() { this.disegnaNumeri(); super.disegnaNomi(); }   // prima i numeri dei tubi, poi i nomi delle stanze dove resta posto
   disegna() {
     super.disegna();
-    if (!this._geo || !this.st) return;
-    // numeri dei tubi (in coordinate schermo, sempre leggibili)
-    const cx = this.cx;
+    $("#c-nota").classList.toggle("nascosto", !this.nascosti);
+  }
+  /* numeri dei tubi: lungo il tubo, dove non coprono icone o altri numeri; quelli che non ci stanno compaiono ingrandendo */
+  disegnaNumeri() {
+    this.nascosti = 0;
+    const cx = this.cx, geo = this._geo || [], scelto = geo.find(([t]) => t.key === this.tuboSel);
     cx.save();
-    cx.font = "600 11px -apple-system, Segoe UI, sans-serif"; cx.textAlign = "center"; cx.textBaseline = "middle";
-    const presi = [];
-    for (const [t, pts] of this._geo) {
-      const [mx, my] = puntoMedio(pts), [X, Y] = this.w2s(mx, my);
-      if (X < -20 || Y < -20 || X > this.W + 20 || Y > this.H + 20) continue;
-      if (this.k < 0.32 && this.tuboSel !== t.key) continue;
-      if (presi.some(([a, b]) => Math.abs(a - X) < 34 && Math.abs(b - Y) < 16)) continue;
-      presi.push([X, Y]);
-      const w = cx.measureText(t.num).width + 10, sel = this.tuboSel === t.key;
-      cx.fillStyle = sel ? "#2F6FED" : "rgba(28,28,30,.85)";
-      cx.beginPath(); cx.roundRect ? cx.roundRect(X - w / 2, Y - 9, w, 18, 9) : cx.rect(X - w / 2, Y - 9, w, 18); cx.fill();
-      cx.fillStyle = "#fff"; cx.fillText(t.num, X, Y + 0.5);
+    cx.font = "600 12px -apple-system, Segoe UI, sans-serif"; cx.textAlign = "center"; cx.textBaseline = "middle";
+    const messi = [];
+    for (const [t, pts] of scelto ? [scelto, ...geo.filter(g => g !== scelto)] : geo) {
+      const s = pts.map(q => this.w2s(...q)), sel = t === (scelto || [])[0], w = cx.measureText(t.num).width + 10, h = 18, dove = [];
+      const tratti = s.slice(1).map((b, i) => [s[i], b]).sort(([a, b], [c, d]) => Math.hypot(d[0] - c[0], d[1] - c[1]) - Math.hypot(b[0] - a[0], b[1] - a[1]));
+      for (const [a, b] of tratti) for (const f of [0.5, 0.35, 0.65, 0.2, 0.8]) dove.push([a[0] + (b[0] - a[0]) * f - w / 2, a[1] + (b[1] - a[1]) * f - h / 2]);
+      const q = this.posto(dove, w, h) || (sel ? dove[0] : null);
+      if (q) messi.push([t, q, w, h, sel]); else this.nascosti++;
+    }
+    for (const [t, [x, y], w, h, sel] of messi) {
+      cx.fillStyle = sel ? "#2F6FED" : "#2A2A2D"; Icone.tondo(cx, x, y, w, h, 9); cx.fill();
+      if (Tema.scuro) { cx.strokeStyle = "#8A8A90"; cx.lineWidth = 1; cx.stroke(); }
+      cx.fillStyle = "#fff"; cx.fillText(t.num, x + w / 2, y + h / 2 + 0.5);
     }
     cx.restore();
   }
@@ -287,7 +296,9 @@ function centraTubo(t) {
   const v = Cantiere.vista;
   if (Cantiere.fase !== "tutte" && Cantiere.fase !== t.fase) { Cantiere.fase = "tutte"; filtriMappa(); }
   v.tuboSel = t.key;
-  const xs = t.path.map(p => p[0]), ys = t.path.map(p => p[1]);
+  if (Piani.piu(App.st) && !Piani.pezzi(t.path, Piani.att(App.st)).length) { Piani.imposta(App.st, Piani.di(t.path[0][0])); filtriMappa(); Piani.barra(); }
+  const path = Piani.piu(App.st) ? Piani.pezzi(t.path, Piani.att(App.st))[0] || [t.path[0]] : t.path;
+  const xs = path.map(p => p[0] - v.fx), ys = path.map(p => p[1]);
   const w = Math.max(...xs) - Math.min(...xs) + 200, h = Math.max(...ys) - Math.min(...ys) + 200;
   v.k = Math.min(2, Math.min(v.W / w, v.H / h));
   v.ox = v.W / 2 - (Math.min(...xs) + Math.max(...xs)) / 2 * v.k;
@@ -381,7 +392,7 @@ function mostraEtichetta(t) {
       <div class="corpo"><div class="riga1"><span class="n">${esc(t.num)}</span><span class="d">${esc(t.diam)}</span></div>
       <div class="tr">${esc(t.a)} → ${esc(t.b)}</div><div class="cc">${esc(t.col)} · ${esc(circ.join(" ") || t.cat)}</div></div></div>
     <div class="gruppo-scelte">${t.contenuto.filter(r => RUOLO_BREVE[r.ruolo]).map(r => `<span class="codice grande">${esc(codiceCavo(r))}</span>`).filter((x, i, a) => a.indexOf(x) === i).join("")}</div>
-    <p class="descr">Codici dei fili: circuito + funzione (F fase, N neutro, PE terra, RL ritorno lampada, RD commutazione deviatori, RP ritorno pulsante, SU/GIU tapparella).</p>
+    <p class="descr">Codici dei fili: circuito + funzione (F fase, L1 L2 L3 le tre fasi di una linea trifase, N neutro, PE terra, RL ritorno lampada, RD commutazione deviatori, RP ritorno pulsante, SU/GIU tapparella).</p>
     <div class="azioni"><button class="bottone" onclick="chiudiFoglio()">Chiudi</button><button class="bottone primario" id="et-stampa">🖨 Stampa questa</button></div>`, {
     dopo: el => { $("#et-stampa", el).onclick = async () => {
       try {
@@ -395,7 +406,7 @@ function mostraEtichetta(t) {
 
 /* ---------- collaudo: le prove da fare prima di dare tensione (CEI 64-8 parte 6), salvate sul telefono ---------- */
 const PROVE = [["pe", "Continuità PE"], ["pol", "Polarità"], ["fun", "Funziona"]];
-const ISO_MIN = 1;       // MΩ a 500 V per circuiti fino a 500 V
+const isoMin = () => (Spagna.attiva() ? Spagna.isoMin : 1);       // MΩ a 500 V per circuiti fino a 500 V
 const Collaudo = {
   d() { return App.rec.collaudo || (App.rec.collaudo = { circ: {}, diff: {}, re: "", chi: "", data: "" }); },
   async salva() { await salvaRec(); },
@@ -417,11 +428,11 @@ const Collaudo = {
      differenziale più vicino alla sua sinistra nel quadro, altrimenti il generale differenziale.
      idn = null: senza differenziale; ignoto = il quadro non dice niente su quel circuito. */
   protezioni() {
-    const comp = Quadro.attuale().comp, gen = comp.find(x => x.c === "GEN_DIFF");   // mai aperto il quadro: vale quello proposto
+    const comp = Quadro.attuale().comp, gen = comp.find(x => baseQ(x) === "GEN_DIFF");   // mai aperto il quadro: vale quello proposto
     return App.st.circuiti.map(c => {
       const i = comp.findIndex(x => isProtQ(x) && x.circ === c.id);
       if (i < 0) return { circ: c.id, idn: null, ignoto: true };
-      if (comp[i].c === "RCBO") return { circ: c.id, idn: this.idnDi(comp[i]), da: comp[i] };
+      if (ruoloQ(comp[i]) === "rcbo") return { circ: c.id, idn: this.idnDi(comp[i]), da: comp[i] };
       for (let j = i - 1; j >= 0; j--) if (isDiffQ(comp[j])) return { circ: c.id, idn: this.idnDi(comp[j]), da: comp[j] };
       if (gen) return { circ: c.id, idn: this.idnDi(gen), da: gen };
       return { circ: c.id, idn: null };
@@ -444,18 +455,18 @@ const Collaudo = {
   esitoCirc(c) {
     const r = this.d().circ[c] || {};
     const iso = parseFloat(String(r.iso || "").replace(",", "."));
-    const ok = PROVE.every(([k]) => r[k]) && iso >= ISO_MIN;
-    const male = r.iso !== undefined && r.iso !== "" && !(iso >= ISO_MIN);
+    const ok = PROVE.every(([k]) => r[k]) && iso >= isoMin();
+    const male = r.iso !== undefined && r.iso !== "" && !(iso >= isoMin());
     return male ? "ko" : ok ? "ok" : PROVE.some(([k]) => r[k]) || r.iso ? "meta" : "no";
   },
   conteggio() {
     const c = App.st.circuiti;
     const dd = this.differenziali(), d = this.d();
     const re = parseFloat(String(d.re).replace(",", "."));
-    const tot = c.length + dd.length + 1;
+    const tri = Fornitura.tri(), tot = c.length + dd.length + 1 + (tri ? 1 : 0);
     const lt = this.limiteTerra(), terraOk = re > 0 && re <= lt.reMax && !lt.senza.length;
-    const fatti = c.filter(k => this.esitoCirc(k.id) === "ok").length + dd.filter(x => d.diff[x.k] === "ok").length + (terraOk ? 1 : 0);
-    const ko = c.filter(k => this.esitoCirc(k.id) === "ko").length + dd.filter(x => d.diff[x.k] === "ko").length + (re > lt.reMax || lt.senza.length ? 1 : 0);
+    const fatti = c.filter(k => this.esitoCirc(k.id) === "ok").length + dd.filter(x => d.diff[x.k] === "ok").length + (terraOk ? 1 : 0) + (tri && d.fasi === "ok" ? 1 : 0);
+    const ko = c.filter(k => this.esitoCirc(k.id) === "ko").length + dd.filter(x => d.diff[x.k] === "ko").length + (re > lt.reMax || lt.senza.length ? 1 : 0) + (tri && d.fasi === "ko" ? 1 : 0);
     return { tot, fatti, ko };
   },
 };
@@ -475,7 +486,7 @@ function paginaCollaudo() {
       <p class="descr" style="padding:0 14px">Deve essere al massimo <b>${reMax} Ω</b> (${perche}). Consigliato comunque sotto 100 Ω. ${re > reMax ? "<b style='color:var(--rosso,#D93A3A)'>Valore troppo alto: migliora il dispersore o usa differenziali più sensibili.</b>" : ""}</p>
       ${lt.senza.length ? `<div class="avviso errore" style="margin:0 14px 12px">${esc(lt.senza.join(", "))} senza differenziale: con l'impianto di terra (sistema TT) la protezione dalla scossa non c'è. Aggiungi un differenziale nel quadro.</div>` : ""}</div>
     <div class="riquadro"><h4>2 · Circuiti <span class="conta">a tensione staccata</span></h4>
-      <p class="descr" style="padding:0 14px">Per ogni circuito: continuità del filo di terra fino a ogni presa, isolamento fase/neutro verso terra (almeno ${ISO_MIN} MΩ), fase sul morsetto giusto, e alla fine prova di funzionamento.</p>
+      <p class="descr" style="padding:0 14px">Per ogni circuito: continuità del filo di terra fino a ogni presa, isolamento fase/neutro verso terra (almeno ${num(isoMin(), 1)} MΩ), fase sul morsetto giusto, e alla fine prova di funzionamento.</p>
       ${App.st.circuiti.map(c => {
         const r = d.circ[c.id] || {};
         return `<div class="voce co-circ" data-c="${esc(c.id)}"><div class="testo"><b>${esc(c.id)}</b> ${esc(c.descrizione || "")} ${badge(Collaudo.esitoCirc(c.id))}
@@ -486,6 +497,10 @@ function paginaCollaudo() {
       <p class="descr" style="padding:0 14px">Premi il tasto T di ogni differenziale: deve scattare. Meglio ancora con lo strumento (tempo di intervento entro 300 ms a I∆n).</p>
       ${Collaudo.differenziali().map(x => `<div class="voce"><div class="testo">${esc(x.nome)}<small>${esc(x.sotto)}</small></div>
         <div class="segmenti piccoli co-diff" data-k="${esc(x.k)}">${[["ok", "Scatta"], ["ko", "Non scatta"]].map(([v, t]) => `<button data-v="${v}" class="${d.diff[x.k] === v ? "attivo" : ""}">${t}</button>`).join("")}</div></div>`).join("")}</div>
+    ${Fornitura.tri() ? `<div class="riquadro"><h4>Trifase <span class="conta">con tensione</span></h4>
+      <p class="descr" style="padding:0 14px">Ai morsetti del generale misura circa 400 V tra due fasi qualsiasi e circa 230 V tra ogni fase e il neutro. Poi controlla il senso delle fasi L1, L2, L3 con un sequenzimetro: se è sbagliato, pompe e motori girano al contrario. Un neutro lento o staccato può mandare quasi 400 V sugli apparecchi a 230 V.</p>
+      <div class="voce"><div class="testo">Tensioni e senso delle fasi</div>
+        <div class="segmenti piccoli" id="co-fasi">${[["ok", "Giusti"], ["ko", "Sbagliati"]].map(([v, t]) => `<button data-v="${v}" class="${d.fasi === v ? "attivo" : ""}">${t}</button>`).join("")}</div></div></div>` : ""}
     <div class="riquadro"><h4>4 · Verbale</h4>
       <div class="campo"><label>Eseguito da</label><input id="co-chi" type="text" placeholder="Nome e cognome" value="${esc(d.chi)}"></div>
       <div class="campo"><label>Data</label><input id="co-data" type="date" value="${esc(d.data || new Date().toISOString().slice(0, 10))}"></div>
@@ -504,6 +519,7 @@ function legaCollaudo(el) {
   el.querySelectorAll(".co-diff").forEach(g => g.querySelectorAll("button").forEach(b => b.onclick = () => {
     d.diff[g.dataset.k] = d.diff[g.dataset.k] === b.dataset.v ? undefined : b.dataset.v; ridisegna();
   }));
+  el.querySelectorAll("#co-fasi button").forEach(b => b.onclick = () => { d.fasi = d.fasi === b.dataset.v ? undefined : b.dataset.v; ridisegna(); });
   $("#co-guida", el).onclick = () => Norme.guida();
   $("#co-re", el).onchange = e => { d.re = e.target.value.trim(); ridisegna(); };
   $("#co-chi", el).onchange = e => { d.chi = e.target.value; Collaudo.salva(); };
@@ -525,11 +541,13 @@ td,th{border:1px solid #999;padding:5px 6px;text-align:left}th{background:#eee}.
 <h2>Esito</h2><p>Prove superate ${n.fatti} su ${n.tot}${n.ko ? ` — <span class="ko">${n.ko} non superate</span>` : ""}.</p>
 <h2>Impianto di terra</h2><table><tr><th>Resistenza di terra R<sub>E</sub></th><th>Limite</th><th>Esito</th></tr>
 <tr><td>${esc(d.re || "—")} Ω</td><td>≤ ${reMax} Ω</td><td>${d.re ? (parseFloat(String(d.re).replace(",", ".")) <= reMax && !lt.senza.length ? '<span class="ok">OK</span>' : '<span class="ko">NO</span>') : "—"}</td></tr></table>
-<h2>Circuiti</h2><table><tr><th>Circuito</th><th>Continuità PE</th><th>Isolamento (≥ ${ISO_MIN} MΩ)</th><th>Polarità</th><th>Funzionamento</th><th>Esito</th></tr>
+<h2>Circuiti</h2><table><tr><th>Circuito</th><th>Continuità PE</th><th>Isolamento (≥ ${num(isoMin(), 1)} MΩ)</th><th>Polarità</th><th>Funzionamento</th><th>Esito</th></tr>
 ${App.st.circuiti.map(c => { const r = d.circ[c.id] || {}, e = Collaudo.esitoCirc(c.id);
   return `<tr><td>${esc(c.id)} ${esc(c.descrizione || "")}</td><td>${si(r.pe)}</td><td>${esc(r.iso ? r.iso + " MΩ" : "—")}</td><td>${si(r.pol)}</td><td>${si(r.fun)}</td><td>${e === "ok" ? '<span class="ok">OK</span>' : e === "ko" ? '<span class="ko">NO</span>' : "da fare"}</td></tr>`; }).join("")}</table>
 <h2>Differenziali</h2><table><tr><th>Dispositivo</th><th>Dati</th><th>Prova</th></tr>
 ${Collaudo.differenziali().map(x => `<tr><td>${esc(x.nome)}</td><td>${esc(x.sotto)}</td><td>${d.diff[x.k] === "ok" ? '<span class="ok">scatta</span>' : d.diff[x.k] === "ko" ? '<span class="ko">non scatta</span>' : "da fare"}</td></tr>`).join("")}</table>
+${Fornitura.tri() ? `<h2>Trifase</h2><table><tr><th>Tensioni e senso delle fasi</th><td>${d.fasi === "ok" ? '<span class="ok">giusti</span>' : d.fasi === "ko" ? '<span class="ko">sbagliati</span>' : "da fare"}</td></tr></table>` : ""}
 <div class="firma"><div>Eseguito da: ${esc(d.chi || "______________________")}</div><div>Firma: ______________________</div></div></html>`;
   condividi(new Blob([Traduttore.documento(html)], { type: "text/html" }), `${nomeFile(App.rec.nome)}_${nomeFile(T("Verbale di collaudo"))}.html`, T("Verbale di collaudo"));
 }
+addEventListener("tema", () => { for (const v of [App.editor, Cantiere.vista]) if (v) v.disegna(); });

@@ -188,7 +188,7 @@ function attivaCerca(el, voci, gruppi, titolo = "h4, .titolo-gruppo") {
     vuoto.classList.toggle("nascosto", n > 0);
   };
 }
-const nomeFile = s => (s || "Progetto").replace(/[^\w\- àèéìòù]/gi, "").trim().replace(/\s+/g, "_") || "Progetto";
+const nomeFile = s => (s || "Progetto").replace(/[^\p{L}\p{N}_\- ]/gu, "").trim().replace(/\s+/g, "_") || "Progetto";
 
 /* VoiceOver: ogni campo prende il nome dall'etichetta che ha accanto, la ricerca dal suo segnaposto */
 let nEtichette = 0;
@@ -220,7 +220,7 @@ async function home() {
     const n = r.stato.punti.length, s = r.stato.locali.length;
     const data = new Date(r.aggiornato).toLocaleDateString(Lingua.loc(), { day: "numeric", month: "short" });
     b.innerHTML = `<div class="anteprima">${r.anteprima ? "" : "🏠"}</div>
-      <div class="info"><b data-originale>${esc(r.nome)}</b><small>${s} stanze · ${n} punti ·${Paese.italia(r.stato) ? "" : ` ${esc(Paese.dati(r.stato).nome)} ·`} ${r.stato.sistema === "stella" ? "domotico" : "tradizionale"} · ${data}</small></div>
+      <div class="info"><b data-originale>${esc(r.nome)}</b><small>${Piani.piu(r.stato) ? `${r.stato.piani.length} piani · ` : ""}${s} stanze · ${n} punti ·${Paese.italia(r.stato) ? "" : ` ${esc(Paese.dati(r.stato).nome)} ·`} ${r.stato.sistema === "stella" ? "domotico" : "tradizionale"} · ${data}</small></div>
       <span class="altro" data-menu>⋯</span>`;
     if (r.anteprima) b.querySelector(".anteprima").style.backgroundImage = `url(${URL.createObjectURL(r.anteprima)})`;
     b.onclick = e => (e.target.dataset.menu !== undefined ? menuProgetto(r) : apri(r.id));
@@ -436,12 +436,12 @@ async function nuovoDaPiantina(img, pxm, nome, sistema) {
 }
 /* ---------- piantina di un progetto già aperto: scala da correggere, sostituzione o aggiunta ---------- */
 function menuPiantina() {
-  const st = App.st, vuoto = !st.locali.length && !st.punti.length;
+  const st = App.st, qui = Piani.vista(st), vuoto = !qui.locali.length && !qui.punti.length;
   foglio(`<h3>🖼 Piantina</h3><div class="lista">
     ${st._img ? `<button class="bottone" data-a="stanze">✨ Riconosci le stanze</button><button class="bottone" data-a="scala">📏 Correggi la scala</button>` : ""}
     <button class="bottone" data-a="nuova" ${vuoto ? "" : "disabled"}>${st._img ? "🔄 Cambia piantina" : "🖼 Usa una foto o un PDF"}</button></div>
     ${st._img ? `<p class="descr" style="margin-top:12px">«Correggi la scala» serve se le misure non tornano: rimisuri un muro e tutto il disegno (stanze, punti, scatole) si adatta.</p>` : ""}
-    ${vuoto ? "" : `<p class="descr">La piantina si cambia solo a progetto vuoto, per non spostare quello che hai già disegnato.</p>`}`, {
+    ${vuoto ? "" : `<p class="descr">La piantina si cambia solo quando il foglio è vuoto, per non spostare quello che hai già disegnato.</p>`}`, {
     dopo: el => el.querySelectorAll("[data-a]").forEach(b => b.onclick = () => {
       chiudiFoglio();
       if (b.dataset.a === "stanze") Riconoscimento.avvia();
@@ -452,25 +452,29 @@ function menuPiantina() {
 async function sostituisciPiantina(img, pxm) {
   const { W, H, blob } = await immagineInScala(img, S_PX / pxm);
   const st = App.st;
-  st.larg = (W - 2 * M) / S_PX; st.alt = (H - 2 * M) / S_PX;
-  st.scatole.forEach((q, i) => { q.x = Math.round(W / 2); q.y = Math.round(H / 2 + i * S_PX * 0.8); });
+  const n = Piani.att(st), X = Piani.off(n) + Math.round(W / 2);
+  Object.assign(Piani.foglio(st, n), { larg: (W - 2 * M) / S_PX, alt: (H - 2 * M) / S_PX });
+  Piani.vista(st).scatole.forEach((q, i) => { q.x = X; q.y = Math.round(H / 2 + i * S_PX * 0.8); });
+  if (Piani.piu(st)) { Object.assign(Piani.salita(st, n), { x: X - Math.round(S_PX / 2), y: Math.round(H / 2) }); Piani.rifaiSalite(st); }
   await cambiaImmagine(blob);
   Riconoscimento.avvia();
 }
 async function riscala(f) {
   if (Math.abs(f - 1) < 0.01) return toast("La scala era già giusta");
   const st = App.st, { W, H, blob } = await immagineInScala(st._img, f);
-  const r = v => Math.round(v * f * 10) / 10;
-  for (const l of st.locali) { for (const k of ["x0", "y0", "x1", "y1"]) l[k] = r(l[k]); if (l.pt) l.pt = l.pt.map(q => q.map(r)); }
-  for (const o of [...st.punti, ...st.scatole, ...(st.sanitari || []), ...(st.aperture || [])]) { o.x = r(o.x); o.y = r(o.y); }
-  for (const d of st.dorsali) if (Array.isArray(d.mid)) d.mid = d.mid.map(q => (Array.isArray(q) ? q.map(r) : q && typeof q === "object" ? { ...q, x: r(q.x), y: r(q.y) } : q));
-  st.larg = (W - 2 * M) / S_PX; st.alt = (H - 2 * M) / S_PX;
+  const n = Piani.att(st), x0 = Piani.off(n), qui = Piani.vista(st);   // cambia solo il piano mostrato
+  const r = v => Math.round(v * f * 10) / 10, rx = v => (Piani.di(v) === n ? +(x0 + r(v - x0)).toFixed(1) : v), rq = q => (Piani.di(q[0]) === n ? [rx(q[0]), r(q[1])] : q);
+  for (const l of qui.locali) { for (const k of ["x0", "x1"]) l[k] = rx(l[k]); for (const k of ["y0", "y1"]) l[k] = r(l[k]); if (l.pt) l.pt = l.pt.map(rq); }
+  for (const o of [...qui.punti, ...qui.scatole, ...(qui.sanitari || []), ...(qui.aperture || []), ...(Piani.piu(st) ? [Piani.salita(st, n)] : [])]) { o.x = rx(o.x); o.y = r(o.y); }
+  for (const d of st.dorsali) if (Array.isArray(d.mid)) d.mid = d.mid.map(q => (Array.isArray(q) ? rq(q) : q && typeof q === "object" ? { ...q, x: rx(q.x), y: r(q.y) } : q));
+  Object.assign(Piani.foglio(st, n), { larg: (W - 2 * M) / S_PX, alt: (H - 2 * M) / S_PX });
   await cambiaImmagine(blob);
   toast(`Scala corretta (${f > 1 ? "+" : ""}${num((f - 1) * 100, 1)}%): rifai Calcola`, 3500);
 }
 async function cambiaImmagine(blob) {
-  App.rec.piantina = blob;
-  App.st._img = await caricaImmagine(blob);
+  const n = Piani.att(App.st);
+  if (n) App.rec.piantine = { ...(App.rec.piantine || {}), [n]: blob }; else App.rec.piantina = blob;
+  App.st._img = (App.st._imgs ||= {})[n] = await caricaImmagine(blob);
   App.rec.anteprima = null;
   await salvaOra();
   App.editor.carica(App.st);   // ricomincia anche annulla/ripeti: l'immagine non si annulla
@@ -484,6 +488,7 @@ function primiPassi() {
       <li><b>Sposta il quadro</b> (rettangolo giallo) dove sarà davvero.</li>
       <li>Metti <b>luci</b> e <b>prese</b> toccando la piantina.</li>
       <li><b>Interruttore</b>: mettilo vicino alla porta, poi tocca le luci che accende.</li>
+      <li>Casa su <b>più piani</b>? Aggiungili da <b>⋯</b>, <b>Piani della casa</b>.</li>
       <li>Premi <b>Calcola</b>: aggiungo io scatole, circuiti e ciò che manca, poi calcolo tubi, cavi e materiali.</li>
     </ol>
     <div class="azioni"><button class="bottone" onclick="chiudiFoglio();Guida.inizia()">Guidami passo passo</button><button class="bottone primario" onclick="chiudiFoglio()">Iniziamo</button></div>`);
@@ -523,6 +528,11 @@ const ALTRO = [
   ["AUX", "Basculante garage", { z: 2.4, descrizione: "Basculante garage" }, "Esterno e garage"],
   ["AUX", "Irrigazione", { z: 1.0, descrizione: "Centralina irrigazione", cont: "IP55" }, "Esterno e garage"],
   ["AUX", "Pompa (pozzo, autoclave)", { z: 1.0, descrizione: "Pompa sommersa / autoclave", cont: "IP55" }, "Esterno e garage"],
+  ["PD", "Presa industriale 400 V 16 A", { z: 1.2, descrizione: "Presa industriale 400 V 16 A", frutti: ["CEE5_16"], cont: "CEE", linea: "CEE5_16", tri: true }, "Officina e laboratorio"],
+  ["PD", "Presa industriale 400 V 32 A", { z: 1.2, descrizione: "Presa industriale 400 V 32 A", frutti: ["CEE5_32"], cont: "CEE", linea: "CEE5_32", tri: true }, "Officina e laboratorio"],
+  ["PD", "Presa industriale 230 V 16 A", { z: 1.2, descrizione: "Presa industriale 230 V 16 A", frutti: ["CEE3_16"], cont: "CEE", linea: "CEE3_16" }, "Officina e laboratorio"],
+  ["PD", "Presa industriale 230 V 32 A", { z: 1.2, descrizione: "Presa industriale 230 V 32 A", frutti: ["CEE3_32"], cont: "CEE", linea: "CEE3_32" }, "Officina e laboratorio"],
+  ["PD", "Motore o macchina trifase", { z: 1.0, descrizione: "Motore trifase", frutti: ["USCITA"], cont: "IP55", linea: "MOT", tri: true }, "Officina e laboratorio"],
   ["CAMP", "Campanello esterno", {}, "Esterno e garage"], ["CAM", "Telecamera", {}, "Esterno e garage"],
   ["MM", "Presa TV + rete", {}, "Rete, TV e citofono"], ["LAN", "Presa di rete", {}, "Rete, TV e citofono"],
   ["AP", "Access point Wi-Fi", {}, "Rete, TV e citofono"], ["VCI", "Videocitofono", {}, "Rete, TV e citofono"],
@@ -599,7 +609,8 @@ function sceltaAltro() {
     `<button data-i="${i}" data-cerca="${esc([(TIPI[t] || [""])[0], (o && o.descrizione) || ""].join(" "))}"><span class="sim">${Aperture.TIPI[t] ? Aperture.TIPI[t][2] : SANITARI[t] ? (t === "VASCA" ? "🛁" : "🚿") : Icone.html(t, { parete: !!(o && o.applique), descr: (o && o.descrizione) || "" }, 30)}</span>${esc(n)}</button>`).join("")}</div></div>`).join("")}`, {
     dopo: el => {
       attivaCerca(el, "[data-i]", ".gruppo-altro");
-      el.querySelectorAll("[data-i]").forEach(b => b.onclick = () => {
+      el.querySelectorAll("[data-i]").forEach(b => b.onclick = async () => {
+        if (!await Officina.pronta(ALTRO[+b.dataset.i][2])) return;
         altroScelto = ALTRO[+b.dataset.i]; chiudiFoglio(); costruisciStrumenti(); scegliStrumento(altroScelto[0], altroScelto[2]);
       });
     } });
@@ -612,7 +623,7 @@ async function apri(id) {
   Salvataggio.nascondi();
   const st = copia(rec.stato);
   st.id = rec.id;
-  if (rec.piantina) st._img = await caricaImmagine(rec.piantina);
+  await Piani.carica(rec, st);
   App.st = st;
   $("#e-nome").textContent = rec.nome;
   mostra("editor");
@@ -621,7 +632,7 @@ async function apri(id) {
       cambiato: () => { salvaPresto(); aggiornaBarra(); if (typeof Guida !== "undefined") Guida.aggiorna(); },
       seleziona: s => pannello(s),
       stanzaDisegnata: r => nomeStanza(r),
-      puntoAggiunto: (p, box) => { toast(box ? `${p.id} aggiunta: si collega al quadro con una dorsale` : Aperture.consiglio(App.st, p) || `${p.id} aggiunto · tocca ancora per aggiungerne un altro`); aggiornaBarra(); },
+      puntoAggiunto: (p, box) => { toast(box ? `${p.id} aggiunta: si collega al quadro con una dorsale` : Aperture.consiglio(App.st, p) || (App.editor.opzStrumento.linea === "MOT" ? `${p.id} aggiunto con la linea ${p.circuito}: scegli la potenza del motore in Circuiti` : "") || `${p.id} aggiunto · tocca ancora per aggiungerne un altro`); aggiornaBarra(); },
       suggerisci: t => { $("#suggerimento").textContent = t; clearTimeout(App.tSugg); App.tSugg = setTimeout(() => $("#suggerimento").textContent = "", 4500); },
       collegamento: c => bannerCollega(c),
       avviso: t => toast(t),
@@ -638,13 +649,14 @@ async function apri(id) {
   altroScelto = null;
   costruisciStrumenti();
   scegliStrumento("sel");
-  aggiornaBarra();
+  aggiornaBarra(); Piani.barra();
   App.ris = await Archivio.leggiRisultati(id);
   if (typeof Guida !== "undefined") Guida.aggiorna();
 }
 function aggiornaBarra() {
   $("#e-annulla").disabled = !App.editor.undo.length;
   $("#e-ripeti").disabled = !App.editor.redo.length;
+  Piani.barra();
 }
 function salvaPresto() {
   App.daSalvare = true; App.modifiche = (App.modifiche || 0) + 1;
@@ -655,7 +667,7 @@ function salvaPresto() {
 async function salvaOra() {
   clearTimeout(App.timerSalva);
   if (!App.rec || !App.st) return true;
-  const { _img, ...dati } = App.st;
+  const dati = Piani.puro(App.st);
   App.rec.stato = copia(dati);
   return salvaRec();
 }
@@ -707,7 +719,7 @@ const Salvataggio = {
     dimenticaBozza(); apri(App.rec.id);
   },
   async copia() {
-    const { _img, ...dati } = App.st, id = uid(), nome = App.rec.nome + T(" (copia)");
+    const dati = Piani.puro(App.st), id = uid(), nome = App.rec.nome + T(" (copia)");
     try {
       await Archivio.salva({ ...App.rec, id, nome, aggiornato: Date.now(), stato: { ...copia(dati), id, nome } });
       if (App.ris) await Archivio.salvaRisultati({ ...App.ris, id });
@@ -734,7 +746,7 @@ const CHIAVE_BOZZA = "ie-bozza";
 function dimenticaBozza() { try { localStorage.removeItem(CHIAVE_BOZZA); } catch (e) { /* modalità privata */ } }
 function salvaChiusura() {
   if (!App.rec || !App.st || !App.daSalvare) return;
-  const { _img, ...stato } = App.st;
+  const stato = Piani.puro(App.st);
   try { localStorage.setItem(CHIAVE_BOZZA, JSON.stringify({ id: App.rec.id, nome: App.rec.nome, aggiornato: Date.now(), base: App.vista, stato })); } catch (e) { /* memoria piena: resta il salvataggio normale */ }
   salvaOra();
 }
@@ -814,10 +826,10 @@ function cercaNelDisegno() {
     <span class="et-icona">${sim}</span><div class="testo"><b>${esc(titolo)}</b><small>${esc(sotto)}</small></div></button>`;
   const ordina = (a, b) => String(a.id).localeCompare(String(b.id), "it", { numeric: true });
   foglio(`<h3>🔎 Cerca nel disegno</h3>${campoCerca("Nome, codice (es. L-SO1), stanza, tipo…")}
-    ${st.locali.length ? `<div class="riquadro"><h4>Stanze (${st.locali.length})</h4>${st.locali.map(r => voce("r", r.nome, "▭", r.nome, `${num(Stanza.area(r) / S_PX / S_PX, 1)} m² · ${st.punti.filter(p => p.locale === r.nome).length} punti`)).join("")}</div>` : ""}
+    ${st.locali.length ? `<div class="riquadro"><h4>Stanze (${st.locali.length})</h4>${st.locali.map(r => voce("r", r.nome, "▭", r.nome, `${num(Stanza.area(r) / S_PX / S_PX, 1)} m² · ${st.punti.filter(p => p.locale === r.nome).length} punti${Piani.piu(st) ? ` · ${Piani.nomeDi(st, r.x0)}` : ""}`)).join("")}</div>` : ""}
     <div class="riquadro"><h4>Punti (${st.punti.length})</h4>${[...st.punti].sort(ordina).map(p => voce("p", p.id, Icone.html(p.tipo, opzIcona(p)), p.id,
-      [(TIPI[p.tipo] || [p.tipo])[0], p.descrizione, p.locale].filter(Boolean).join(" · "), [p.tipo, p.circuito].join(" "))).join("") || `<div class="voce"><div class="testo"><small>Ancora nessun punto</small></div></div>`}</div>
-    <div class="riquadro"><h4>Quadro e scatole (${st.scatole.length})</h4>${[...st.scatole].sort(ordina).map(b => voce("b", b.id, b.tipo === "Q" ? "⚡" : b.tipo === "CM" ? "📶" : Icone.html(b.tipo), b.id, b.descrizione || "")).join("")}</div>`, {
+      [(TIPI[p.tipo] || [p.tipo])[0], p.descrizione, p.locale, Piani.nomeDi(st, p.x)].filter(Boolean).join(" · "), [p.tipo, p.circuito].join(" "))).join("") || `<div class="voce"><div class="testo"><small>Ancora nessun punto</small></div></div>`}</div>
+    <div class="riquadro"><h4>Quadro e scatole (${st.scatole.length})</h4>${[...st.scatole].sort(ordina).map(b => voce("b", b.id, b.tipo === "Q" ? "⚡" : b.tipo === "CM" ? "📶" : Icone.html(b.tipo), b.id, [b.descrizione, Piani.nomeDi(st, b.x)].filter(Boolean).join(" · "))).join("")}</div>`, {
     dopo: el => {
       attivaCerca(el, ".riquadro .voce-bottone", ".riquadro");
       el.querySelectorAll("[data-k]").forEach(b => b.onclick = () => {
@@ -916,6 +928,7 @@ function pannello(s) {
   if (App.pannelloDi !== quale) { App.pannelloDi = quale; altezzaFoglio.clear(); $("#foglio").dataset.nome = ""; }   // un altro elemento: dall'inizio
   if (s.t === "r") return nomeStanza(o, o);
   if (s.t === "z") return CEI.pannello(o);
+  if (s.t === "s") return Piani.pannelloSalita(s.id);
   if (s.t === "a") Aperture.pannello(o); else if (s.t === "b") pannelloBox(o); else pannelloPunto(o);
   const chiave = s.t + ":" + s.id;
   if (chiave !== App.inquadrato) { App.inquadrato = chiave; requestAnimationFrame(() => { if (App.inquadrato === chiave) inquadra(s); }); }
@@ -932,9 +945,9 @@ function inquadra(s) {
   const cv = ed.cv.getBoundingClientRect();
   const alto = f.classList.contains("aperto") ? (f.classList.contains("mini") ? 64 : f.offsetHeight) : 0;
   const fondo = Math.min(ed.H, innerHeight - (parseFloat(f.style.bottom) || 0) - alto - cv.top);
-  const L = 36, R = ed.W - 64, T = 70, B = fondo - 30;
+  const L = 36, R = ed.W - 64, T = Piani.piu(st) ? 30 : 70, B = fondo - 30;   // con la barra dei piani lo spazio è meno
   if (B - T < 80) return;
-  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const quiX = pts.filter(p => Piani.di(p[0]) === Piani.di(o.x)), xs = quiX.map(p => p[0] - ed.fx), ys = quiX.map(p => p[1]);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
   const dentro = (k, ox, oy) => x0 * k + ox >= L && x1 * k + ox <= R && y0 * k + oy >= T && y1 * k + oy <= B;
   if (dentro(ed.k, ed.ox, ed.oy)) return;
@@ -1004,7 +1017,7 @@ function pannelloPunto(p) {
     <div class="campo"><label>Altezza da terra (cm)</label><input id="pp-z" type="number" inputmode="numeric" value="${Math.round((p.z || 0) * 100)}"></div>
     ${ALTEZZE[p.tipo] ? `<div class="gruppo-scelte altezze">${(p.tipo === "L" ? ALTEZZE.L[p.contenitore === "APPL" ? 1 : 0] : ALTEZZE[p.tipo]).map(([z, t]) => `<button class="scelta ${Math.abs(p.z - z) < 0.005 ? "attiva" : ""}" data-z="${z}">${t} ${num(z * 100)}</button>`).join("")}</div>` : ""}
     <div class="campo solo-pro"><label>Scatola di derivazione</label><select id="pp-box">${opzioni([["", `Automatica (la migliore${p.box && !p.box_fisso ? ": " + p.box : ""})`],
-      ...st.scatole.filter(b => Logica.famiglia(p.tipo, st).includes(b.tipo)).map(b => [b.id, b.id])], p.box_fisso ? p.box : "")}</select></div>
+      ...st.scatole.filter(b => Logica.famiglia(p.tipo, st).includes(b.tipo) && Piani.di(b.x) === Piani.di(p.x)).map(b => [b.id, b.id])], p.box_fisso ? p.box : "")}</select></div>
     ${categoria(p.tipo) !== "S" && p.tipo !== "PU" ? `<div class="campo solo-pro"><label>Circuito</label><select id="pp-c">${opzioni(circ, st.circuiti.some(c => c.id === p.circuito) ? p.circuito : "")}</select></div>` : ""}
     <div class="azioni"><button class="bottone" id="pp-dup">⧉ Duplica</button><button class="bottone pericolo" id="pp-del">🗑 Elimina</button></div>`, {
     modale: false,
@@ -1069,10 +1082,11 @@ function pannelloBox(b) {
   const st = App.st, ed = App.editor;
   const fisso = b.tipo === "Q" || b.tipo === "CM";
   const dors = st.dorsali.find(d => d.a === b.id) || {}, padre = dors.da || "";
-  const padri = st.scatole.filter(q => q.id !== b.id && (b.tipo === "SS" ? ["SS", "CM"] : ["SD", "Q"]).includes(q.tipo)).map(q => [q.id, q.id]);
+  const padri = st.scatole.filter(q => q.id !== b.id && (b.tipo === "SS" ? ["SS", "CM"] : ["SD", "Q"]).includes(q.tipo)).map(q => [q.id, q.id + (Piani.di(q.x) === Piani.di(b.x) ? "" : ` · ${Piani.nomeDi(st, q.x)}`)]);
   foglio(`<h3>${fisso ? (b.tipo === "Q" ? "Quadro elettrico" : "Centralino rete e TV") : esc((BOX[b.tipo] || ["Scatola"])[0])} <small style="color:var(--testo2);font-size:14px">${esc(b.id)}</small>
       <button class="icona" style="margin-left:auto" id="pb-chiudi">✕</button></h3>
     <p class="descr">${fisso ? "Trascinalo dove sarà davvero: tutte le linee partono da qui." : "Qui si fanno le giunzioni dei cavi della stanza. Trascinala per spostarla."}</p>
+    ${fisso && Piani.piu(st) ? `<div class="campo"><label>Piano</label><select id="pb-piano" data-originale>${opzioni(st.piani.map(p => [p.n, p.nome]), Piani.di(b.x))}</select></div>` : ""}
     ${(c => c.length ? `<p class="descr" style="margin:10px 0 4px"><b>Collegati qui (${c.length})</b> · linee blu sulla piantina, tocca per aprirlo</p>
       <div class="gruppo-scelte collegati">${c.map(p => `<button class="scelta" data-sel="${esc(p.id)}">${Icone.html(p.tipo, opzIcona(p), 18)} ${esc(p.id)}</button>`).join("")}</div>`
       : `<p class="descr" style="margin-top:8px">Ancora nessun punto collegato qui.</p>`)(st.punti.filter(p => p.box === b.id))}
@@ -1082,6 +1096,7 @@ function pannelloBox(b) {
     dopo: () => {
       $("#pb-chiudi").onclick = () => { ed.seleziona(null); chiudiFoglio(); };
       document.querySelectorAll("#foglio-corpo [data-sel]").forEach(x => x.onclick = () => ed.seleziona({ t: "p", id: x.dataset.sel }));
+      if ($("#pb-piano")) $("#pb-piano").onchange = e => Piani.sposta(b, +e.target.value);
       if (fisso) return;
       $("#pb-meglio").onclick = () => {
         const m = Logica.spostaAlMeglio(st, b.id);
@@ -1099,7 +1114,7 @@ function pannelloBox(b) {
         if (!Logica.ottimizza(st) && !pa) {    // collegamenti manuali e scelta «automatico»: la scatola più vicina
           const fam = b.tipo === "SS" ? ["SS", "CM"] : ["SD", "Q"];
           const c = st.scatole.filter(q => q !== b && fam.includes(q.tipo));
-          if (c.length) { const q = c.reduce((x, y) => (Math.abs(y.x - b.x) + Math.abs(y.y - b.y) < Math.abs(x.x - b.x) + Math.abs(x.y - b.y) ? y : x));
+          if (c.length) { const d = q => Piani.dist(st, [q.x, q.y], [b.x, b.y]), q = c.reduce((x, y) => (d(y) < d(x) ? y : x));
             st.dorsali.push({ da: q.id, a: b.id, mid: Logica.angolo(st, q, b) }); }
         }
       });
@@ -1108,7 +1123,7 @@ function pannelloBox(b) {
           const figli = st.dorsali.filter(d => d.da === b.id).map(d => d.a);
           const su = (st.dorsali.find(d => d.a === b.id) || {}).da;
           st.dorsali = st.dorsali.filter(d => d.a !== b.id && d.da !== b.id);
-          if (su) figli.forEach(f => st.dorsali.push({ da: su, a: f, mid: [] }));
+          if (su) figli.forEach(f => { const A = st.scatole.find(q => q.id === su), B = st.scatole.find(q => q.id === f); st.dorsali.push({ da: su, a: f, mid: A && B && Piani.di(A.x) !== Piani.di(B.x) ? Logica.angolo(st, A, B) : [] }); });
           st.scatole = st.scatole.filter(q => q !== b);
           st.punti.forEach(p => { if (p.box === b.id) p.box = ""; });
           Object.assign(ed.st, { dorsali: st.dorsali, scatole: st.scatole });
@@ -1130,13 +1145,15 @@ $("#e-menu").onclick = () => {
     <button class="bottone solo-it" data-a="quadro">⚡ Quadro elettrico</button>
     <button class="bottone" data-a="cant">🚧 Modalità cantiere</button>
     <button class="bottone" data-a="pian">🖼 Piantina</button>
+    <button class="bottone" data-a="piani">🏠 Piani della casa</button>
     <button class="bottone solo-pro" data-a="esp">⇪ Esporta il progetto (.zip)</button>
     <button class="bottone" data-a="leg">🔤 Legenda di icone e sigle</button>
     <button class="bottone" data-a="guida">❔ Come si fa</button>
+    <button class="bottone" data-a="segnala">💬 Segnala un problema</button>
     <button class="bottone" data-a="ren">✎ Rinomina</button></div>`, {
     dopo: el => el.querySelectorAll("[data-a]").forEach(b => b.onclick = () => {
       const a = b.dataset.a; chiudiFoglio();
-      ({ completa: () => completa(true), imp: impostazioni, circ: circuiti, ris: () => mostraRisultati(), quadro: apriQuadro, cant: apriCantiere, esp: esporta, guida: primiPassi, ren: rinomina, manca: () => Mancanti.mostra(), pian: menuPiantina, cerca: cercaNelDisegno, leg: legenda })[a]();
+      ({ completa: () => completa(true), imp: impostazioni, circ: circuiti, ris: () => mostraRisultati(), quadro: apriQuadro, cant: apriCantiere, esp: esporta, guida: primiPassi, segnala: () => Segnala.apri(), ren: rinomina, manca: () => Mancanti.mostra(), pian: menuPiantina, piani: () => Piani.gestisci(), cerca: cercaNelDisegno, leg: legenda })[a]();
     }) });
 };
 /* sezioni per tipo di linea: _d = dorsale (dal quadro alle scatole), senza suffisso = linea (dalla scatola al punto) */
@@ -1182,6 +1199,8 @@ function impostazioni() {
     <p class="descr">Tipo di impianto</p>${seg("i-sis", st.sistema, [["tradizionale", "Tradizionale"], ["stella", "Domotico"]])}${nota(`<span id="d-sistema">${SPIEGA.sistema[st.sistema] || ""}</span>`)}
     <div class="solo-pro"><p class="descr">Neutro nelle scatole degli interruttori</p>${seg("i-neutro", neutro, [["no", "Solo fase e ritorni"], ["si", "Anche il neutro"]])}${nota(`<span id="d-neutro_comandi">${SPIEGA.neutro_comandi[neutro]}</span>`)}
     <p class="descr">Luce comandata da 3 o più punti</p>${seg("i-multi", st.comandi_multipli || "rele", [["rele", "Pulsanti + relè"], ["invertitori", "Deviatori + invertitori"]])}</div>
+    <p class="descr">Fornitura del contatore</p>${seg("i-forn", Fornitura.tri(st) ? "tri" : "mono", [["mono", "Monofase 230 V"], ["tri", "Trifase 400 V"]])}${nota(`<span id="d-forn">${Fornitura.info(st)}</span>`)}
+    <p class="descr">Dove serve</p>${seg("i-uso", Officina.lavoro(st) ? "lavoro" : "casa", [["casa", "Casa"], ["lavoro", "Officina o laboratorio"]])}${nota(`<span id="d-uso">${Officina.info(st)}</span>`)}
     <p class="descr">Dove passano i tubi</p>${seg("i-posa", st.posa || "controsoffitto", [["controsoffitto", "Soffitto / controsoffitto"], ["pavimento", "Pavimento"]])}
     <div class="campo" id="c-soff" style="${st.posa === "pavimento" ? "display:none" : ""}"><label>Altezza del soffitto (cm)</label><input id="i-zs" type="number" inputmode="numeric" value="${cm}"></div>
     <div class="solo-pro"><p class="descr">Strada dei tubi dalla scatola ai punti</p>${seg("i-perc", st.percorso_tubi || "breve", [["breve", "Più corta"], ["muri", "Lungo i muri"], ["centro", "Dal centro"]])}${nota(`<span id="d-percorso_tubi">${SPIEGA.percorso_tubi[st.percorso_tubi || "breve"]}</span>`)}
@@ -1194,18 +1213,18 @@ function impostazioni() {
         <div class="riga-sez"><span>Linea</span>${seg(`i-${k}`, sezAttuale(st, k, "r"), vl.map(v => [v, v]))}</div>`).join("")}
       <div class="riga-sez"><span>Ritorni</span>${seg("i-sez_ritorni", st.sez_ritorni || "1,5", [["1,5", "1,5"], ["2,5", "2,5"]])}</div>
       <p class="descr" id="i-sez-nota">${notaSezioni(st)}</p></div></div></div>
-    <div class="riquadro solo-it"><h4>Livello dell'impianto (CEI 64-8)</h4><div style="padding:0 14px 12px">${seg("i-livello_cei", Dotazioni.livello(st), Object.entries(LIVELLI).map(([k, v]) => [k, v[0]]))}
+    <div class="riquadro solo-cei"><h4>Livello dell'impianto (CEI 64-8)</h4><div style="padding:0 14px 12px">${seg("i-livello_cei", Dotazioni.livello(st), Object.entries(LIVELLI).map(([k, v]) => [k, v[0]]))}
       ${nota(`<span id="d-livello_cei">${LIVELLI[Dotazioni.livello(st)][1]}</span>`)}</div></div>
     <details class="riquadro avanzate in-vista solo-pro"><summary>🔧 Impostazioni avanzate<small>diametro dei tubi, caduta di tensione</small></summary><div style="padding:0 14px 12px">
       <p class="descr">Tubo minimo per i punti</p>${seg("i-d_min", st.d_min || 20, [[20, "Ø 20"], [25, "Ø 25"], [32, "Ø 32"]])}
       <p class="descr">Tubo minimo per le dorsali</p>${seg("i-d_min_dorsali", st.d_min_dorsali || 25, [[20, "Ø 20"], [25, "Ø 25"], [32, "Ø 32"]])}
-      <p class="descr">Caduta di tensione massima</p>${seg("i-dv_max", st.dv_max || 4, [[4, "4 % (norma)"], [3, "3 %"], [2, "2 %"]])}
+      <p class="descr">Caduta di tensione massima</p>${seg("i-dv_max", Math.min(st.dv_max || 4, Paese.dvMax(st)), Paese.dvMax(st) === 3 ? [[3, "3 % (norma)"], [2, "2 %"]] : [[4, "4 % (norma)"], [3, "3 %"], [2, "2 %"]])}
       ${nota("Se un circuito supera la caduta di tensione, il calcolo aumenta da solo la sezione dei cavi.")}</div></details>
     ${scelte ? `<button class="bottone largo" id="i-pro">🔧 Mostra tutte le impostazioni</button>` : ""}
     <div class="azioni"><button class="bottone primario" onclick="chiudiFoglio()">Fatto</button></div>`, {
     dopo: el => {
       if (scelte) $("#i-pro").onclick = () => { Modo.imposta("pro"); toast("Modalità Professionista attiva: si cambia in Preferenze"); impostazioni(); };
-      $("#i-paese").onchange = e => { App.editor.cambia(() => { st.paese = e.target.value; }); Paese.applica(); impostazioni(); };
+      $("#i-paese").onchange = e => { App.editor.cambia(() => Paese.cambia(st, e.target.value)); Paese.applica(); impostazioni(); };
       const attiva = (id, b) => el.querySelectorAll(`#${id} button`).forEach(x => x.classList.toggle("attivo", x === b));
       const legame = (id, k, conv = v => v, poi) => el.querySelectorAll(`#${id} button`).forEach(b => b.onclick = () => {
         App.editor.cambia(() => { st[k] = conv(b.dataset.v); if (poi) poi(); });
@@ -1214,6 +1233,8 @@ function impostazioni() {
         if (d && SPIEGA[k]) d.textContent = SPIEGA[k][b.dataset.v] || "";
       });
       legame("i-sis", "sistema", v => v, () => setTimeout(costruisciStrumenti));
+      el.querySelectorAll("#i-forn button").forEach(b => b.onclick = () => { App.editor.cambia(() => Fornitura.imposta(b.dataset.v)); attiva("i-forn", b); $("#d-forn").textContent = Fornitura.info(st); });
+      el.querySelectorAll("#i-uso button").forEach(b => b.onclick = () => { App.editor.cambia(() => Officina.imposta(b.dataset.v)); attiva("i-uso", b); $("#d-uso").textContent = Officina.info(st); });
       legame("i-neutro", "neutro_comandi");
       legame("i-multi", "comandi_multipli");
       legame("i-posa", "posa", v => { $("#c-soff").style.display = v === "pavimento" ? "none" : ""; return v; });
@@ -1249,9 +1270,11 @@ const CIRC_PRONTI = [
   ["Ricarica auto (wallbox)", 32, "B", "6", "6", 32], ["Boiler / scaldabagno", 16, "A", "2,5", "2,5", 10],
   ["Esterni, cancello e irrigazione", 16, "A", "2,5", "2,5", 10],
 ];
+// solo con la fornitura trifase: linee a 400 V, corrente per fase
+const CIRC_PRONTI3 = [["Ricarica auto trifase (11 kW)", 16, "B", "4", "4", 16], ["Ricarica auto trifase (22 kW)", 32, "B", "6", "6", 32], ["Pompa di calore trifase", 16, "F", "4", "4", 10], ["Piano induzione trifase", 16, "F", "6", "6", 16]];
 const SEZ_C = ["1,5", "2,5", "4", "6", "10"], IN_C = [6, 10, 13, 16, 20, 25, 32, 40];
 function problemaCircuito(c) {
-  const iz = { "1,5": 17.5, "2,5": 24, "4": 32, "6": 41, "10": 57 }[c.sez_d], izr = { "1,5": 17.5, "2,5": 24, "4": 32, "6": 41, "10": 57 }[c.sez_r];
+  const iz = izQ(c, c.sez_d), izr = izQ(c, c.sez_r);
   if (iz && +c.In_A > iz) return `Protezione da ${c.In_A} A troppo grande per il cavo da ${c.sez_d} mm² (porta ${iz} A)`;
   if (izr && +c.In_A > izr) return `Protezione da ${c.In_A} A troppo grande per i cavi da ${c.sez_r} mm² ai punti (portano ${izr} A)`;
   if (+c.Ib > +c.In_A) return `Il carico (${c.Ib} A) supera la protezione (${c.In_A} A): scatterebbe`;
@@ -1262,8 +1285,9 @@ function circuiti() {
   const uso = id => st.punti.filter(p => p.circuito === id).length;
   foglio(`<h3>Circuiti</h3>
     <p class="descr">Ogni circuito ha la sua protezione nel quadro. Se non li crei tu, «Calcola» crea quelli tipici (luci e prese zona giorno/notte, cucina, bagni, wallbox, boiler…). Tocca un circuito per cambiarlo.</p>
+    ${Fornitura.tri() ? `<p class="descr">Hai la fornitura trifase: per wallbox, pompa di calore o piano a induzione a 400 V apri il circuito e scegli «Trifase». Per un motore scegli anche la potenza.</p>` : ""}
     <div class="riquadro">${st.circuiti.length ? st.circuiti.map((c, i) => { const pr = problemaCircuito(c); return `<button class="voce voce-bottone" data-i="${i}"><div class="testo">${esc(c.descrizione)}
-      <small>${esc(c.id)} · ${num(c.In_A)} A tipo ${esc(c.tipo || "A")} · cavi ${esc(c.sez_d)}${c.sez_r !== c.sez_d ? "/" + esc(c.sez_r) : ""} mm² · ${uso(c.id)} punti</small>
+      <small>${esc(c.id)} · ${c.tri && Fornitura.tri() ? (c.mot ? `motore ${num(c.mot.kw, 2)} kW · ` : "trifase · ") : ""}${num(c.In_A)} A tipo ${esc(c.tipo || "A")} · cavi ${esc(c.sez_d)}${c.sez_r !== c.sez_d ? "/" + esc(c.sez_r) : ""} mm² · ${uso(c.id)} punti</small>
       ${pr ? `<small style="color:var(--rosso)">⚠ ${esc(pr)}</small>` : ""}</div><span class="qta">›</span></button>`; }).join("")
       : `<div class="voce"><div class="testo"><small>Nessun circuito: li creo io al calcolo.</small></div></div>`}</div>
     <div class="azioni"><button class="bottone" id="ci-nuovo">＋ Nuovo circuito</button><button class="bottone primario" onclick="chiudiFoglio()">Fatto</button></div>`, {
@@ -1277,10 +1301,14 @@ function modificaCircuito(i) {
   let k = 1; while (st.circuiti.some(c => c.id === `C${String(k).padStart(2, "0")}`)) k++;
   const c = nuovo ? { id: `C${String(k).padStart(2, "0")}`, descrizione: "", In_A: 16, tipo: "A", sez_d: "2,5", sez_r: "2,5", Ib: 10 } : copia(st.circuiti[i]);
   const sel = (id, vals, v, fmt = x => x) => `<select id="${id}">${vals.map(x => `<option value="${x}" ${String(x) === String(v) ? "selected" : ""}>${fmt(x)}</option>`).join("")}</select>`;
-  const n = nuovo ? 0 : st.punti.filter(p => p.circuito === c.id).length;
+  const n = nuovo ? 0 : st.punti.filter(p => p.circuito === c.id).length, tri = Fornitura.tri(), base = Spagna.attiva() ? CIRC_PRONTI_ES : CIRC_PRONTI, pronti = tri ? [...base, ...CIRC_PRONTI3] : base;
   foglio(`<h3>${nuovo ? "Nuovo circuito" : esc(c.id)}</h3>
-    ${nuovo ? `<p class="descr">Scegli un circuito pronto o scrivi il tuo:</p><div class="gruppo-scelte">${CIRC_PRONTI.map((r, j) => `<button class="scelta" data-p="${j}">${esc(r[0])}</button>`).join("")}</div>` : ""}
+    ${nuovo ? `<p class="descr">Scegli un circuito pronto o scrivi il tuo:</p><div class="gruppo-scelte">${pronti.map((r, j) => `<button class="scelta" data-p="${j}">${esc(r[0])}</button>`).join("")}</div>` : ""}
     <div class="campo"><label>Nome</label><input type="text" id="ci-d" value="${esc(c.descrizione)}" placeholder="es. Prese garage"></div>
+    ${tri ? `<p class="descr">Tipo di linea</p><div class="segmenti" id="ci-tri"><button data-v="">Monofase 230 V</button><button data-v="1">Trifase 400 V</button></div><p class="descr" style="font-size:13px" id="ci-tri-nota"></p>
+    <div class="campo" id="ci-mot-c"><label>Motore</label>${sel("ci-mot", ["", ...Object.keys(MOTORI_A).map(Number).sort((a, b) => a - b)], (c.mot || {}).kw || "", x => x ? num(x, 2) + " kW" : "No")}</div>
+    <div class="campo" id="ci-inv-c"><label>Ha un inverter (variatore)</label>${sel("ci-inv", ["", "1"], (c.mot || {}).inv ? "1" : "", x => x ? "Sì" : "No")}</div>
+    <p class="descr" style="font-size:13px" id="ci-mot-nota"></p>` : ""}
     <div class="campo"><label>Protezione (A)</label>${sel("ci-in", IN_C, c.In_A, x => x + " A")}</div>
     <div class="campo"><label>Differenziale tipo</label>${sel("ci-t", ["A", "F", "AC", "B"], c.tipo || "A")}</div>
     <div class="campo"><label>Cavo dal quadro (mm²)</label>${sel("ci-sd", SEZ_C, c.sez_d)}</div>
@@ -1295,17 +1323,37 @@ function modificaCircuito(i) {
         c.sez_d = $("#ci-sd").value; c.sez_r = $("#ci-sr").value; c.Ib = parseFloat(String($("#ci-ib").value).replace(",", ".")) || 0;
         $("#ci-pr").textContent = problemaCircuito(c) ? "⚠ " + problemaCircuito(c) : "";
       };
+      const segnaLinea = () => {
+        if (!tri) return;
+        el.querySelectorAll("#ci-tri button").forEach(b => b.classList.toggle("attivo", !!b.dataset.v === !!c.tri));
+        $("#ci-tri-nota").textContent = c.tri ? "Cinque fili: L1, L2, L3, neutro e terra. Correnti per ogni fase. Solo per apparecchi trifase: controlla la scheda." : "Tre fili: una fase, neutro e terra.";
+        $("#ci-mot-c").style.display = c.tri ? "" : "none"; $("#ci-inv-c").style.display = c.mot ? "" : "none";
+        $("#ci-mot-nota").textContent = c.mot ? `Salvamotore ${Officina.campo(Officina.taratura(c.Ib))} A. La corrente è quella tipica di un motore da ${num(c.mot.kw, 2)} kW: se la targa dice altro, scrivila in «Carico previsto».` : "";
+      };
+      el.querySelectorAll("#ci-tri button").forEach(b => b.onclick = () => {
+        leggi(); Fornitura.linea(c, !!b.dataset.v); segnaLinea();
+        $("#ci-in").value = c.In_A; $("#ci-ib").value = c.Ib; leggi();
+      });
+      for (const id of ["#ci-mot", "#ci-inv"]) if ($(id)) $(id).addEventListener("change", () => {
+        leggi(); Officina.motore(c, +$("#ci-mot").value, !!$("#ci-inv").value); segnaLinea();
+        for (const [k, v] of [["in", c.In_A], ["ib", c.Ib], ["t", c.tipo], ["sd", c.sez_d], ["sr", c.sez_r]]) $("#ci-" + k).value = v;
+        leggi();
+      });
+      segnaLinea();
       el.querySelectorAll("select, input").forEach(x => x.onchange = leggi);
       leggi();
       el.querySelectorAll("[data-p]").forEach(b => b.onclick = () => {
-        const r = CIRC_PRONTI[+b.dataset.p];
+        const r = pronti[+b.dataset.p], t3 = CIRC_PRONTI3.includes(r);
+        delete c.mot; if (tri) { $("#ci-mot").value = ""; $("#ci-inv").value = ""; }
+        if (t3) { c.tri = true; delete c.mono; } else { delete c.tri; delete c.mono; }
+        segnaLinea();
         $("#ci-d").value = T(r[0]); $("#ci-in").value = r[1]; $("#ci-t").value = r[2]; $("#ci-sd").value = r[3]; $("#ci-sr").value = r[4]; $("#ci-ib").value = r[5];
         leggi();
       });
       $("#ci-ok").onclick = () => {
         leggi();
         if (!c.descrizione) return toast("Scrivi il nome del circuito");
-        App.editor.cambia(() => { if (nuovo) st.circuiti.push(c); else st.circuiti[i] = c; });
+        App.editor.cambia(() => { if (nuovo) st.circuiti.push(c); else st.circuiti[i] = c; if (tri && st.quadro && (st.quadro.comp || []).length) { Quadro.adegua(); Quadro.normalizza(); } });
         circuiti();
       };
       if ($("#ci-del")) $("#ci-del").onclick = () => {
@@ -1319,9 +1367,9 @@ function modificaCircuito(i) {
 /* ===================== MOTORE: completa / calcola / esporta / importa ===================== */
 async function datiMotore() {
   await salvaOra();
-  const { _img, ...d } = App.st;
-  const stato = JSON.stringify(d);
-  const piantina = App.rec.piantina ? new Uint8Array(await App.rec.piantina.arrayBuffer()) : null;
+  const stato = JSON.stringify(Piani.puro(App.st));
+  const piantina = {};   // piano → immagine
+  for (const [n, b] of Object.entries({ 0: App.rec.piantina, ...(App.rec.piantine || {}) })) if (b && Piani.trova(App.st, +n)) piantina[n] = new Uint8Array(await b.arrayBuffer());
   return { stato, piantina, lingua: perMotore() };
 }
 function applica(nuovo, report) {
@@ -1373,17 +1421,18 @@ function errore(e) {
     return foglio(`<h3>Serve internet</h3><p class="descr">La prima volta l'app scarica il motore di calcolo (circa 18 MB). Collegati al Wi-Fi o ai dati e riprova:
       dopo funziona anche senza rete.</p><div class="azioni"><button class="bottone primario" onclick="chiudiFoglio()">OK</button></div>`);
   }
+  if (typeof Segnala !== "undefined") Segnala.annota(m);
   // dal motore arriva tutto il percorso dell'errore Python: chi usa l'app legge solo il messaggio, il resto è a richiesta
   const ultima = m.trim().split("\n").pop(), nostro = /^ValueError: (.+)/.exec(ultima), tecnico = /Traceback/.test(m);
-  const testo = nostro ? nostro[1] : tecnico ? "C'è stato un errore nel motore di calcolo. Il progetto è al sicuro: riprova, e se succede ancora manda il dettaglio qui sotto a chi ti ha dato l'app." : m;
+  const testo = nostro ? nostro[1] : tecnico ? "C'è stato un errore nel motore di calcolo. Il progetto è al sicuro: riprova, e se succede ancora segnalacelo con il pulsante qui sotto." : m;
   foglio(`<h3>Qualcosa non è andato</h3><div class="avviso errore">${esc(testo)}</div>
     ${tecnico && !nostro ? `<details><summary>Dettaglio tecnico</summary><pre class="log">${esc(m)}</pre></details>` : ""}
-    <div class="azioni"><button class="bottone primario" onclick="chiudiFoglio()">OK</button></div>`);
+    <div class="azioni">${nostro ? "" : `<button class="bottone" onclick="Segnala.apri()">💬 Segnala</button>`}<button class="bottone primario" onclick="chiudiFoglio()">OK</button></div>`);
 }
 /* impronta di quello che entra nel calcolo: se cambia, i risultati salvati sono vecchi */
 function firma(st) {
-  const { _img, quadro, tubi_num, nome, livello_cei, cei, sanitari, paese, aperture, ...d } = st;
-  if (!_img && (aperture || []).length) d.aperture = aperture;   // senza piantina le disegnano le tavole
+  const { quadro, tubi_num, nome, livello_cei, cei, sanitari, paese, aperture, ...d } = Piani.puro(st);
+  if ((aperture || []).length && Piani.lista(st).some(p => !(st._imgs || {})[p.n])) d.aperture = aperture;   // senza piantina le disegnano le tavole
   const t = JSON.stringify(d); let h = 5381;
   for (let i = 0; i < t.length; i++) h = (h * 33 ^ t.charCodeAt(i)) >>> 0;
   return h.toString(36) + t.length;
@@ -1409,7 +1458,8 @@ $("#e-calcola").onclick = async () => {
     }
     App.ris.firma = firma(App.st);
     await Archivio.salvaRisultati(App.ris);
-    if (file["Tavola_1_Energia_v2.png"]) { App.rec.anteprima = await miniatura(file["Tavola_1_Energia_v2.png"]); await salvaRec(); }
+    const prima = Object.keys(file).filter(n => n.startsWith("Tavola_1_")).sort((a, b) => a.length - b.length)[0];
+    if (prima) { App.rec.anteprima = await miniatura(file[prima]); await salvaRec(); }
     attesa(false);
     mostraRisultati();
     if (typeof Guida !== "undefined") Guida.calcolato();
@@ -1436,7 +1486,7 @@ function traduciStato(st) {
   const loc = n => (st.locali.find(r => r.nome === n) || {}).nuovo || T(n);
   for (const r of st.locali) { r.classe = r.classe || Dotazioni.classe(r); r.nuovo = T(r.nome); }
   st.nome = T(st.nome);
-  const ids = Object.fromEntries(st.scatole.map(b => { const [, pre, n] = /^(S[DS]-)(.+)$/.exec(b.id) || []; return [b.id, n ? pre + T(n).replace(/\W/g, "") : b.id]; }));
+  const ids = Object.fromEntries(st.scatole.map(b => { const [, pre, n] = /^(S[DS]-)(.+)$/.exec(b.id) || []; return [b.id, n ? pre + T(n).normalize("NFD").replace(/\W/g, "") : b.id]; }));
   for (const b of st.scatole) b.id = ids[b.id];
   for (const p of st.punti) p.box = ids[p.box] || p.box;
   for (const d of st.dorsali) { d.da = ids[d.da] || d.da; d.a = ids[d.a] || d.a; }
@@ -1451,11 +1501,11 @@ async function importaDati(dati, nomeDef, auto = false, esempio = false) {
     const r = await Motore.chiama("importa", { dati, id });
     const st = r.stato;
     st.id = id; st.nome = st.nome || nomeDef; if (!PAESI[st.paese]) st.paese = "IT";   // i file di prima sono tutti italiani
-    if (esempio) { st.paese = Paese.predefinito(); traduciStato(st); }
+    if (esempio) { Paese.cambia(st, Paese.predefinito()); traduciStato(st); if (Spagna.attiva(st)) { st.circuiti = []; for (const p of st.punti) p.circuito = ""; } }   // i circuiti del REBT li propone «Calcola»
     st.collegamenti_auto = auto;   // un progetto fatto sul PC tiene scatole e dorsali come sono (attivabili in ⚙)
-    if (!r.piantinaDati) { st.larg = st.larg || 12; st.alt = st.alt || 9; }
-    const piantina = r.piantinaDati ? new Blob([r.piantinaDati], { type: "image/jpeg" }) : null;
-    await Archivio.salva({ id, nome: st.nome, aggiornato: Date.now(), stato: st, piantina });
+    st.larg = st.larg || 12; st.alt = st.alt || 9;
+    const { 0: piantina = null, ...piantine } = Object.fromEntries(Object.entries(r.piantineDati).map(([n, b]) => [n, new Blob([b], { type: "image/jpeg" })]));
+    await Archivio.salva({ id, nome: st.nome, aggiornato: Date.now(), stato: st, piantina, ...(Object.keys(piantine).length ? { piantine } : {}) });
     attesa(false);
     await apri(id);
   } catch (e) { attesa(false); errore(e); }
@@ -1473,7 +1523,7 @@ $("#b-esempio").onclick = async () => {
 /* ===================== RISULTATI ===================== */
 const SCHEDE = [["riep", "Riepilogo"], ["tav", "Tavole"], ["spesa", "Lista della spesa"], ["com", "Comandi"], ["ver", "Verifiche"], ["circ", "Circuiti"]];
 /* in Semplice restano fuori comandi e circuiti; all'estero anche i circuiti, che dipendono da regole locali */
-const schede = () => SCHEDE.filter(([k]) => !(["com", "circ"].includes(k) && !Modo.pro()) && !(k === "circ" && !Paese.italia()));
+const schede = () => SCHEDE.filter(([k]) => !(["com", "circ"].includes(k) && !Modo.pro()) && !(k === "circ" && !Paese.verificato()));
 let schedaAttiva = "riep";
 function mostraRisultati(resta = false) {
   if (!App.ris) return;
@@ -1494,7 +1544,7 @@ function mostraRisultati(resta = false) {
     el.insertAdjacentHTML("afterbegin", `<div class="avviso vecchi"><span>Excel, tavole ed etichette sono ancora nella lingua o per il Paese di prima.</span><button class="bottone primario piccolo" data-azione="ricalcola">Ricalcola</button></div>`);
   }
   if (schedaAttiva === "spesa") { attivaCerca(el, "label.voce", ".riquadro"); Spesa.lega(el, f); }
-  if (schedaAttiva === "ver" && Paese.italia()) Norme.lega(el);
+  if (schedaAttiva === "ver" && Paese.verificato()) Norme.lega(el);
   el.querySelectorAll("[data-vai]").forEach(b => b.onclick = () => { schedaAttiva = b.dataset.vai; mostraRisultati(); });
   el.querySelectorAll("[data-circ]").forEach(b => b.onclick = () => { const i = App.st.circuiti.findIndex(c => c.id === b.dataset.circ); if (i < 0) return toast("Questo circuito non c'è più: rifai Calcola"); vaiEditor(); modificaCircuito(i); });
   if (schedaAttiva === "com") attivaCerca(el, ".riquadro .voce");
@@ -1542,7 +1592,7 @@ function dati(f) {
 function riepilogo(f) {
   const d = dati(f);
   const mCavi = d.cavi.reduce((s, r) => s + (+r[3] || 0), 0), mTubi = d.tubi.reduce((s, r) => s + (+r[3] || 0), 0);
-  const it = Paese.italia(), prob = it ? Norme.tutte(f) : [], no = prob.filter(v => v.esito === "NO").length, dav = prob.filter(v => v.esito === "VERIFICA").length, att = prob.length - no - dav;
+  const it = Paese.verificato(), prob = it ? Norme.tutte(f) : [], no = prob.filter(v => v.esito === "NO").length, dav = prob.filter(v => v.esito === "VERIFICA").length, att = prob.length - no - dav;
   const euroTot = Spesa.totale(f), manca = it ? Mancanti.elenco(App.st).length : 0, q = Quadro.attuale(), t = Quadro.taglia(q), occ = Quadro.moduli(q) - Quadro.libere(q);
   const nDisp = d.serie.filter(r => ["INT1", "DEV1", "INV1", "PLS1", "CMT1", "PLS_L", "PLS_L2", "PLS_T"].includes(r[1])).reduce((s, r) => s + (+r[4] || 0), 0);
   const rep = App.ris.report || [];
@@ -1553,7 +1603,7 @@ function riepilogo(f) {
       ${card(`data-vai="com"`, num(nDisp), App.st.sistema === "stella" ? "pulsanti verso il quadro" : "interruttori e deviatori", "solo-pro")}
       ${card(`data-azione="tubi"`, `${num(mTubi)} m`, "di tubi corrugati")}
       ${card(`data-azione="cavi"`, `${num(mCavi)} m`, "di cavi")}
-      ${card(`data-vai="spesa"`, it || euroTot ? euro(euroTot, 0) : "🛒", it ? "materiali (stima)" : "lista dei materiali")}
+      ${card(`data-vai="spesa"`, Paese.italia() || euroTot ? euro(euroTot, 0) : "🛒", Paese.italia() ? "materiali (stima)" : "lista dei materiali")}
       ${card(`data-azione="quadro"`, `${occ}/${t}`, "moduli nel quadro", "solo-it")}
     </div>
     ${manca ? `<div class="avviso"><b>Mancano prese, luci o altri punti</b><br>Posso metterli io fino al minimo della norma, poi li sposti.<div class="av-azioni"><button class="bottone primario piccolo" data-azione="manca">➕ Aggiungi ciò che manca</button></div></div>` : ""}
@@ -1567,7 +1617,9 @@ function tavole() {
   const t = [["Tavola_1_Energia_v2.png", "Energia: tubi, scatole e collegamenti di luci, prese e comandi"],
     ["Tavola_2_Segnali_v2.png", "Segnali: rete, TV, citofono, allarme"]];
   if (App.st.punti.some(p => p.tipo === "LED")) t.push(["Tavola_3_Velette_LED_v2.png", "Strisce LED"]);
-  return t.filter(([n]) => fl[n]).map(([n, d]) => `<img class="tavola" data-img src="${url(n)}" alt="${esc(d)}"><div class="didascalia">${esc(d)} · tocca per ingrandire</div>`).join("");
+  const figura = (n, d) => (fl[n] ? `<img class="tavola" data-img src="${url(n)}" alt="${esc(d)}"><div class="didascalia">${esc(d)} · tocca per ingrandire</div>` : "");
+  const di = p => t.map(([n, d]) => figura(p.n ? n.replace(".png", `_P${p.n}.png`) : n, d)).join("");   // una serie per piano
+  return Piani.piu(App.st) ? [...App.st.piani].reverse().map(p => `<h4 class="titolo-piano" data-originale>${esc(p.nome)}</h4>${di(p)}`).join("") : di(Piani.lista(App.st)[0]);
 }
 const COLORI = { marrone: "#8B4513", blu: "#1E64DC", "giallo-verde": "linear-gradient(90deg,#E5D000 50%,#3AA53A 50%)", nero: "#1A1A1A", grigio: "#8C8C8C" };
 function spesa(f) { return Spesa.html(f); }
@@ -1581,10 +1633,10 @@ function comandi(f) {
     <div class="riquadro">${rows.map(r => `<div class="voce"><div class="testo"><b>${esc(r[0])}</b> <span class="etichetta-dispositivo">${esc(r[1])}</span>
       <small>Comandi: ${esc(r[4])}</small><small>Dispositivi: ${esc(r[5])}</small><small>Collegamenti nella scatola ${esc(r[3])}${r[6] ? " · " + esc(r[6]) : ""}</small></div></div>`).join("")}</div>`;
 }
-function verifiche(f) { return Paese.italia() ? Norme.pagina(f) : Paese.pagina(); }
+function verifiche(f) { return Paese.verificato() ? Norme.pagina(f) : Paese.pagina(); }
 function circuitiRis(f) {
-  const d = dati(f), dv = App.st.dv_max || 4;
-  return `<p class="descr">Caduta di tensione massima: ${num(dv, 1)} %${dv < 4 ? " (scelta da te, la norma ne ammette 4)" : ""}. Tocca un circuito per cambiare protezione o sezione.</p><div class="riquadro">${d.circ.map(r => `<button class="voce voce-bottone" data-circ="${esc(r[0])}">
+  const d = dati(f), lim = Paese.dvMax(), dv = Math.min(App.st.dv_max || lim, lim);
+  return `<p class="descr">Caduta di tensione massima: ${num(dv, 1)} %${dv < lim ? ` (scelta da te, la norma ne ammette ${lim})` : ""}. Tocca un circuito per cambiare protezione o sezione.</p><div class="riquadro">${d.circ.map(r => `<button class="voce voce-bottone" data-circ="${esc(r[0])}">
     <span class="esito ${r[12] === "OK" ? "OK" : "NO"}">${num(r[11], 1)}%</span>
     <div class="testo"><b>${esc(r[0])}</b> ${esc(r[1])}<small>protezione ${num(r[2])} A · dorsale ${esc(r[4])} mm² · linee ${esc(r[5])} mm² · punto più lontano ${esc(r[6])}</small></div><span class="qta">›</span></button>`).join("")}</div>`;
 }

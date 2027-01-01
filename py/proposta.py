@@ -11,8 +11,9 @@ tutto si annulla con Ctrl+Z (tranne i circuiti creati, che restano nell'elenco d
 import re
 
 import lingua
-from modello import (CIRCUITI_SPECIALI, CIRCUITI_TIPICI, S_PX, TIPI, bordo_poligono, categoria, centro_poligono, man,
-                     nel_poligono)
+import spagna
+from modello import (CIRCUITI_SPECIALI, CIRCUITI_TIPICI, PIANI, S_PX, TIPI, bordo_poligono, categoria, centro_poligono, man,
+                     nel_poligono, nome_piano, piano_di, tappe_salita)
 
 LUCI = ("L", "LED", "FAN", "LC")
 NOTTE = ("camera", "letto", "studio", "cameretta", "matrimoniale", "notte")
@@ -36,11 +37,13 @@ PAROLE_CIRCUITO = (
 )
 
 
-def circuito_tipico(tipo, locale, descrizione=""):
+def circuito_tipico(tipo, locale, descrizione="", z=0.3):
     """Descrizione del circuito tipico (CIRCUITI_TIPICI) per un punto; None = nessun circuito (segnali)."""
     cat = categoria(tipo)
     if cat == "S":
         return None
+    if lingua.PAESE == "ES":
+        return spagna.circuito(tipo, cat, z or 0, lambda pp: _ha(descrizione, pp), lambda pp: _ha(locale, pp))
     if tipo in ("PD", "AUX"):
         for parole, circ in PAROLE_CIRCUITO:
             if _ha(descrizione, parole):
@@ -65,25 +68,39 @@ DA_SOLI = ("Piano induzione", "Ricarica auto (wallbox)", "Boiler / scaldabagno")
 
 def _pieno(db, cid, desc, tipo):
     dentro = [p["tipo"] for p in db.punti.values() if p["circuito"] == cid and p["tipo"] != "PU"]
+    if lingua.PAESE == "ES":
+        return len(dentro) >= spagna.MASSIMI.get(desc, 99)
     if desc in DA_SOLI:
         return bool(dentro)
+    if desc == "Climatizzazione / caldaia":      # il clima non divide il circuito con la caldaia (CEI 64-8 tabella A, nota 8)
+        return any(t != tipo for t in dentro)
     return tipo in ("P", "PD") and sum(t in ("P", "PD") for t in dentro) >= PRESE_MAX
 
 
-def trova_o_crea_circuito(db, desc, report, tipo=""):
+def _altro_piano(db, cid, x):
+    return any(p["circuito"] == cid and piano_di(p["x"]) != piano_di(x) for p in db.punti.values() if p["tipo"] != "PU")
+
+
+def trova_o_crea_circuito(db, desc, report, tipo="", x=None):
     """Id del circuito con quella descrizione dove c'è ancora posto («Prese zona giorno», «Prese zona giorno 2»…); se manca
-    lo crea (salvato subito nel progetto)."""
-    nomi = {desc.lower(), lingua.NOMI.get(desc, desc).lower()}      # creato con l'app in italiano o in inglese
+    lo crea (salvato subito nel progetto). Nelle case su più piani luci e prese di zona hanno un circuito per piano
+    («Luci zona giorno · Primo piano»); x = posizione del punto."""
+    nomi = {n.lower() for n in lingua.nomi(desc)}      # creato con l'app in una qualsiasi delle sue lingue
+    piano = nome_piano(x) if x is not None and len(PIANI) > 1 and " zona " in desc else ""
+    del_piano = {f"{n} · {piano.lower()}" for n in nomi} if piano else nomi
     simili = {}
     for cid, c in db.circuiti.items():
-        m = re.match(r"(.*?)(?: (\d{1,2}))?$", (c["desc"] or "").strip().lower())
-        if m[1] in nomi:
-            simili[cid] = int(m[2] or 1)
+        d = (c["desc"] or "").strip().lower()
+        m = next((m for m in (re.fullmatch(re.escape(n) + r"(?: (\d{1,2}))?", d) for n in del_piano) if m), None)
+        if m:
+            simili[cid] = int(m[1] or 1)
+        elif piano and not _altro_piano(db, cid, x) and any(re.fullmatch(re.escape(n) + r"(?: \d{1,2})?", d) for n in nomi):
+            simili[cid] = 1      # nato quando la casa aveva un piano solo, e tutto su questo
     libero = next((cid for cid in simili if not _pieno(db, cid, desc, tipo)), None)
     if libero:
         return libero
-    num = f" {max(simili.values()) + 1}" if simili else ""
-    riga = next((lingua.t(c[0]) + num,) + tuple(c[1:]) for c in CIRCUITI_TIPICI + CIRCUITI_SPECIALI if c[0] == desc)
+    num = (f" · {piano}" if piano else "") + (f" {max(simili.values()) + 1}" if simili else "")
+    riga = next((lingua.t(c[0]) + num,) + tuple(c[1:]) for c in (spagna.CIRCUITI if lingua.PAESE == "ES" else CIRCUITI_TIPICI + CIRCUITI_SPECIALI) if c[0] == desc)
     k = 1
     while f"C{k:02d}" in db.circuiti:
         k += 1
@@ -134,6 +151,11 @@ def _cod(loc):
     return "".join(ch for ch in loc.title() if ch.isalnum())[:12] or "X"
 
 
+def _mid(par, x, y):
+    su = tappe_salita((par["x"], par["y"]), (x, y))
+    return [list(q) for q in su] if su else [[par["x"], round(y)]]
+
+
 def scatole_mancanti(db, report):
     """Una SD (energia) e, se servono, una SS (segnali) per stanza: dorsale dalla scatola più vicina."""
     for fam, t, cat_ok in ((("SD", "Q"), "SD", lambda c: c != "S"), (("SS", "CM"), "SS", lambda c: c == "S")):
@@ -149,13 +171,28 @@ def scatole_mancanti(db, report):
             loc = min(stanze, key=dist)
             stanze.remove(loc)
             c = _centro(db, loc)
+            piano = piano_di(c[0])
             par = min((b for b in db.scatole.values() if b["tipo"] in fam), key=lambda b: man((b["x"], b["y"]), c))
-            x, y, _ = _bordo_stanza(db, loc, par["x"], par["y"], 0.25 * S_PX)
+            verso = PIANI[piano]["salita"] if piano_di(par["x"]) != piano and piano in PIANI else (par["x"], par["y"])
+            x, y, _ = _bordo_stanza(db, loc, *verso, 0.25 * S_PX)
+            su = PIANI[piano]["salita"] if piano in PIANI else None
+            if su and max(abs(x - su[0]), abs(y - su[1])) < 0.45 * S_PX:      # non sopra al simbolo della salita: 60 cm verso il centro
+                x, y = (su[0] + (0.6 if c[0] > su[0] else -0.6) * S_PX, y) if abs(c[0] - su[0]) > abs(c[1] - su[1]) else (x, su[1] + (0.6 if c[1] > su[1] else -0.6) * S_PX)
             k = _id_libero(db, f"{t}-{_cod(loc)}")
             db.scatole[k] = dict(id=k, x=round(x), y=round(y), tipo=t, modello="DER196" if t == "SD" else "DER150",
                                  descrizione=lingua.t(f"Scatola derivazione {'energia' if t == 'SD' else 'segnali'} {loc.lower()}"))
-            db.dorsali.append(dict(da=par["id"], a=k, mid=[[par["x"], round(y)]]))
+            db.dorsali.append(dict(da=par["id"], a=k, mid=_mid(par, x, y)))
             report.append(f"Scatola {k} in {loc}, dorsale da {par['id']}")
+        for n, piano in PIANI.items():      # punti fuori dalle stanze su un piano senza scatole: una accanto alla salita
+            if (any(piano_di(p["x"]) == n and cat_ok(categoria(p["tipo"])) for p in db.punti.values())
+                    and not any(b["tipo"] in fam and piano_di(b["x"]) == n for b in db.scatole.values())):
+                x, y = piano["salita"][0] + 0.5 * S_PX, piano["salita"][1]
+                par = min((b for b in db.scatole.values() if b["tipo"] in fam), key=lambda b: man((b["x"], b["y"]), (x, y)))
+                k = _id_libero(db, f"{t}-{_cod(piano['nome'])}")
+                db.scatole[k] = dict(id=k, x=round(x), y=round(y), tipo=t, modello="DER196" if t == "SD" else "DER150",
+                                     descrizione=lingua.t(f"Scatola derivazione {'energia' if t == 'SD' else 'segnali'} {piano['nome'].lower()}"))
+                db.dorsali.append(dict(da=par["id"], a=k, mid=_mid(par, x, y)))
+                report.append(f"Scatola {k} in {piano['nome']}, dorsale da {par['id']}")
 
 
 def scatole_punti(db, report):
@@ -176,18 +213,18 @@ def circuiti_punti(db, report):
     for p in db.punti.values():
         if p["tipo"] == "PU" or p["circuito"] in db.circuiti or (p["circuito"] == "-" and categoria(p["tipo"]) == "S"):
             continue
-        desc = circuito_tipico(p["tipo"], p["locale"], p.get("descrizione", ""))
+        desc = circuito_tipico(p["tipo"], p["locale"], p.get("descrizione", ""), p.get("z"))
         if desc is None:
             p["circuito"] = "-"
             continue
-        p["circuito"] = trova_o_crea_circuito(db, desc, report, p["tipo"])
+        p["circuito"] = trova_o_crea_circuito(db, desc, report, p["tipo"], p["x"])
         n += 1
     for p in db.punti.values():   # comandi: circuito delle utenze che comandano (o delle luci della zona)
         if p["tipo"] != "PU" or p["circuito"] in db.circuiti:
             continue
         ut = [u for _, _, _, x in db.canali(p) for u in x if u in db.punti]
         cc = [db.punti[u]["circuito"] for u in ut if db.punti[u]["circuito"] in db.circuiti]
-        p["circuito"] = max(cc, key=cc.count) if cc else trova_o_crea_circuito(db, circuito_tipico("L", p["locale"]), report)
+        p["circuito"] = max(cc, key=cc.count) if cc else trova_o_crea_circuito(db, circuito_tipico("L", p["locale"]), report, x=p["x"])
         n += 1
     if n:
         report.append(f"{n} punti senza circuito: assegnato quello tipico per tipo e stanza")

@@ -25,7 +25,10 @@ const Posti = {
     });
     return out;
   },
-  vietato(st, x, y, z) { return (st.sanitari || []).some(s => CEI.zona(s, x, y, z)) || !!Aperture.problema(st, { x, y, z }, 0.1); },
+  vietato(st, x, y, z) {
+    if (z > 0.8 && z < 1.4 && st.punti.some(p => p.tipo === "IND" && Math.hypot(p.x - x, p.y - y) < 0.55 * S_PX)) return true;   // prese del piano di lavoro lontane dai fuochi
+    return (st.sanitari || []).some(s => CEI.zona(s, x, y, z)) || !!Aperture.problema(st, { x, y, z }, 0.1);
+  },
   /* il posto più lontano dai punti già messi (e dalle porte, se si sanno) */
   muro(st, r, z, { porte = [], lato = null, vicino = null } = {}) {
     const altri = [...st.punti.filter(p => p.locale === r.nome && p.z < 2.3), ...st.scatole], dist = (c, q) => Math.hypot(c.x - q.x, c.y - q.y);
@@ -66,12 +69,12 @@ const Mancanti = {
       agg(x.r.nome, "luce", x.manca.luci); agg(x.r.nome, "presa TV", x.manca.tv);
     }
     const mq = CEI.mq(st), liv = Dotazioni.livello(st), n = (...t) => st.punti.filter(p => t.includes(p.tipo)).length;
-    if (mq) {
-      agg("", "luce di emergenza", (mq > 100 ? 2 : 1) + (liv > 1 ? 1 : 0) - n("EM"));
+    if (mq && !Officina.lavoro(st)) {
+      if (!Spagna.attiva(st)) agg("", "luce di emergenza", (mq > 100 ? 2 : 1) + (liv > 1 ? 1 : 0) - n("EM"));
       const tv = out.filter(o => o.cosa === "presa TV").reduce((s, o) => s + o.n, 0);
-      agg("", "presa di rete", (mq <= 50 ? 1 : mq <= 100 ? 2 : liv === 3 ? 4 : 3) - n("MM", "LAN") - tv);
+      if (!Spagna.attiva(st)) agg("", "presa di rete", (mq <= 50 ? 1 : mq <= 100 ? 2 : liv === 3 ? 4 : 3) - n("MM", "LAN") - tv);
       if (!n("CAMP")) agg("", "campanello", 1);
-      if (!n("VCI")) agg("", "videocitofono", 1);
+      if (!n("VCI") && !Spagna.attiva(st)) agg("", "videocitofono", 1);
     }
     return out;
   },
@@ -79,6 +82,12 @@ const Mancanti = {
   ingresso(st) {
     const q = st.scatole.find(b => b.tipo === "Q"), dentro = st.locali.filter(r => !["esterno", "box", "escludi", "bagno", "wc"].includes(Dotazioni.classe(r)));
     return dentro.find(r => /ingresso|entrance|hall/i.test(r.nome)) || (q && dentro.find(r => Stanza.contiene(r, q.x, q.y))) || dentro.find(r => Dotazioni.classe(r) === "corridoio") || dentro[0] || null;
+  },
+  /* TV e rete vanno accanto a una presa di corrente (37.5): quella della stanza che non ne ha già una vicina */
+  presaLibera(st, r) {
+    const qui = st.punti.filter(p => p.locale === r.nome), tv = qui.filter(p => ["MM", "LAN"].includes(p.tipo));
+    const prese = qui.filter(p => p.tipo === "P" && p.z < 0.8), sole = prese.filter(p => !tv.some(q => Math.hypot(q.x - p.x, q.y - p.y) <= S_PX));
+    return sole[0] || prese[0] || null;
   },
   applica(st, porte = Aperture.porte(st)) {
     const fatto = [], el = this.elenco(st), trova = n => st.locali.find(r => r.nome === n), q = st.scatole.find(b => b.tipo === "Q");
@@ -99,13 +108,13 @@ const Mancanti = {
           if (fuori) ok = metti(r, "L", Posti.muro(st, r, 2.2, { porte }), { z: 2.2, applique: true, descrizione: T("Luce esterna") });
           else if (cl === "bagno" && una) ok = metti(r, "L", Posti.muro(st, r, 1.9, { porte }), { z: 1.9, applique: true, descrizione: T("Luce specchio") });
           else ok = metti(r, "L", Posti.soffitto(st, r, cl === "bagno" ? 1 : n), {});
-        } else if (cosa === "presa TV") ok = metti(r, "MM", Posti.muro(st, r, 0.3, { porte }), {});
+        } else if (cosa === "presa TV") ok = metti(r, "MM", Posti.muro(st, r, 0.3, { porte, vicino: this.presaLibera(st, r) }), {});
         else if (cosa === "luce di emergenza") {
           const rr = i ? st.locali.find(x => Dotazioni.classe(x) === "corridoio" && !st.punti.some(p => p.tipo === "EM" && p.locale === x.nome)) || casa : casa;
           ok = !!rr && metti(rr, "EM", Posti.muro(st, rr, 2.2, { porte, vicino: q }), {});
         } else if (cosa === "presa di rete") {
           const cc = st.locali.filter(x => ["ordinaria", "camera"].includes(Dotazioni.classe(x))), rr = [...cc].sort((a, b) => st.punti.filter(p => p.tipo === "LAN" && p.locale === a.nome).length - st.punti.filter(p => p.tipo === "LAN" && p.locale === b.nome).length)[0] || casa;
-          ok = !!rr && metti(rr, "LAN", Posti.muro(st, rr, 0.3, { porte }), {});
+          ok = !!rr && metti(rr, "LAN", Posti.muro(st, rr, 0.3, { porte, vicino: this.presaLibera(st, rr) }), {});
         } else if (casa) ok = metti(casa, cosa === "campanello" ? "CAMP" : "VCI", Posti.muro(st, casa, 1.45, { vicino: porte[0] || q }), {});
         if (ok) messi++;
       }
@@ -121,8 +130,8 @@ const Mancanti = {
     const st = App.st;
     if (!st.locali.length) return toast("Prima disegna le stanze: da lì capisco che cosa serve");
     const el = this.elenco(st);
-    if (!el.length) return foglio(`<h3>Non manca niente</h3><p class="descr">Prese, luci, TV, rete e citofono arrivano al minimo della norma ${Paese.italia() ? "" : "italiana "}per il livello scelto.</p><div class="azioni"><button class="bottone primario" onclick="chiudiFoglio()">OK</button></div>`);
-    foglio(`<h3>➕ Aggiungi ciò che manca</h3><p class="descr">Per arrivare al minimo della norma ${Paese.italia() ? "" : "italiana "}(CEI 64-8, livello ${Dotazioni.livello(st)}) aggiungo questi punti. Poi li trascini dove preferisci.</p>
+    if (!el.length) return foglio(`<h3>Non manca niente</h3><p class="descr">${Spagna.attiva(st) ? "Prese e luci arrivano al minimo della ITC-BT-25." : `Prese, luci, TV, rete e citofono arrivano al minimo della norma ${Paese.italia() ? "" : "italiana "}per il livello scelto.`}</p><div class="azioni"><button class="bottone primario" onclick="chiudiFoglio()">OK</button></div>`);
+    foglio(`<h3>➕ Aggiungi ciò che manca</h3><p class="descr">${Spagna.attiva(st) ? "Per arrivare al minimo della ITC-BT-25 aggiungo questi punti. Poi li trascini dove preferisci." : `Per arrivare al minimo della norma ${Paese.italia() ? "" : "italiana "}(CEI 64-8, livello ${Dotazioni.livello(st)}) aggiungo questi punti. Poi li trascini dove preferisci.`}</p>
       <div class="riquadro">${el.map(e => `<div class="voce"><div class="testo">${esc(this.testo(e))}</div></div>`).join("")}</div>
       <div class="azioni"><button class="bottone" onclick="chiudiFoglio()">Annulla</button><button class="bottone primario" id="mn-ok">Aggiungi</button></div>`, { dopo: () => {
       $("#mn-ok").onclick = () => {
@@ -172,7 +181,7 @@ const Modelli = {
       const loc = Logica.locale(st, px(x), px(y)).toLowerCase();
       Logica.nuovoPunto(st, tipo, px(x), px(y), o.descrizione ? { descrizione: `${T(o.descrizione)} ${loc}` } : {});
     }
-    st.quadro = { kw: 6, taglia: 0, comp: [] };   // piano a induzione: 3 kW non bastano
+    st.quadro = { kw: Spagna.attiva(st) ? 5.75 : 6, taglia: 0, comp: [] };   // piano a induzione: 3 kW non bastano
     const stanza = n => st.locali.find(r => r.nome === T(n));
     const porte = m.porte.map(([x, y, n, l]) => Aperture.nuova(st, "PORTA", px(x), px(y), { r: stanza(n), l }));
     for (const [x, y, n, l, tipo] of m.finestre) Aperture.nuova(st, tipo || "FINESTRA", px(x), px(y), { r: stanza(n), l });

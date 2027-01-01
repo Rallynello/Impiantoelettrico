@@ -185,8 +185,63 @@ def categoria(t):
     return "E15"
 
 
+# ---- case su più piani: stesse regole di js/piani.js. I piani stanno uno accanto all'altro nelle stesse coordinate,
+# ognuno spostato a destra di PASSO_PIANO; tra un piano e l'altro i tubi passano dalla «salita» e si conta il dislivello.
+PASSO_PIANO = 140 * S_PX
+PIANI = OrderedDict()      # n -> dict(nome, q = quota del pavimento in m, salita = (x, y)); vuoto = un piano solo
+
+
+def imposta_piani(js):
+    """js: testo JSON [{n, nome, h, salita: {x, y}}] dal piano più basso al più alto (meta «piani»)."""
+    PIANI.clear()
+    try:
+        lista = json.loads(js or "[]")
+    except ValueError:
+        lista = []
+    q = 0.0
+    for p in lista:
+        s = p.get("salita") or {"x": p["n"] * PASSO_PIANO + 40, "y": 40}
+        PIANI[p["n"]] = dict(nome=p.get("nome") or "", q=q, salita=(s["x"], s["y"]))
+        q += float(p.get("h") or 3)
+
+
+def piano_di(x):
+    return math.floor(x / PASSO_PIANO + 0.25) if PIANI else 0
+
+
+def nome_piano(x):
+    return (PIANI.get(piano_di(x)) or {}).get("nome", "")
+
+
 def man(a, b):
+    """Metri tra due punti: in orizzontale e verticale; su piani diversi passando dalla salita dei tubi."""
+    if PIANI:
+        pa, pb = PIANI.get(piano_di(a[0])), PIANI.get(piano_di(b[0]))
+        if pa and pb and pa is not pb:
+            sa, sb = pa["salita"], pb["salita"]
+            return (abs(a[0] - sa[0]) + abs(a[1] - sa[1]) + abs(b[0] - sb[0]) + abs(b[1] - sb[1])) / S_PX + abs(pa["q"] - pb["q"])
     return (abs(a[0] - b[0]) + abs(a[1] - b[1])) / S_PX
+
+
+def tappe_salita(a, b):
+    """Punti intermedi tra a e b su piani diversi: la salita dei tubi di ognuno dei due ([] sullo stesso piano)."""
+    na, nb = piano_di(a[0]), piano_di(b[0])
+    if na == nb or na not in PIANI or nb not in PIANI:
+        return []
+    sa, sb = PIANI[na]["salita"], PIANI[nb]["salita"]
+    return [(sa[0], a[1]), sa, sb, (sb[0], b[1])]
+
+
+def sul_piano(path, n):
+    """I pezzi del percorso che stanno sul piano n, nelle coordinate del suo foglio."""
+    out, pezzo = [], []
+    for x, y in path:
+        if piano_di(x) == n:
+            pezzo.append((x - n * PASSO_PIANO, y))
+        elif pezzo:
+            out.append(pezzo)
+            pezzo = []
+    return [p for p in out + [pezzo] if len(p) > 1]
 
 
 def fm(v, d=2):
@@ -463,6 +518,7 @@ class ProgettoDB:
         self.misurati = dict(c.execute("SELECT id, data FROM misurati"))
         c.execute("CREATE TABLE IF NOT EXISTS meta(chiave TEXT PRIMARY KEY, valore TEXT)")
         self.meta = dict(c.execute("SELECT chiave, valore FROM meta"))
+        imposta_piani(self.meta.get("piani"))
         c.execute("CREATE TABLE IF NOT EXISTS dotazioni(ord INTEGER, locale TEXT PRIMARY KEY, fascia TEXT, "
                   "prese INTEGER, prese_piano INTEGER, luci INTEGER, tv INTEGER)")
         self.leggi_posa()
@@ -786,7 +842,7 @@ class ProgettoDB:
         for n, (x0, y0, x1, y1) in self.locali.items():
             if x0 <= x <= x1 and y0 <= y <= y1 and (n not in getattr(self, "poligoni", {}) or nel_poligono(self.poligoni[n], x, y)):
                 return n
-        best = min(self.punti.values(), key=lambda p: (p["x"] - x) ** 2 + (p["y"] - y) ** 2, default=None)
+        best = min((p for p in self.punti.values() if piano_di(p["x"]) == piano_di(x)), key=lambda p: (p["x"] - x) ** 2 + (p["y"] - y) ** 2, default=None)
         return best["locale"] if best else "Esterno"
 
     def dentro(self, loc, x, y):
@@ -799,7 +855,7 @@ class ProgettoDB:
     def box_auto(self, tipo, locale, x, y):
         az = any(b["tipo"] == "AZ" for b in self.scatole.values())
         fam = ("AZ",) if tipo == "TZ" and az else ("SS", "CM") if categoria(tipo) == "S" else ("SD", "Q")
-        cand = [b for b in self.scatole.values() if b["tipo"] in fam]
+        cand = [b for b in self.scatole.values() if b["tipo"] in fam and piano_di(b["x"]) == piano_di(x)]
         if not cand:
             return ""
         same = [b for b in cand if self.dentro(locale, b["x"], b["y"])]

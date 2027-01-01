@@ -3,7 +3,7 @@
 const BASE = new URL("../", self.location).href;
 importScripts(BASE + "pyodide/pyodide.js");
 
-const FILE_PY = ["generatore_impianto.py", "modello.py", "proposta.py", "stampe_cantiere.py", "bridge.py", "lingua.py"];
+const FILE_PY = ["generatore_impianto.py", "modello.py", "proposta.py", "stampe_cantiere.py", "bridge.py", "lingua.py", "spagna.py"];
 const FONT = ["LiberationSans-Regular.ttf", "LiberationSans-Bold.ttf"];
 const RUOTE = ["et_xmlfile-2.0.0-py3-none-any.whl", "openpyxl-3.1.5-py2.py3-none-any.whl"];
 let py = null, bridge = null, pronto = null;
@@ -80,29 +80,31 @@ function scriviTmp(nome, bytes) {
   py.FS.writeFile(p, bytes);
   return p;
 }
+/* piantine {piano: immagine} → testo JSON {piano: percorso}, come le vuole bridge.py */
+const scriviPiantine = pp => JSON.stringify(Object.fromEntries(Object.entries(pp || {}).map(([n, b]) => [n, scriviTmp(`piantina_${n}.bin`, b)])));
 
 const COMANDI = {
   async calcola({ stato, piantina, lingua }) {
     bridge.imposta_lingua(lingua || "{}");
-    const res = JSON.parse(bridge.calcola(stato, scriviTmp("piantina.bin", piantina)));
+    const res = JSON.parse(bridge.calcola(stato, scriviPiantine(piantina)));
     res.dati = {};
     for (const f of res.file) res.dati[f.split("/").pop()] = file(f);
     return res;
   },
   async completa({ stato, piantina, lingua }) {
     bridge.imposta_lingua(lingua || "{}");
-    return JSON.parse(bridge.completa(stato, scriviTmp("piantina.bin", piantina)));
+    return JSON.parse(bridge.completa(stato, scriviPiantine(piantina)));
   },
   async esporta({ stato, piantina }) {
-    return { zip: file(bridge.esporta_zip(stato, scriviTmp("piantina.bin", piantina))) };
+    return { zip: file(bridge.esporta_zip(stato, scriviPiantine(piantina))) };
   },
   async etichette({ stato, piantina, tipo, chiavi, lingua }) {
     bridge.imposta_lingua(lingua || "{}");
-    return { pdf: file(bridge.etichette(stato, tipo, chiavi || "[]", scriviTmp("piantina.bin", piantina))) };
+    return { pdf: file(bridge.etichette(stato, tipo, chiavi || "[]", scriviPiantine(piantina))) };
   },
   async importa({ dati, id }) {
     const res = JSON.parse(bridge.importa(scriviTmp("import.bin", dati), id));
-    if (res.piantina) res.piantinaDati = file(res.piantina);
+    res.piantineDati = Object.fromEntries(Object.entries(res.piantine).map(([n, p]) => [n, file(p)]));
     return res;
   },
 };

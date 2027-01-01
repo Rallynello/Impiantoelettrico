@@ -4,7 +4,7 @@ const EMOJI_DESCR = [
   [/forno/i, "♨️"], [/lavastoviglie/i, "🍽️"], [/frigo|congelatore/i, "🧊"], [/lavatrice/i, "🧺"], [/asciugatrice/i, "💨"],
   [/boiler|scaldabagno/i, "🚿"], [/wallbox|ricarica/i, "🚗"], [/cancello|basculante/i, "🚧"], [/irrigaz/i, "💧"],
   [/pompa sommersa|pozzo|autoclave/i, "💦"], [/cappa/i, "🌫️"], [/scaldasalviette/i, "♨️"], [/VMC|ventil/i, "🌀"],
-  [/termostato/i, "🌡️"], [/gas/i, "⚠️"],
+  [/termostato/i, "🌡️"], [/gas/i, "⚠️"], [/motore|compressore|tornio|saldatrice/i, "⚙️"],
 ];
 const Icone = {
   emoji(tipo, descr) {
@@ -18,7 +18,7 @@ const Icone = {
     cx.save();
     cx.lineWidth = o.scelto ? lw * 1.6 : lw; cx.strokeStyle = bordo; cx.lineJoin = "round"; cx.lineCap = "round";
     if (tipo === "L") {   // lampadina; a parete: con il muro di fianco
-      if (o.parete) { cx.fillStyle = "#55555A"; cx.fillRect(X - r * 1.12, Y - r, r * 0.3, r * 2); }
+      if (o.parete) { cx.fillStyle = "#7C7C82"; cx.fillRect(X - r * 1.12, Y - r, r * 0.3, r * 2); }
       const x = X + (o.parete ? r * 0.16 : 0), R = r * 0.76, cy = Y - r * 0.26;
       cx.fillStyle = "#FFD60A";
       cx.beginPath(); cx.arc(x, cy, R, Math.PI * 0.75, Math.PI * 0.25); cx.lineTo(x + R * 0.45, Y + r * 0.55); cx.lineTo(x - R * 0.45, Y + r * 0.55); cx.closePath(); cx.fill(); cx.stroke();
@@ -92,7 +92,7 @@ const SIGLE = [
     ["QPT", "quadro elettrico"], ["CM", "centralino rete e TV"], ["SD", "scatola di derivazione energia (230 V)"], ["SS", "scatola di derivazione segnali (rete, TV, citofono)"],
     ["503 · 504 · 506", "scatola da incasso da 3, 4 o 6 moduli"]]],
   ["Fili", [
-    ["F", "fase (marrone)"], ["N", "neutro (blu)"], ["PE", "terra (giallo-verde)"], ["RL", "ritorno lampada: dall'interruttore alla luce"],
+    ["F", "fase (marrone)"], ["L1 · L2 · L3", "le tre fasi di un impianto trifase (marrone, nero, grigio)"], ["N", "neutro (blu)"], ["PE", "terra (giallo-verde)"], ["RL", "ritorno lampada: dall'interruttore alla luce"],
     ["RD", "fili tra due deviatori"], ["RP", "ritorno dal pulsante al relè"], ["SU / GIU", "salita e discesa della tapparella"]]],
   ["Protezioni nel quadro", [
     ["RCBO", "magnetotermico-differenziale: protegge cavo e persone"], ["MT", "magnetotermico: protegge il cavo"], ["Δ 30 mA", "differenziale (salvavita)"],
@@ -109,6 +109,7 @@ function legenda() {
       ${riga(Icone.html("L"), "Luce a soffitto", "L")}${riga(Icone.html("L", { parete: true }), "Luce a parete (applique)", "L")}
       ${nel.map(t => riga(Icone.html(t), TIPI[t][0], t)).join("")}
       ${riga(Icone.html("SD"), "Scatola di derivazione energia", "SD")}${riga(Icone.html("SS"), "Scatola di derivazione segnali", "SS")}
+      ${Piani.piu(st) ? riga(Piani.simbolo(), "Salita dei tubi tra i piani") : ""}
       ${riga(Icone.html("P", { n: 3 }), "Numero blu: quante prese o quanti tasti ci sono in quella scatola")}
       ${riga(`<span class="bollo-avviso">!</span>`, "Punto esclamativo: luce o comando ancora da collegare")}</div>
     ${SIGLE.map(([t, vv]) => `<div class="riquadro"><h4>${esc(t)}</h4>${vv.map(([s, d]) => `<div class="voce"><span class="codice">${esc(s)}</span><div class="testo">${esc(d)}</div></div>`).join("")}</div>`).join("")}

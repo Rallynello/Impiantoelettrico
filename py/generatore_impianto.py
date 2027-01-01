@@ -19,10 +19,12 @@ from collections import defaultdict, OrderedDict
 from PIL import Image, ImageFont
 
 import lingua
+import spagna
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.utils import get_column_letter
-from modello import PERCORSI_TUBI, percorso_collegamento, poligono_valido, area_poligono
+from modello import (PERCORSI_TUBI, PIANI, PASSO_PIANO, area_poligono, imposta_piani, man, nome_piano, percorso_collegamento,
+                     piano_di, poligono_valido, sul_piano, tappe_salita)
 
 def _cartella_progetto():
     d = os.environ.get("IMPIANTO_PROGETTO")
@@ -71,7 +73,7 @@ STD_DEF = OrderedDict([
     # se non c'è la scatola MONT), attraversamento solaio, sezione del cavo e potenza per la caduta di tensione
     ("mont_l_monte", 5.0), ("mont_solaio", 3.0), ("mont_sez", "10"), ("mont_kw", 6.0),
 ])
-SEZ_MONT = ("6", "10", "16")
+SEZ_MONT = ("6", "10", "16", "25", "35")
 POSE = ("controsoffitto", "pavimento")
 STD = dict(STD_DEF)
 AVVISI_STD = []
@@ -80,23 +82,31 @@ SENZA_CIRC = []      # punti di energia esclusi dal calcolo: [(id, motivo)]
 # ---------------------------------------------------------------------------
 CAVI = {
     "FS17 1,5": 3.0, "FS17 2,5": 3.6, "FS17 4": 4.2, "FS17 6": 4.8, "FS17 10": 6.2,
-    "FG16OR16 3G6": 15.0, "FG16OR16 3G10": 17.5, "FG16OR16 3G16": 20.0, "FG16OR16 4G1,5 (interconn. clima)": 10.5, "Bus clima 2x0,75 sch.": 6.0,
+    "FG16OR16 3G6": 15.0, "FG16OR16 3G10": 17.5, "FG16OR16 3G16": 20.0, "FG16OR16 5G6": 18.0, "FG16OR16 5G10": 21.0, "FG16OR16 5G16": 24.0, "FG16OR16 3G25": 24.5, "FG16OR16 3G35": 27.5, "FG16OR16 5G25": 29.5, "FG16OR16 5G35": 33.0, "FG16OR16 4G1,5 (interconn. clima)": 10.5, "Bus clima 2x0,75 sch.": 6.0,
     "UTP Cat6": 6.0, "Coax SAT": 6.8, "Allarme 2x0,22+2x0,75 sch.": 5.0,
     "Bus Airzone 2x0,22+2x0,5 sch.": 5.5, "Bus videocitofono 2x1,5 twist.": 7.0,
     "Cavo casse 2x1,5": 6.5, "HDMI (con connettore)": 8.0, "Cavo LED 24V 4x0,75 (+,-,dati,riserva)": 6.5,
 }
-CORR = OrderedDict([(20, 14.1), (25, 18.3), (32, 24.3), (40, 31.2), (50, 39.6)])
+CORR = OrderedDict([(20, 14.1), (25, 18.3), (32, 24.3), (40, 31.2), (50, 39.6), (63, 50.6)])
 
 # Portata posa B1 (cavi unipolari in tubo), PVC, 2 conduttori caricati, 30 °C (CEI-UNEL 35024/1)
 IZ0 = {"1,5": 17.5, "2,5": 24.0, "4": 32.0, "6": 41.0, "10": 57.0}
+# Come sopra ma con 3 conduttori caricati: linee trifase
+IZ3 = {"1,5": 15.5, "2,5": 21.0, "4": 28.0, "6": 36.0, "10": 50.0}
 KGR = {1: 1.0, 2: 0.80, 3: 0.70, 4: 0.65, 5: 0.60, 6: 0.57, 7: 0.54, 8: 0.52, 9: 0.50, 12: 0.45, 16: 0.41, 20: 0.38}
 K_T35 = 0.94   # fattore temperatura 35 °C per PVC (fascia a pavimento sopra il radiante)
 
+def es():
+    """Progetto in Spagna: valgono le regole del REBT (py/spagna.py)."""
+    return META.get("paese") == "ES"
+
+def k_temp(pavimento):
+    """Fattore di temperatura; le portate spagnole sono già a 40 °C."""
+    return K_T35 if pavimento and not es() else 1.0
+
 def kgr(n):
-    for k in sorted(KGR):
-        if n <= k:
-            return KGR[k]
-    return 0.38
+    t = spagna.KGR if es() else KGR
+    return next((t[k] for k in sorted(t) if n <= k), min(t.values()))
 
 def sezf(s):
     return float(s.replace(",", "."))
@@ -107,6 +117,9 @@ def sezf(s):
 CIRCUITI = OrderedDict()
 CIRCUITI_STD = OrderedDict()            # come impostati dall'utente, prima dell'aumento automatico
 CIRCUITO_GENERICO = ("", 16, "A", "2,5", "2,5", 10)   # valori di riserva se un dato del DB non è leggibile
+TRIFASE = False    # fornitura a 400 V (meta «trifase»); le linee monofase restano a 230 V, su una delle tre fasi
+MOTORI = {}        # circuiti con un motore trifase: id -> {"kw", "inv"} (protezione con salvamotore)
+CIRC_TRI = set()   # circuiti con linea trifase: L1, L2, L3, neutro e terra
 BOX = OrderedDict()
 DORSALI = []
 LOCALI = {}
@@ -143,6 +156,7 @@ CAT_CONT = [
     ("507", "Scatola 507 (7 moduli)", 7, 3.20, 16.90, "parete"),
     ("503N", "Scatola 503 senza placca (termostato/monitor)", 0, 0.57, 0.0, "parete"),
     ("IP55", "Scatola stagna IP55 esterna (3 moduli)", 3, 9.50, 0.0, "parete"),
+    ("CEE", "Presa industriale da parete (corpo compreso)", 3, 0.0, 0.0, "parete"),
     ("PAV", "Scatola da pavimento / torretta (3 moduli)", 3, 25.0, 0.0, "pavimento"),
     ("TONDA", "Scatola tonda Ø65 (uscita cavo / sensore)", 0, 0.60, 0.0, "parete"),
     ("APPL", "Punto luce a parete (scatola tonda Ø65)", 0, 0.60, 0.0, "parete"),
@@ -165,6 +179,10 @@ CAT_FRUTTI = [
     ("RJ45", "Presa RJ45 Cat6", 1, "dati", 1, 12.0, "Vimar Linea (stima)"),
     ("TV", "Presa TV-SAT", 1, "tv", 1, 8.00, "Vimar Linea (stima)"),
     ("USCITA", "Uscita cavo con fermacavo", 1, "uscita", 0, 3.00, "Vimar Linea (stima)"),
+    ("CEE5_16", "Presa industriale 3P+N+T 16A 400V da parete, interbloccata", 3, "presa", 1, 28.50, "CEI EN 60309"),
+    ("CEE5_32", "Presa industriale 3P+N+T 32A 400V da parete, interbloccata", 3, "presa", 1, 36.50, "CEI EN 60309"),
+    ("CEE3_16", "Presa industriale 2P+T 16A 230V da parete, interbloccata", 3, "presa", 1, 25.90, "CEI EN 60309"),
+    ("CEE3_32", "Presa industriale 2P+T 32A 230V da parete, interbloccata", 3, "presa", 1, 75.00, "CEI EN 60309"),
     ("EMERG", "Lampada di emergenza estraibile 3 moduli", 3, "emergenza", 0, 27.99, "Beghelli"),
     ("SUON", "Pulsante campanello", 1, "campanello", 0, 4.50, "Vimar Linea (stima)"),
     ("TERMOST", "Termostato Airzone (montaggio su 503)", 0, "termostato", 0, 0.0, "prezzo nel kit Airzone"),
@@ -263,6 +281,32 @@ def extra_da_frutti(t, ex, frutti, cat):
     return ex
 
 
+def leggi_trifase():
+    """Fornitura e linee trifase scelte nell'app."""
+    global TRIFASE
+    try:
+        d = json.loads(META.get("trifase") or "{}")
+    except ValueError:
+        d = {}
+    TRIFASE = d.get("fornitura") == "tri"
+    CIRC_TRI.clear()
+    MOTORI.clear()
+    if TRIFASE:
+        MOTORI.update({c: v for c, v in (d.get("motori") or {}).items() if c in CIRCUITI})
+        CIRC_TRI.update(c for c in d.get("circuiti") or {} if c in CIRCUITI)
+
+
+def portata(c, sez):
+    """Portata del cavo (A) per quel circuito: con 3 conduttori caricati è più bassa."""
+    dati = spagna if es() else sys.modules[__name__]
+    return (dati.IZ3 if c in CIRC_TRI else dati.IZ0)[sez]
+
+
+def caduta(I, LsuS, tri):
+    """Caduta di tensione % con corrente I (A) e somma di lunghezza / sezione (m/mm²)."""
+    return 100 * 3 ** 0.5 * RHO * I * LsuS / 400 if tri else 200 * RHO * I * LsuS / 230
+
+
 PERCORSI = {}   # percorsi manuali dei tubi di collegamento: id punto -> vertici intermedi (px)
 
 
@@ -292,6 +336,8 @@ def leggi_standard(raw):
             v = w
         STD[k] = v
 
+    if es():    # un progetto cominciato con le regole italiane scende al limite spagnolo
+        raw = dict(raw, dv_max=min(float(raw.get("dv_max") or 4), spagna.DV_MAX))
     num("dv_max", 0.5, 4.0, "CEI 64-8 525: caduta di tensione massima 4%")
     num("rho", 0.0178, 0.03, "resistività del rame")
     num("k_tubo", 1.5, 2.0, "CEI 64-8 37.2: Ø tubo >= 1,5 x Ø fascio")
@@ -335,7 +381,7 @@ def leggi_standard(raw):
         STD[k] = v
     num("mont_l_monte", 0.0, 300.0, "lunghezza del montante a monte")
     num("mont_solaio", 0.0, 30.0, "attraversamento del solaio del montante")
-    num("mont_kw", 1.0, 30.0, "potenza impegnata per la caduta del montante")
+    num("mont_kw", 1.0, 60.0, "potenza impegnata per la caduta del montante")
     ms = str(raw.get("mont_sez", STD_DEF["mont_sez"])).strip().replace(".", ",")
     if ms not in SEZ_MONT:
         AVVISI_STD.append(f"mont_sez = {ms} mm² non prevista: uso {STD_DEF['mont_sez']}")
@@ -441,6 +487,7 @@ def db_progetto():
     con = sqlite3.connect(DB_PROG)
     con.execute("CREATE TABLE IF NOT EXISTS meta(chiave TEXT PRIMARY KEY, valore TEXT)")
     META.update(con.execute("SELECT chiave, valore FROM meta"))
+    imposta_piani(META.get("piani"))
     modello = META.setdefault("modello", "progetto")
     nuovo = META.get("inizializzato") != "1"
     # progetti creati prima della scelta del sistema: erano tutti a stella (comandi nel quadro)
@@ -471,6 +518,7 @@ def db_progetto():
         CIRCUITI[cid] = leggi_circuito(cid, desc, In, tipo, sd, sr, Ib)
     CIRCUITI_STD.clear()
     CIRCUITI_STD.update(CIRCUITI)
+    leggi_trifase()
     LOCALI.clear()
     LOCALI.update((r[0], tuple(r[1:])) for r in con.execute("SELECT * FROM locali ORDER BY rowid"))
     POLIGONI.clear()   # stanze non rettangolari (dall'app); valgono solo se combaciano col rettangolo della stanza
@@ -575,7 +623,7 @@ def m(px):
     return px / S
 
 def manhattan(a, b):
-    return m(abs(a[0] - b[0]) + abs(a[1] - b[1]))
+    return man(a, b)      # tra piani diversi: fino alla salita dei tubi, più il dislivello
 
 def polyline_len(pts):
     return sum(manhattan(pts[i], pts[i + 1]) for i in range(len(pts) - 1))
@@ -585,12 +633,16 @@ def scegli_tubo(cavi, minimo=None, nmin=1):
     sd2 = sum(CAVI[c] ** 2 for c in cavi)
     if sd2 == 0:
         return minimo, nmin, 0
+    if len(cavi) == 1 and nmin == 1:      # un cavo solo non si divide su più tubi
+        for d, di in CORR.items():
+            if d >= minimo and di >= K_TUBO * CAVI[cavi[0]]:
+                return d, 1, round(sd2 / (di ** 2) * 100)
     for n in range(nmin, 8):
         D = math.sqrt(sd2 / n / 0.75)
         for d, di in CORR.items():
             if d < minimo or d > D_MAX:
                 continue
-            if di >= K_TUBO * D:
+            if di >= K_TUBO * D and (not es() or (spagna.tubo_ok(cavi, CAVI, d, di) if n == 1 else n * di ** 2 >= 3 * sd2)):
                 return d, n, round(sd2 / n / (di ** 2) * 100)
     return 50, 8, 100
 
@@ -661,9 +713,9 @@ def cavi_punto(p):
 
 # Conduttori per la tiratura: (circuito, ruolo, sezione). Colori CEI-UNEL 00722: blu = solo neutro,
 # giallo-verde = solo PE; fasi e ritorni marrone/nero/grigio (convenzione di progetto sotto).
-COLORE_RUOLO = {"F": "marrone", "FT": "marrone", "N": "blu", "PE": "giallo-verde", "RL": "nero", "SU": "nero",
+COLORE_RUOLO = {"L1": "marrone", "L2": "nero", "L3": "grigio", "F": "marrone", "FT": "marrone", "N": "blu", "PE": "giallo-verde", "RL": "nero", "SU": "nero",
                 "GIU": "grigio", "RP": "grigio", "RD": "grigio"}
-RUOLO_TXT = {"F": "fase", "FT": "fase circuito tapparelle", "N": "neutro", "PE": "protezione PE",
+RUOLO_TXT = {"L1": "fase L1", "L2": "fase L2", "L3": "fase L3", "F": "fase", "FT": "fase circuito tapparelle", "N": "neutro", "PE": "protezione PE",
              "RL": "ritorno luce/carico (uscita Shelly)", "SU": "salita motore", "GIU": "discesa motore",
              "RP": "ritorno pulsante/sensore (ingresso Shelly)", "RD": "commutazione deviatori/invertitori"}
 RUOLO_TXT_TRAD = dict(RUOLO_TXT, RL="ritorno lampada (dal comando)", RP="ritorno pulsante (al relè/centralina)",
@@ -677,8 +729,17 @@ def neutro_comandi():
     return v == "si" or (v == "auto" and SISTEMA != "tradizionale")
 
 
+PUNTI_TRI = ("PD", "AC", "IND", "CAL", "AUX")   # utenze che possono avere una linea trifase
+
 def cond_punto(p):
     """Conduttori della calata del punto (solo energia); cavi_punto ne deriva i cavi FS17."""
+    cd = cond_mono(p)
+    if cd and p[7] in CIRC_TRI and p[2] in PUNTI_TRI:
+        cd = [y for x in cd for y in ([(x[0], f, x[2]) for f in ("L1", "L2", "L3")] if x[1] == "F" else [x])]
+    return cd
+
+
+def cond_mono(p):
     pid, loc, t, x, y, z, box, circ, desc, ex = p
     s, r = sez_der(circ, t), STD["sez_ritorni"]
     if TRAD:
@@ -967,6 +1028,11 @@ def z_box(box):
         return Z_QPT_BOT if quadro else STD["z_der_pav"]
     return Z_QPT_TOP if quadro else Z_CS
 
+def testo_salita(seg):
+    """«, con salita da Piano terra a Primo piano» per le dorsali che cambiano piano."""
+    a, b = BOXP[seg[0]][0], BOXP[seg[1]][0]
+    return "" if piano_di(a) == piano_di(b) else f", con salita da {nome_piano(a)} a {nome_piano(b)}"
+
 def seg_len(seg):
     L = polyline_len(SEGPATH[seg])
     if a_pavimento():
@@ -981,10 +1047,10 @@ def seg_len(seg):
     return L
 
 # ---------------------------------------------------------------------------
-def maxc(sez, In, kt=1.0):
+def maxc(iz, In, kt=1.0):
     n = 1
     for k in range(1, 21):
-        if IZ0[sez] * kgr(k) * kt >= In:
+        if iz * kgr(k) * kt >= In:
             n = k
     return n
 
@@ -1161,8 +1227,9 @@ def calcola():
             for c, r in sorted(roles):
                 # F e N in dorsale almeno come i conduttori attivi del circuito nel tubo (N = F, CEI 64-8 524.2)
                 sez = sez_max(CIRCUITI[c][3], *[x[2] for x in cond if x[0] == c and x[1] != "RP"])
-                cv.append(f"FS17 {sez}")
-                cond.append((c, "F" if r == "L" else "N", sez, ""))
+                for ruolo in (("L1", "L2", "L3") if c in CIRC_TRI else ("F",)) if r == "L" else ("N",):
+                    cv.append(f"FS17 {sez}")
+                    cond.append((c, ruolo, sez, ""))
                 if sezmax is None or sezf(sez) > sezf(sezmax):
                     sezmax = sez
             for x in cond:
@@ -1177,18 +1244,18 @@ def calcola():
             nmin = 1
             if circs:
                 # limite per circuito (sua sezione attiva e sua In), come nella verifica di portata piu' sotto
-                kt = K_T35 if a_pavimento() else 1.0
+                kt = k_temp(a_pavimento())
                 lim = {}
                 for c in circs:
                     ss = [x[2] for x in cond if x[0] == c and x[1] not in ("RP", "PE")] or [CIRCUITI[c][3]]
-                    lim[c] = maxc(min(ss, key=sezf), CIRCUITI[c][1], kt)
+                    lim[c] = maxc(portata(c, min(ss, key=sezf)), CIRCUITI[c][1], kt)
                 # circuiti che non possono stare con nessun altro (es. 32 A su 6 mm² a 35 °C): tubo dedicato
                 soli = {c for c in circs if lim[c] == 1} if len(circs) > 1 else set()
                 resto = circs - soli
                 nmin = len(soli) + (math.ceil(len(resto) / min(lim[c] for c in resto)) if resto else 0)
             tb = dict(tratto=f"{seg[0]}->{seg[1]}", da=seg[0], a=seg[1], cat=cat, cavi=cv, L=seg_len(seg),
                       posa=("dorsale a pavimento sotto massetto (corrugato PESANTE)" if a_pavimento()
-                            else "dorsale in controsoffitto/veletta"), path=SEGPATH[seg], dorsale=True, pav=a_pavimento(),
+                            else "dorsale in controsoffitto/veletta") + testo_salita(seg), path=SEGPATH[seg], dorsale=True, pav=a_pavimento(),
                       circs=circs, nmin=nmin, sez_pe=sezmax if circs_fn else None)
             if circs and soli:
                 tb["soli"] = soli
@@ -1213,7 +1280,7 @@ def calcola():
     if "QPT" in BOXP and "CM" in BOXP and not TRAD:
         tubi.append(dict(tratto="QPT->CM", da="QPT", a="CM", cat="S", cavi=["UTP Cat6"] * 2,
                          L=max(1.2, manhattan(BOXP["QPT"], BOXP["CM"])),
-                         posa="LAN Shelly Pro <-> switch (SELV, tubo separato)", path=[BOXP["QPT"], BOXP["CM"]], forza=25,
+                         posa="LAN Shelly Pro <-> switch (SELV, tubo separato)", path=[BOXP["QPT"], *tappe_salita(BOXP["QPT"], BOXP["CM"]), BOXP["CM"]], forza=25,
                          circs=set()))
 
     for tb in tubi:
@@ -1245,7 +1312,7 @@ def calcola():
         if circs and tb["cat"] != "S":
             soli = tb.get("soli", set())
             per_altri = math.ceil(len(circs - soli) / max(1, tb["n"] - len(soli)))
-            kt = K_T35 if tb.get("kind") == "pav" or tb.get("pav") else 1.0
+            kt = k_temp(tb.get("kind") == "pav" or tb.get("pav"))
             worst = None
             for c in sorted(circs):
                 per_tubo = 1 if c in soli else per_altri
@@ -1255,17 +1322,17 @@ def calcola():
                     ss = [CIRCUITI[c][3] if tb.get("dorsale") else CIRCUITI[c][4]]
                 sez = min(ss, key=sezf)
                 In = CIRCUITI[c][1]
-                marg = IZ0[sez] * k - In
+                marg = portata(c, sez) * k - In
                 if worst is None or marg < worst[0]:
-                    worst = (marg, sez, In, per_tubo, k)
-            _, sez, In, per_tubo, k = worst
-            Iz = IZ0[sez] * k
+                    worst = (marg, sez, In, per_tubo, k, portata(c, sez))
+            _, sez, In, per_tubo, k, iz = worst
+            Iz = iz * k
             tb["verif"] = dict(nc=per_tubo, sez=sez, k=round(k, 2), Iz=round(Iz, 1), In=In, ok=Iz >= In)
     return tubi, LINK
 
 # ---------------------------------------------------------------------------
 def cavo_montante():
-    return f"FG16OR16 3G{STD['mont_sez']}"
+    return f"FG16OR16 {5 if TRIFASE else 3}G{STD['mont_sez']}"
 
 
 def cadute(tubi, LINK):
@@ -1291,8 +1358,7 @@ def cadute(tubi, LINK):
         for u in g["ut"]:
             extra_cmd[u] = e + lp(g["hub"], P[u][6])
     Lm = L_GARAGE_MONT + (seg_len(("MONT", "QPT")) if ("MONT", "QPT") in SEGPATH else 0.0)
-    Ibm = STD["mont_kw"] * 1000 / 230
-    dvm = 200 * RHO * Ibm * Lm / sezf(STD["mont_sez"]) / 230
+    dvm = caduta(corrente_montante(), Lm / sezf(STD["mont_sez"]), TRIFASE)
     res = []
     for c, (desc, In, tipo, sd, sc, Ib) in CIRCUITI.items():
         worst = None
@@ -1303,15 +1369,29 @@ def cadute(tubi, LINK):
             Lc = lungh_link(p[0]) + extra_cmd.get(p[0], 0.0)
             scp = sez_der(c, p[2])
             sdp = sez_dor(c, p[2]) if p[2] in ("L", "LED", "FAN", "LC", "T") else sd
-            dv = 200 * RHO * Ib * (Ld / sezf(sdp) + Lc / sezf(scp)) / 230
-            dvIn = 200 * RHO * In * (Ld / sezf(sdp) + Lc / sezf(scp)) / 230
+            dv, dvIn = (caduta(I, Ld / sezf(sdp) + Lc / sezf(scp), c in CIRC_TRI) for I in (Ib, In))
             if worst is None or dv > worst[1]:
                 worst = (p[0], dv, Ld, Lc, dvIn, sdp, scp)
-        if worst:
+        if worst and es():    # ITC-BT-25: alla corrente dell'interruttore, dal quadro in poi (la linea dal contatore ha il suo limite)
+            dv = worst[4]
+            res.append([c, desc, In, Ib, worst[5], worst[6], worst[0], round(worst[2], 1), round(worst[3], 1), round(dv, 2), round(dvm, 2),
+                        round(dv, 2), "OK" if dv <= dv_max(c) else "NO", round(dv, 2)])
+        elif worst:
             res.append([c, desc, In, Ib, worst[5], worst[6], worst[0], round(worst[2], 1), round(worst[3], 1),
                         round(worst[1], 2), round(dvm, 2), round(worst[1] + dvm, 2),
                         "OK" if worst[1] + dvm <= DV_MAX else "NO", round(worst[4] + dvm, 2)])
     return res, Lm, dvm
+
+def dv_max(c):
+    """Caduta massima (%) del circuito: in Spagna la ricarica dell'auto ha un limite tutto suo."""
+    auto = es() and any(p[7] == c and any(k in lingua.in_italiano(p[8]).lower() for k in ("wallbox", "ricarica auto")) for p in PUNTI)
+    return spagna.DV_AUTO if auto else DV_MAX
+
+
+def corrente_montante():
+    """Corrente (A) della linea dal contatore; trifase: carichi divisi in parti uguali sulle tre fasi."""
+    return STD["mont_kw"] * 1000 / (400 * 3 ** 0.5 if TRIFASE else 230)
+
 
 def rame_metri(tubi):
     return sum(tb["L"] * len(tb["cavi"]) for tb in tubi)
@@ -1367,6 +1447,11 @@ def solo_uscita_cavo(pid):
     return any(f["c"] == "USCITA" for f in frutti) and not any((CAT_F.get(f["c"]) or ("",) * 5)[3] == "presa" for f in frutti)
 
 
+def prese_cee(pid):
+    """Prese industriali del punto: [(trifase, corrente in A)]."""
+    return [(f["c"][3] == "5", int(f["c"][5:])) for f in CONTENUTO.get(pid, ("-", []))[1] if f["c"].startswith("CEE")]
+
+
 def verifiche_norme(tubi, dv):
     """Righe [esito, regola, oggetto, dettaglio]; esito NO / ATTENZIONE / OK."""
     R = OrderedDict([
@@ -1385,6 +1470,11 @@ def verifiche_norme(tubi, dv):
         ("org", "Buona tecnica (organizzazione circuiti)"),
         ("mors", "Buona tecnica (morsetti dei frutti)"),
     ])
+    if es():
+        R.update(spagna.REGOLE)
+        R["dv"] = f"REBT ITC-BT-25 - caduta di tensione <= {DV_MAX:g}%"
+    if CIRC_TRI:
+        R["tri"] = "Linee trifase: solo apparecchi a 400 V"
     if TRAD:
         R["cmd"] = "Comandi luci e tapparelle (impianto tradizionale)"
     out = []
@@ -1400,13 +1490,19 @@ def verifiche_norme(tubi, dv):
     usati = defaultdict(list)
     for p in PUNTI:
         usati[p[7]].append(p)
+    for c in sorted(CIRC_TRI):
+        mono = [p[0] for p in usati.get(c, []) if p[2] not in PUNTI_TRI or (p[2] == "PD" and not solo_uscita_cavo(p[0])
+                                                  and not (prese_cee(p[0]) and all(t for t, _ in prese_cee(p[0]))))]
+        if mono:
+            add("NO", "tri", c, f"punti a 230 V su una linea a 400 V: {', '.join(mono)}. Spostali su un circuito monofase, "
+                                "oppure rendi monofase la linea")
     for c, (desc, In, tipo, sd, sr, Ib) in CIRCUITI.items():
         if not usati.get(c):
             continue
         if Ib > In:
             add("NO", "iz", c, f"Ib {Ib} A > In {In} A: aumentare la protezione o dividere il circuito")
-        if IZ0[sd] < In:
-            add("NO", "iz", c, f"dorsale {sd} mm² (Iz {IZ0[sd]:g} A) < In {In} A")
+        if portata(c, sd) < In:
+            add("NO", "iz", c, f"dorsale {sd} mm² (Iz {portata(c, sd):g} A) < In {In} A")
         if sezf(sd) < sezf(sr):
             add("ATTENZIONE", "org", c, f"dorsale {sd} mm² piu' piccola della derivazione {sr} mm²")
         nl = sum(1 for p in usati[c] if p[2] in LUCI_T)
@@ -1420,18 +1516,22 @@ def verifiche_norme(tubi, dv):
         cd = cond_punto(p)
         if not cd or circ not in CIRCUITI:
             continue
+        if circ not in {x[0] for x in cd}:                   # comando di sole luci di altri circuiti (es. le scale da un altro piano)
+            circ = cd[0][0]
         In = CIRCUITI[circ][1]
         att = [x[2] for x in cd if x[0] == circ and x[1] not in ("RP", "PE")]
         s = min(att, key=sezf)
-        if IZ0[s] < In:
-            add("NO", "iz", pid, f"calata {s} mm² (Iz {IZ0[s]:g} A) su {circ} protetto a {In} A")
-        if t in ("P", "PD") and not cavo_fisso and In > 16:
+        if portata(circ, s) < In:
+            add("NO", "iz", pid, f"calata {s} mm² (Iz {portata(circ, s):g} A) su {circ} protetto a {In} A")
+        cee = prese_cee(pid)                                 # le prese industriali hanno la loro corrente nominale
+        base25 = es() and In <= 25 and t == "PD" and any(k in lingua.in_italiano(p[8]).lower() for k in ("forno", "piano cottura"))   # C3: base da 25 A
+        if t in ("P", "PD") and not cavo_fisso and not base25 and In > (min(a for _, a in cee) if cee else 16) and not (cee and In <= 16):
             alt = [c for c, v in CIRCUITI.items() if v[1] == 16 and usati.get(c)]
             add("NO", "prese", pid, f"presa 16 A su {circ} da {In} A: la presa non e' protetta dal sovraccarico. "
                 f"Spostarla su un circuito da 16 A" + (f" (es. {', '.join(alt[:3])})" if alt else ""))
         if sezf(s) < sezf("2,5" if t in ("P", "PD", "AC", "CAL") else "1,5"):
             add("NO", "sez", pid, f"calata {s} mm² sotto il minimo")
-        if t in ("P", "PD", "AC", "CAL") and not cavo_fisso and sezf(s) > sezf(STD["sez_max_der"]):
+        if t in ("P", "PD", "AC", "CAL") and not cavo_fisso and not cee and not base25 and not (es() and t == "AC") and sezf(s) > sezf(STD["sez_max_der"]):
             add("ATTENZIONE", "mors", pid, f"calata {s} mm²: i morsetti del frutto accettano di solito al massimo "
                 f"{STD['sez_max_der']} mm² (usare un morsetto di giunzione in scatola)")
     for tb in tubi:
@@ -1452,7 +1552,7 @@ def verifiche_norme(tubi, dv):
             add("NO", "pe", nome, f"PE {min(pe, key=sezf)} mm² < fase {max(attivi, key=sezf)} mm²")
         for c in {x[0] for x in cond}:
             nn = [x[2] for x in cond if x[0] == c and x[1] == "N"]
-            ff = [x[2] for x in cond if x[0] == c and x[1] in ("F", "RL", "SU", "GIU")]
+            ff = [x[2] for x in cond if x[0] == c and x[1] in ("F", "L1", "L2", "L3", "RL", "SU", "GIU")]
             if nn and ff and sezf(min(nn, key=sezf)) < sezf(max(ff, key=sezf)):
                 add("NO", "n", nome, f"{c}: neutro {min(nn, key=sezf)} mm² < fase {max(ff, key=sezf)} mm²")
     if TRAD:
@@ -1472,7 +1572,7 @@ def verifiche_norme(tubi, dv):
                     "sempre tutte insieme (per comandi indipendenti serve un impianto domotico)")
     for r in dv:
         if r[12] == "NO":
-            add("NO", "dv", r[0], f"dV {r[11]}% al punto {r[6]} (limite {DV_MAX:g}%)" +
+            add("NO", "dv", r[0], f"dV {r[11]}% al punto {r[6]} (limite {dv_max(r[0]):g}%)" +
                 (" anche con la sezione massima ammessa" if STD["auto_sez"] else ": attivare l'aumento automatico"))
     if [k for k, v in COLORE_RUOLO.items() if v == "blu"] != ["N"] or \
             [k for k, v in COLORE_RUOLO.items() if v == "giallo-verde"] != ["PE"]:
@@ -1546,15 +1646,26 @@ def simbolo(d, t, X, Y, fs, ex=None):
         d.polygon([(X - 12, Y - 9), (X + 12, Y - 9), (X, Y + 11)], fill=c, outline="black")
         d.text((X - 4, Y - 10), lab, fill="white", font=fs)
 
-def base_img():
+def file_piantina(n):
+    """Piantina del piano n: piantina.* per il primo disegnato (0), piantina_1.*, piantina_2.* per gli altri."""
+    return next((f for f in (f"piantina_{n}.jpeg", f"piantina_{n}.png") if os.path.exists(f)), None) if n else PLAN
+
+def base_img(n=0):
     K = 2
-    base = Image.open(PLAN).convert("RGB")
+    base = Image.open(file_piantina(n)).convert("RGB")
     W, H = base.size
     base = base.resize((W * K, H * K), Image.LANCZOS)
     base = Image.blend(base, Image.new("RGB", base.size, "white"), 0.35)
     img = Image.new("RGB", (W * K + 860, H * K), "white")
     img.paste(base, (0, 0))
     return img, lingua.disegno(img), K, W
+
+def simbolo_salita(d, X, Y):
+    """Dove i tubi passano al piano sopra o sotto: cerchio con doppia freccia."""
+    d.ellipse([X - 15, Y - 15, X + 15, Y + 15], fill="white", outline=(28, 28, 30), width=3)
+    d.line([X, Y - 7, X, Y + 7], fill=(28, 28, 30), width=3)
+    for s in (-1, 1):
+        d.polygon([(X - 6, Y + s * 4), (X + 6, Y + s * 4), (X, Y + s * 11)], fill=(28, 28, 30))
 
 def linea(d, K, path, c, w, dash=None):
     pts = [(p[0] * K, p[1] * K) for p in path]
@@ -1572,14 +1683,14 @@ def linea(d, K, path, c, w, dash=None):
                     (a[0] + (b[0] - a[0]) * s1, a[1] + (b[1] - a[1]) * s1)], fill=c, width=w)
             k += 1
 
-def disegni_extra(d, K, tavola):
+def disegni_extra(d, K, tavola, piano=0):
     """Disegno dei tubi aggiunti con un tracciato evidenziato (es. strip LED dei gradini) sulla tavola E, S o V
     (velette). Ritorna le righe di legenda [(colore, spessore, tratteggio, testo)]."""
     leg = []
     for te in TUBI_EXTRA:
         ds = te.get("disegno") or {}
         tv = (ds.get("tavole") or {}).get(tavola)
-        if tv is None or (te["richiede"] and te["richiede"] not in P):
+        if tv is None or piano or (te["richiede"] and te["richiede"] not in P):
             continue
         c = tuple(ds.get("colore") or (255, 170, 0))
         linea(d, K, te["path"], c, tv.get("w", 5), dash=ds.get("tratteggio"))
@@ -1594,8 +1705,11 @@ def disegni_extra(d, K, tavola):
 
 COL = {"E15": (220, 30, 30), "E25": (240, 140, 0), "E6": (150, 0, 180), "S": (20, 90, 220), "E": (0, 0, 0)}
 
-def disegna(tubi, quali, nome, titolo, note):
-    img, d, K, W = base_img()
+def disegna(tubi, quali, nome, titolo, note, piano=0):
+    img, d, K, W = base_img(piano)
+    tubi = [dict(tb, path=q) for tb in tubi for q in sul_piano(tb["path"], piano)]
+    if len(PIANI) > 1:
+        titolo += " - " + PIANI[piano]["nome"].upper()
     f, fb, ft, fs, fxs = fonts()
     off = {"E15": -4, "E25": 0, "E6": 4, "S": 0, "E": 6}
     for tb in sorted(tubi, key=lambda t: 1 if t.get("dorsale") else 0):
@@ -1628,9 +1742,9 @@ def disegna(tubi, quali, nome, titolo, note):
     for k, (x, y, t, desc) in BOX.items():
         if t == "SD" and not energia:
             continue
-        if t in ("SS", "CM", "AZ") and "S" not in quali:
+        if t in ("SS", "CM", "AZ") and "S" not in quali or piano_di(x) != piano:
             continue
-        X, Y = x * K, y * K
+        X, Y = (x - piano * PASSO_PIANO) * K, y * K
         if t == "Q":
             d.rectangle([X - 40, Y - 14, X + 40, Y + 14], fill=(220, 30, 30), outline="black", width=2)
             d.text((X - 20, Y - 11), "QPT", fill="white", font=fb)
@@ -1650,12 +1764,15 @@ def disegna(tubi, quali, nome, titolo, note):
             d.text((X + 14, Y - 26), k, fill=c, font=fs)
     for p in PUNTI:
         pid, loc, t, x, y, z, box, circ, desc, ex = p
-        if categoria(p) not in quali:
+        if categoria(p) not in quali or piano_di(x) != piano:
             continue
-        X, Y = x * K, y * K
+        X, Y = (x - piano * PASSO_PIANO) * K, y * K
         simbolo(d, t, X, Y, fs, ex if t in ("P", "PU") else None)
         d.text((X + 12, Y + 6), pid, fill=(60, 60, 60), font=fxs)
-    legende_extra = disegni_extra(d, K, "S" if quali == {"S"} else "E")
+    if len(PIANI) > 1:
+        sx, sy = PIANI[piano]["salita"]
+        simbolo_salita(d, (sx - piano * PASSO_PIANO) * K, sy * K)
+    legende_extra = disegni_extra(d, K, "S" if quali == {"S"} else "E", piano)
     # legenda
     x0, y = W * K + 20, 20
     d.text((x0, y), titolo, fill="black", font=ft); y += 45
@@ -1692,6 +1809,9 @@ def disegna(tubi, quali, nome, titolo, note):
                "PIR": "Rivelatore allarme", "TZ": "Termostato Airzone (1,5 m)", "SPK": "Cassa a soffitto",
                "PRJ": "Proiettore (HDMI+LAN, Ø32)"}
     y += 10
+    if len(PIANI) > 1:
+        simbolo_salita(d, x0 + 30, y + 12)
+        d.text((x0 + 70, y + 2), "Salita dei tubi tra i piani", fill="black", font=f); y += 34
     for t in tipi:
         simbolo(d, t, x0 + 30, y + 12, fs, (3, 0) if t == "PU" else ((2, None) if t == "P" else None))
         d.text((x0 + 70, y + 2), lab[t], fill="black", font=f); y += 34
@@ -1719,32 +1839,36 @@ def velette_dati(con_fisse=False):
         out.append((nome, round(L, 1), round(W), int(math.ceil(W * 1.25 / 50.0) * 50), inj or max(1, math.ceil(L / 5.0))))
     return out
 
-def disegna_velette(nome):
-    img, d, K, W = base_img()
+def disegna_velette(nome, piano=0):
+    img, d, K, W = base_img(piano)
+    qui = lambda *v: [(x - piano * PASSO_PIANO * (i % 2 == 0)) * K for i, x in enumerate(v)]      # x, y, x, y sul foglio
     f, fb, ft, fs, fxs = fonts()
     for nomer, r in RIBASSATI:
-        x1, y1, x2, y2 = [v * K for v in r]
+        if piano_di(r[0]) != piano:
+            continue
+        x1, y1, x2, y2 = qui(*r)
         for k in range(int(x1), int(x2), 18):
             d.line([(k, y1), (min(k + (y2 - y1), x2), min(y2, y1 + (x2 - k)))], fill=(170, 170, 210), width=1)
         d.rectangle([x1, y1, x2, y2], outline=(110, 110, 170), width=3)
         d.text((x1 + 6, y1 + 6), "ribassato " + nomer, fill=(60, 60, 140), font=fs)
     for _, loc in VELETTE:
-        if loc not in LOCALI:
+        if loc not in LOCALI or piano_di(LOCALI[loc][0]) != piano:
             continue
         r = LOCALI[loc]
-        a = [v * K for v in r]
-        b = [v * K for v in inset(r, 26)]
+        a = qui(*r)
+        b = qui(*inset(r, 26))
         d.rectangle(a, outline=(150, 150, 150), width=2)
         d.rectangle(b, outline=(150, 150, 150), width=2)
-        s = [v * K for v in inset(r, 13)]
+        s = qui(*inset(r, 13))
         d.rectangle(s, outline=(255, 170, 0), width=5)
     for p in PUNTI:
-        if p[2] in ("LED", "L", "LC") or p[0].startswith("SD"):
-            simbolo(d, p[2], p[3] * K, p[4] * K, fs)
-            d.text((p[3] * K + 12, p[4] * K + 6), p[0], fill=(60, 60, 60), font=fxs)
-    disegni_extra(d, K, "V")
+        if (p[2] in ("LED", "L", "LC") or p[0].startswith("SD")) and piano_di(p[3]) == piano:
+            X, Y = qui(p[3], p[4])
+            simbolo(d, p[2], X, Y, fs)
+            d.text((X + 12, Y + 6), p[0], fill=(60, 60, 60), font=fxs)
+    disegni_extra(d, K, "V", piano)
     x0, y = W * K + 20, 20
-    d.text((x0, y), "TAVOLA 3 - VELETTE, RIBASSATI, LED", fill="black", font=ft); y += 45
+    d.text((x0, y), "TAVOLA 3 - VELETTE, RIBASSATI, LED" + (" - " + PIANI[piano]["nome"].upper() if len(PIANI) > 1 else ""), fill="black", font=ft); y += 45
     d.text((x0, y), f"{TITOLO} - Proposta {VER} (preliminare)", fill="black", font=f); y += 40
     d.rectangle([x0, y, x0 + 60, y + 20], outline=(150, 150, 150), width=2)
     d.text((x0 + 75, y), "Veletta perimetrale (larghezza ~35 cm)", fill="black", font=f); y += 30
@@ -1762,7 +1886,7 @@ def disegna_velette(nome):
         "Iniezione di alimentazione ogni ~5 m (cavo 2x1,5 SELV",
         "  dentro la veletta, NON nei tubi a 230 V).",
         "LED in bagno/doccia: SELV IPX5+, alimentatore",
-        "  fuori dalle zone 0-1-2 (CEI 64-8/7-701).",
+        "  fuori dalle zone 0-1-2 (REBT ITC-BT-27)." if es() else "  fuori dalle zone 0-1-2 (CEI 64-8/7-701).",
         "Velette e ribassati sono una PRIMA proposta di forma.",
     ]):
         d.text((x0, y), t, fill="black", font=f); y += 25
@@ -1771,6 +1895,10 @@ def disegna_velette(nome):
 # ---------------------------------------------------------------------------
 # Dotazioni minime CEI 64-8 cap. 37 (tabella A): livello 1 = minimo obbligatorio, 2 = standard, 3 = domotico.
 # (prese, di cui piano lavoro, luci, tv) per i livelli 1, 2, 3
+try:
+    LAVORO = (json.loads(META.get("cei_app") or "{}").get("cei") or {}).get("uso") == "lavoro"   # officina: niente dotazioni minime delle case
+except ValueError:
+    LAVORO = False
 LIVELLO = min(3, max(1, int(META.get("livello_cei") or 1)))
 CLASSI_PAROLE = [   # parole nel nome della stanza -> classe (l'ordine conta)
     ("cottura", ("angolo cottura",)), ("cucina", ("cucina", "cucinino")), ("lavanderia", ("lavanderia",)),
@@ -1823,6 +1951,8 @@ def req_locale(loc):
     lav = [p[1] for p in PUNTI if "lavatrice" in lingua.in_italiano(p[8]).lower()]
     if classe == "bagno" and lav and loc not in lav:
         return ("bagno", 1, 0, 2, 0)      # bagno senza attacco lavatrice: basta un punto presa (nota 11 della tabella A)
+    if classe == "esterno" and (area_locale(loc) or 15) < 10:
+        return ("esterno sotto 10 m²", 0, 0, 0, 0)      # la tabella A parte da 10 m²
     if classe in REQ_FISSE:
         return (classe,) + REQ_FISSE[classe][i]
     if classe == "corridoio":
@@ -1833,14 +1963,16 @@ def req_locale(loc):
         a = area_locale(loc)
         fascia, liv = next((f, v) for lim, f, v in REQ_AREA if (a if a is not None else 15) <= lim)
         pr, pp, lu, tv = liv[i]
-        if classe == "camera" and i == 0 and pr > 1:
-            pr -= 1       # camere da letto: al livello 1 è ammessa una presa in meno
+        if classe == "camera" and pr > 1:
+            pr -= 1       # camere da letto: è ammessa una presa in meno (nota 10)
         return (fascia, pr, pp, lu, tv)
     return None
 
 
 def dotazioni():
     rows = []
+    if LAVORO:
+        return rows
     nomi = list(OrderedDict.fromkeys(list(DOTAZ) + list(LOCALI) + [p[1] for p in PUNTI]))
     for loc in nomi:
         req = req_locale(loc)
@@ -1876,9 +2008,20 @@ def quadro():
     if TRAD:   # comandi locali: niente moduli domotici nel quadro, relè e centraline stanno nelle scatole
         ch, t_circ = {}, {}
         rit = sum(g["rele"] for g in GRUPPI)
-    righe = [["Sezionatore generale 2P 63 A (senza differenziale: ogni linea ha il suo RCBO)", 2, ""],
-             ["SPD tipo 2 autoprotetto BTicino F10AP2 ", 2, "nessuna protezione a monte necessaria"],
-             [f"RCBO 1P+N 30 mA ({len(CIRCUITI)} circuiti)", 2 * len(CIRCUITI), "2 moduli cad. (esistono anche da 1 modulo)"]]
+    n_mono = len(CIRCUITI) - len(CIRC_TRI)
+    righe = [[f"Sezionatore generale 4P {'63' if STD['mont_kw'] <= 30 else '80' if STD['mont_kw'] <= 40 else '100'} A (senza differenziale: ogni linea ha il suo RCBO)", 4, ""],
+             ["SPD tipo 2 trifase 3P+N", 4, "controllare sulla scheda se serve una protezione a monte"],
+             ["Ripartitore a 4 poli", 4, "divide le tre fasi e il neutro tra i circuiti"]] if TRIFASE else [
+             ["Sezionatore generale 2P 63 A (senza differenziale: ogni linea ha il suo RCBO)", 2, ""],
+             ["SPD tipo 2 autoprotetto BTicino F10AP2 ", 2, "nessuna protezione a monte necessaria"]]
+    righe.append([f"RCBO 1P+N 30 mA ({n_mono} circuiti)", 2 * n_mono, "2 moduli cad. (esistono anche da 1 modulo)"])
+    n_tri, n_inv = len(CIRC_TRI - set(MOTORI)), sum(1 for v in MOTORI.values() if v.get("inv"))
+    if n_tri:
+        righe.append([f"RCBO 4P 30 mA ({n_tri} linee trifase)", 4 * n_tri, "4 moduli cad."])
+    if MOTORI:
+        n_dif = n_inv + (1 if len(MOTORI) > n_inv else 0)
+        righe.append([f"Differenziale 4P per i motori ({n_dif})", 4 * n_dif, "tipo B per ogni motore con inverter"])
+        righe.append([f"Salvamotore ({len(MOTORI)} motori)", 3 * len(MOTORI), "da tarare sulla corrente di targa"])
     pro4 = 0
     for c in sorted(ch):
         n = math.ceil(ch[c] / 4)
@@ -2005,7 +2148,8 @@ def excel(tubi, dv, Lm, dvm, std_info=None):
     sheet(wsT, ["Circuito", "Tratto", "Categoria", "Tipo", "Conduttore", "Colore", "Cavo", "N.", "m cad. (+10% +0,5)",
                 "m totali", "Per i punti"], rows, [9, 22, 16, 18, 34, 13, 26, 5, 10, 10, 40])
     wsT.append([])
-    wsT.append(["Colori (CEI-UNEL 00722 / CEI 64-8 514.3): BLU solo neutro, GIALLO-VERDE solo PE. Fasi marrone; "
+    wsT.append([(spagna.COLORI if es() else "Colori (CEI-UNEL 00722 / CEI 64-8 514.3): BLU solo neutro, GIALLO-VERDE solo PE. Fasi marrone ") +
+                "(linee trifase: L1 marrone, L2 nero, L3 grigio); "
                 "ritorni luce e salita motore nero; discesa motore e ritorni pulsanti grigio (convenzione di progetto)."])
     wsT.append(["Identificare in scatola fase e neutro di ogni circuito (etichette Cxx-F / Cxx-N): "
                 "un neutro scambiato tra RCBO fa scattare il differenziale."])
@@ -2027,13 +2171,14 @@ def excel(tubi, dv, Lm, dvm, std_info=None):
     rows = []
     for p in PUNTI:
         pid, loc, t, x, y, z, box, circ, desc, ex = p
-        rows.append([pid, loc, t, desc, circ, z, box, round(m(x - ox), 2), round(m(y - oy), 2), ", ".join(cavi_punto(p)),
+        rows.append([pid, loc, t, desc, circ, z, box, round(m(x - piano_di(x) * PASSO_PIANO - ox), 2), round(m(y - oy), 2), ", ".join(cavi_punto(p)),
                      f"luci={ex[0]} tapp={ex[1]}" if t == "PU" else "parallelo" if ex == "par" else "",
                      CONTENUTO.get(pid, ("-", []))[0],
-                     ", ".join(f["c"] + (f" ({f['f']})" if f.get("f") else "") for f in CONTENUTO.get(pid, ("-", []))[1])])
+                     ", ".join(f["c"] + (f" ({f['f']})" if f.get("f") else "") for f in CONTENUTO.get(pid, ("-", []))[1])] + ([nome_piano(x)] if len(PIANI) > 1 else []))
     sheet(ws3, ["ID", "Locale", "Tipo", "Descrizione", "Circuito", "Quota (m)", "Scatola", f"X (m da {orig})" if orig else "X (m dal bordo sinistro della piantina)",
                 "Y (m)" if orig else "Y (m dal bordo superiore)",
-                "Cavi calata", "Extra", "Contenitore", "Frutti"], rows, [10, 16, 6, 55, 9, 9, 10, 12, 8, 50, 14, 10, 50])
+                "Cavi calata", "Extra", "Contenitore", "Frutti"] + (["Piano"] if len(PIANI) > 1 else []), rows,
+          [10, 16, 6, 55, 9, 9, 10, 12, 8, 50, 14, 10, 50] + ([16] if len(PIANI) > 1 else []))
 
     # serie civile: frutti, copriforo e placche dai contenitori
     fr_n, pl_n, copri = defaultdict(int), defaultdict(int), 0
@@ -2103,7 +2248,7 @@ def excel(tubi, dv, Lm, dvm, std_info=None):
           dv, [8, 55, 9, 7, 9, 10, 12, 10, 10, 9, 10, 10, 7, 10])
     ws4.append([])
     ws4.append(["Montante %s, L = %.1f m (tratto a monte incluso), Ib = %.0f A (%g kW): dV = %.2f %%"
-                % (cavo_montante(), Lm, STD["mont_kw"] * 1000 / 230, STD["mont_kw"], dvm)])
+                % (cavo_montante(), Lm, corrente_montante(), STD["mont_kw"], dvm)])
     ws4.append(["rho = %.4f ohm mm²/m, cos phi = 1. Ib prese = In (cautelativo)." % RHO])
 
     wsV = wb.create_sheet("Standard e verifiche")
@@ -2139,7 +2284,7 @@ def excel(tubi, dv, Lm, dvm, std_info=None):
     ws4b = wb.create_sheet("Quadro QPT")
     rows = []
     for c, (desc, In, tipo, sd, sc_, Ib) in CIRCUITI.items():
-        rows.append([c, desc, f"RCBO 1P+N C{In} 30 mA tipo {tipo}", "6 kA (verificare Icc)", f"{sd} / {sc_} mm²"])
+        rows.append([c, desc, f"Salvamotore per {MOTORI[c].get('kw'):g} kW sotto differenziale 4P tipo {tipo}" if c in MOTORI else f"RCBO {'4P' if c in CIRC_TRI else '1P+N'} C{In} 30 mA tipo {tipo}", "10 kA (verificare Icc)" if c in CIRC_TRI else "6 kA (verificare Icc)", f"{sd} / {sc_} mm²"])
     sheet(ws4b, ["Circuito", "Descrizione", "Protezione", "Potere di interruzione", "Sezione dorsale / derivazione"],
           rows, [8, 60, 30, 20, 26])
     righe, rit, ingressi, ch, n_t = quadro()
@@ -2182,7 +2327,7 @@ def excel(tubi, dv, Lm, dvm, std_info=None):
     for t in nota("led", [f"Strip LED 24 V da {W_M} W/m: alimentatore con il 25% di margine, iniezione ogni ~5 m."]):
         ws6.append([t])
     wsA = wb.create_sheet("Avvertenze")
-    for t in AVVERTENZE:
+    for t in spagna.AVVERTENZE + AVVERTENZE[-1:] if es() else AVVERTENZE:
         wsA.append([t])
     wsA.column_dimensions["A"].width = 140
     wsA["A1"].font = Font(bold=True, color="C00000", size=13)
@@ -2231,9 +2376,11 @@ if __name__ == "__main__":
         "- Termostati e sensori a stella dalla loro centrale",
         "  (in alternativa bus in entra-esci: meno tubi).",
     ])
-    disegna(tubi, {"E15", "E25", "E6", "E"}, f"Tavola_1_Energia_{VER}.png", "TAVOLA 1 - ENERGIA", note_e)
-    disegna(tubi, {"S"}, f"Tavola_2_Segnali_{VER}.png", "TAVOLA 2 - SEGNALI / SELV", note_s)
-    disegna_velette(f"Tavola_3_Velette_LED_{VER}.png")
+    for n in PIANI or [0]:      # una serie di tavole per piano: «…_v2.png» per il piano 0, «…_v2_P1.png» per gli altri
+        coda = f"{VER}_P{n}" if n else VER
+        disegna(tubi, {"E15", "E25", "E6", "E"}, f"Tavola_1_Energia_{coda}.png", "TAVOLA 1 - ENERGIA", note_e, n)
+        disegna(tubi, {"S"}, f"Tavola_2_Segnali_{coda}.png", "TAVOLA 2 - SEGNALI / SELV", note_s, n)
+        disegna_velette(f"Tavola_3_Velette_LED_{coda}.png", n)
     excel(tubi, dv, Lm, dvm, (passi, verif))
     for p in passi:
         print("Sezione aumentata:", p)

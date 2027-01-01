@@ -122,12 +122,12 @@ const Aperture = {
   /* stesso disegno in py/bridge.py (_aperture) per le tavole */
   disegna(cx, k, st, sel) {
     for (const a of this.lista(st)) {
-      const on = sel && sel.t === "a" && sel.id === a.id, w = a.l * S_PX, h = w / 2, col = on ? "#2F6FED" : "#55555A", largo = Math.max(5, 2.5 / k);
+      const on = sel && sel.t === "a" && sel.id === a.id, w = a.l * S_PX, h = w / 2, col = on ? Tema.d.scelta : Tema.d.muro, largo = Math.max(5, 2.5 / k);
       cx.save(); cx.translate(a.x, a.y); cx.rotate(a.rot * Math.PI / 180); cx.lineCap = "butt"; cx.setLineDash([]);
-      cx.fillStyle = "#fff"; cx.fillRect(-h, -largo * 0.8, w, largo * 1.6);
+      cx.fillStyle = Tema.d.foglio; cx.fillRect(-h, -largo * 0.8, w, largo * 1.6);
       cx.strokeStyle = col; cx.lineWidth = Math.max(2, 1.4 / k);
       cx.beginPath(); for (const x of [-h, h]) { cx.moveTo(x, -largo); cx.lineTo(x, largo); } cx.stroke();
-      if (a.tipo !== "PORTA") { cx.strokeStyle = on ? "#2F6FED" : "#3C8DBC"; cx.strokeRect(-h, -largo * 0.8, w, largo * 1.6); cx.beginPath(); cx.moveTo(-h, 0); cx.lineTo(h, 0); cx.stroke(); }
+      if (a.tipo !== "PORTA") { cx.strokeStyle = on ? Tema.d.scelta : Tema.d.vetro; cx.strokeRect(-h, -largo * 0.8, w, largo * 1.6); cx.beginPath(); cx.moveTo(-h, 0); cx.lineTo(h, 0); cx.stroke(); }
       for (const [c, L] of a.tipo === "PORTA" ? [[a.cer, w]] : a.tipo === "PORTAF" ? [[-1, h], [1, h]] : []) {   // ante: aperte a 90°, con l'arco
         cx.beginPath(); cx.moveTo(c * h, 0); cx.lineTo(c * h, a.lato * L); cx.stroke();
         cx.save(); cx.lineWidth = Math.max(1, 1 / k); cx.globalAlpha = 0.6; cx.beginPath();

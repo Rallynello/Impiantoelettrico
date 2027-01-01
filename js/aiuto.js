@@ -23,11 +23,14 @@ function preferenze() {
   const m = Modo.attuale();
   foglio(`<h3>Preferenze</h3>${sceltaLinguaPaese("pf")}
     <p class="descr" style="font-size:13px">Il Paese vale per i progetti nuovi. Per uno già fatto si cambia dal menu ⋯ › Impostazioni impianto.</p>
+    <p class="descr" style="margin-top:14px">Aspetto</p>
+    <div class="segmenti" id="pf-tema">${[["auto", "Come il telefono"], ["chiaro", "Chiaro"], ["scuro", "Scuro"]].map(([v, t]) => `<button data-v="${v}" class="${v === Tema.scelto ? "attivo" : ""}">${t}</button>`).join("")}</div>
     <p class="descr" style="margin-top:14px">Quante scelte vuoi vedere?</p>
     <div class="segmenti" id="pf-modo"><button data-v="semplice" class="${m === "semplice" ? "attivo" : ""}">Semplice</button><button data-v="pro" class="${m === "pro" ? "attivo" : ""}">Professionista</button></div>
     <p class="descr" style="font-size:13px">${m === "pro" ? "Tutte le scelte: circuiti, scatole, sezioni dei cavi, frutti e comandi." : "Solo l'essenziale: circuiti, scatole e sezioni dei cavi li sceglie l'app. Gli avvisi restano tutti."}</p>
     <div class="azioni"><button class="bottone primario" onclick="chiudiFoglio()">Fatto</button></div>`, { dopo: el => {
       legaLinguaPaese("pf", preferenze);
+      el.querySelectorAll("#pf-tema button").forEach(b => b.onclick = () => { Tema.imposta(b.dataset.v); preferenze(); });
       el.querySelectorAll("#pf-modo button").forEach(b => b.onclick = () => { Modo.imposta(b.dataset.v); preferenze(); });
     } });
 }
@@ -78,6 +81,7 @@ async function info() {
     <p class="descr">Protetti dalla pulizia automatica: <b>${esc(protetto)}</b>${spazio ? `<br>Spazio usato: <b>${spazio}</b>` : ""}
       <br>Ultimo backup: <b>${ub ? new Date(ub).toLocaleDateString(Lingua.loc(), { day: "numeric", month: "long", year: "numeric" }) : "mai"}</b></p>
     <div class="riga-bottoni"><button class="bottone" id="in-bk">💾 Fai il backup</button><button class="bottone" id="in-rp">⇩ Ripristina</button></div>
+    <div class="riga-bottoni"><button class="bottone" onclick="Segnala.apri()">💬 Segnala un problema</button></div>
     <p class="titolo-sez">Software usato</p>
     <p class="descr" style="font-size:13px">Python e Pyodide (MPL 2.0), SQLite (pubblico dominio), openpyxl (MIT), Pillow (HPND),
       pdf.js e Tesseract (Apache 2.0), font Liberation (SIL OFL 1.1).${versione ? `<br>Versione ${esc(versione)}` : ""}</p>

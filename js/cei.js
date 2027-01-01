@@ -26,6 +26,7 @@ const RIF = [
   [/caduta di tensione/, "525", ["portate"]], [/PE >=/, "543.1", ["terra2"]], [/interno tubo/, "37.2", ["p3"]],
   [/prese 16 A protette/, "433", ["sovr"]], [/Dotazione minima/, "37, tabella A", ["tabA", "p3"]], [/Numero di circuiti/, "37, tabella A", ["hager", "tabA"]],
   [/Luce di emergenza/, "37, tabella A", ["tabA"]], [/Almeno 2 salvavita/, "37.4.1", ["p3", "hager"]], [/riserva|troppo piccolo/, "37.4.1", ["p3"]],
+  [/Fasi equilibrate|Componenti e fornitura|[Ll]inee trifase/, "", []],
   [/Scaricatore/, "37, tabella A (note 15 e 16)", ["p3", "hager"]], [/Differenziale a monte/, "411.3.3 e 411.3.4", ["p4"]],
   [/tipo F/, "37.4.1", ["p3"]], [/tipo B/, "722", ["ev"]], [/Generale sotto/, "37.2", ["p3", "hager"]], [/Generale non selettivo/, "37.4.1", ["p3"]],
   [/sezione minima/, "524.1", []], [/neutro con la stessa/, "524.2", []], [/tubi separati/, "528.1", []], [/blu solo neutro/, "514.3", []],
@@ -89,23 +90,27 @@ const CEI = {
   },
   metti(tipo, stanza) { vaiA("r", stanza); chiudiFoglio(); scegliStrumento(tipo); },
 
-  /* ---- corrente di cortocircuito al quadro (monofase): rete convenzionale 6 kA cosφ 0,7 più il montante ---- */
-  icc(st) {
-    const L = this.num(st.mont_l_monte), S = mmq(st.mont_sez || "10"), z = 230 / 6000, r = z * 0.7, x = z * Math.sqrt(1 - 0.49);
-    return 230 / Math.hypot(r + (L ? 2 * 0.018 * L / S : 0), x);   // reattanza del montante trascurata: risultato prudente
+  /* ---- corrente di cortocircuito al quadro: rete convenzionale più il montante. Fase-neutro 6 kA cosφ 0,7; tra le tre fasi
+     (tre = true, forniture trifase fino a 33 kW) 10 kA cosφ 0,5, con un solo filo di montante per fase ---- */
+  icc(st, tre = false) {
+    const L = this.num(st.mont_l_monte), S = mmq(st.mont_sez || "10"), [I, c] = tre ? [10000, 0.5] : [6000, 0.7], z = 230 / I, r = z * c, x = z * Math.sqrt(1 - c * c);
+    return 230 / Math.hypot(r + (L ? (tre ? 1 : 2) * 0.018 * L / S : 0), x);   // reattanza del montante trascurata: risultato prudente
   },
   protezioni(st, q, add) {
-    const d = this.d(st), icc = this.icc(st), kA = num(icc / 1000, 1), L = this.num(st.mont_l_monte), icn = this.num(d.icn);
+    const d = this.d(st), L = this.num(st.mont_l_monte), tri = Fornitura.tri(st), quattro = tri && q.comp.some(x => is4Q(x) && (isProtQ(x) || ["GEN", "GEN_DIFF"].includes(baseQ(x))));
     const come = L ? `con ${num(L)} m di montante da ${st.mont_sez || "10"} mm²` : "senza contare il montante, di cui non conosco la lunghezza";
-    if (!icn) add("VERIFICA", "Potere di interruzione degli interruttori", "Quadro", `Al quadro può arrivare un cortocircuito di circa ${kA} kA (${come}). Leggi il valore scritto sugli interruttori (4500 o 6000) e inseriscilo.`, { ...this.R.icn, dati: true });
-    else if (icn * 1000 >= icc) add("OK", "Potere di interruzione degli interruttori", "Quadro", `${num(icn, 1)} kA, e al quadro arrivano circa ${kA} kA (${come}).`, this.R.icn);
-    else if (!L) add("VERIFICA", "Potere di interruzione degli interruttori", "Quadro", `Gli interruttori interrompono ${num(icn, 1)} kA e al contatore si considerano 6 kA. Inserisci la lunghezza del cavo dal contatore: più è lungo, più la corrente scende.`, { ...this.R.icn, dati: true });
-    else add("NO", "Potere di interruzione degli interruttori", "Quadro", `Gli interruttori interrompono ${num(icn, 1)} kA, ma al quadro possono arrivarne circa ${kA} (${come}). Servono da 6 kA, oppure una protezione a monte coordinata secondo le tabelle del costruttore.`, { ...this.R.icn, dati: true });
-    const sez = [...new Set(st.circuiti.flatMap(c => [c.sez_d, c.sez_r]).filter(Boolean).map(mmq))].sort((a, b) => a - b)[0];
-    if (sez) add("VERIFICA", "Energia passante nel cortocircuito", `${num(sez, 1)} mm²`, `Il cavo più sottile sopporta ${num((K_PVC * sez) ** 2)} A²s. Sulla scheda dell'interruttore l'energia passante (I²t) a ${kA} kA deve essere più bassa.`, { ...this.R.i2t, conferma: `i2t ${sez} ${kA} ${q.marca || ""}` });
-    const gen = q.comp.find(x => ["SEZ", "GEN", "GEN_DIFF"].includes(x.c));
-    if (gen && gen.In) add(gen.In >= 32 ? "OK" : "ATTENZIONE", "Generale sotto i 6 kW", "Quadro", gen.In >= 32 ? `Generale da ${gen.In} A: regge i 6 kW richiesti` : `Il generale è da ${gen.In} A. Generale e montante vanno dimensionati per almeno 6 kW, anche con un contratto da 3 kW: serve da 32 A in su.`, { quadro: gen.In < 32, cosa: "Così un aumento di potenza non obbliga a rifare la linea.", come: "Scegli un generale da 32 A o più." });
-    if (gen && gen.c === "GEN_DIFF" && !/S$/.test(gen.idn || "")) add("NO", "Generale non selettivo", "Quadro", "Il generale differenziale deve essere selettivo (tipo S), altrimenti a ogni guasto si spegne tutta la casa.", { quadro: true, cosa: "Un generale selettivo aspetta che scatti prima il differenziale del circuito guasto.", come: "Apri il quadro, tocca il generale e scegli 300 mA S." });
+    for (const tre of quattro ? [false, true] : [false]) {
+      const icc = this.icc(st, tre), kA = num(icc / 1000, 1), icn = this.num(tre ? d.icn4 : d.icn), nome = tre ? "Potere di interruzione a 4 poli" : "Potere di interruzione degli interruttori", rete = tre ? 10 : 6;
+      if (!icn) add("VERIFICA", nome, "Quadro", `Al quadro può arrivare un cortocircuito di circa ${kA} kA (${come}). Leggi il valore scritto sugli interruttori (4500${tre ? ", 6000 o 10000" : " o 6000"}) e inseriscilo.`, { ...this.R.icn, dati: true });
+      else if (icn * 1000 >= icc) add("OK", nome, "Quadro", `${num(icn, 1)} kA, e al quadro arrivano circa ${kA} kA (${come}).`, this.R.icn);
+      else if (!L) add("VERIFICA", nome, "Quadro", `Gli interruttori interrompono ${num(icn, 1)} kA e al contatore si considerano ${rete} kA. Inserisci la lunghezza del cavo dal contatore: più è lungo, più la corrente scende.`, { ...this.R.icn, dati: true });
+      else add("NO", nome, "Quadro", `Gli interruttori interrompono ${num(icn, 1)} kA, ma al quadro possono arrivarne circa ${kA} (${come}). Servono da ${icc > 6000 ? 10 : 6} kA, oppure una protezione a monte coordinata secondo le tabelle del costruttore.`, { ...this.R.icn, dati: true });
+      const sez = [...new Set(st.circuiti.filter(c => !!(tri && c.tri) === tre).flatMap(c => [c.sez_d, c.sez_r]).filter(Boolean).map(mmq))].sort((a, b) => a - b)[0];
+      if (sez) add("VERIFICA", "Energia passante nel cortocircuito", tre ? `${num(sez, 1)} mm², linee trifase` : `${num(sez, 1)} mm²`, `Il cavo più sottile sopporta ${num((K_PVC * sez) ** 2)} A²s. Sulla scheda dell'interruttore l'energia passante (I²t) a ${kA} kA deve essere più bassa.`, { ...this.R.i2t, conferma: `i2t ${sez} ${kA} ${q.marca || ""}` });
+    }
+    const gen = q.comp.find(isGenQ);
+    if (gen && gen.In && !tri) add(gen.In >= 32 ? "OK" : "ATTENZIONE", "Generale sotto i 6 kW", "Quadro", gen.In >= 32 ? `Generale da ${gen.In} A: regge i 6 kW richiesti` : `Il generale è da ${gen.In} A. Generale e montante vanno dimensionati per almeno 6 kW, anche con un contratto da 3 kW: serve da 32 A in su.`, { quadro: gen.In < 32, cosa: "Così un aumento di potenza non obbliga a rifare la linea.", come: "Scegli un generale da 32 A o più." });
+    if (gen && baseQ(gen) === "GEN_DIFF" && !/S$/.test(gen.idn || "")) add("NO", "Generale non selettivo", "Quadro", "Il generale differenziale deve essere selettivo (tipo S), altrimenti a ogni guasto si spegne tutta la casa.", { quadro: true, cosa: "Un generale selettivo aspetta che scatti prima il differenziale del circuito guasto.", come: "Apri il quadro, tocca il generale e scegli 300 mA S." });
   },
   terra(st, add) {
     const d = this.d(st), lt = Collaudo.limiteTerra(), re = this.num((App.rec.collaudo || {}).re), lim = `Limite ${lt.reMax} Ω: 50 V diviso ${num(lt.idn * 1000)} mA.`;
@@ -158,7 +163,7 @@ const CEI = {
   R: {
     bagno: { art: "701", fonte: ["bagni", "p7"], cosa: "Acqua e corrente insieme sono pericolose. Attorno a vasca e doccia ci sono zone, alte fino a 2,25 m. La zona 1 è sopra la vasca o il piatto, la zona 2 arriva a 60 cm dal bordo. Senza piatto doccia la zona 1 arriva a 1,20 m dal soffione.",
       come: "Sposta prese e interruttori fuori dalle zone. L'app misura in linea d'aria sulla piantina e non conta pareti o box doccia fissi, che possono ridurre le zone." },
-    icn: { art: "434.3 e CEI 0-21 5.1.3", fonte: ["cc", "sovr"], cosa: "In un cortocircuito la corrente è enorme. L'interruttore deve riuscire a interromperla senza rompersi. Per una fornitura monofase si considerano 6 kA al contatore, poi il cavo la riduce.", come: "Usa interruttori da 6 kA, oppure verifica il coordinamento con l'interruttore a monte." },
+    icn: { art: "434.3 e CEI 0-21 5.1.3", fonte: ["cc", "sovr"], cosa: "In un cortocircuito la corrente è enorme. L'interruttore deve riuscire a interromperla senza rompersi. Al contatore si considerano 6 kA tra fase e neutro, e 10 kA tra le tre fasi con una fornitura trifase fino a 33 kW; poi il cavo la riduce.", come: "Usa interruttori con un valore più alto, oppure verifica il coordinamento con l'interruttore a monte." },
     i2t: { art: "434.3", fonte: ["sovr"], cosa: "Prima che l'interruttore scatti, il cavo si scalda. L'energia che lascia passare deve restare sotto quella che l'isolante sopporta: K²S², con K = 115 per il PVC.", come: "Cerca il grafico «energia specifica passante» sulla scheda dell'interruttore. Se il valore è troppo alto, aumenta la sezione o cambia interruttore." },
     re: { art: "413.1.4", fonte: ["terra"], cosa: "Con il contatore in bassa tensione la terra di casa lavora insieme al differenziale: resistenza per corrente di scatto non deve superare 50 V.", come: "Aggiungi un dispersore, oppure usa differenziali più sensibili." },
     ct: { art: "542.3", fonte: ["terra", "terra2"], cosa: "È il cavo che collega il quadro o il nodo di terra al dispersore. Isolato e senza protezione meccanica deve essere almeno 16 mm² in rame.", come: "Sostituiscilo con uno da 16 mm² o più." },
@@ -197,7 +202,8 @@ const CEI = {
       <div class="riquadro"><h4>Dal contatore al quadro</h4>
         <div class="campo"><label>Lunghezza del cavo (m)</label><input id="cd-l" inputmode="decimal" placeholder="es. 15" value="${esc(st.mont_l_monte ?? "")}"></div>
         <div class="campo"><label>Sezione del cavo</label>${sel("cd-s", [["6", "6 mm²"], ["10", "10 mm²"], ["16", "16 mm²"]], st.mont_sez || "10")}</div>
-        <div class="campo"><label>Scritto sugli interruttori</label>${sel("cd-icn", [["", "Non lo so"], ["4.5", "4500 (4,5 kA)"], ["6", "6000 (6 kA)"], ["10", "10000 (10 kA)"]], d.icn)}</div></div>
+        <div class="campo"><label>Scritto sugli interruttori</label>${sel("cd-icn", [["", "Non lo so"], ["4.5", "4500 (4,5 kA)"], ["6", "6000 (6 kA)"], ["10", "10000 (10 kA)"]], d.icn)}</div>
+        ${Fornitura.tri(st) ? `<div class="campo"><label>Scritto su quelli a 4 poli</label>${sel("cd-icn4", [["", "Non lo so"], ["4.5", "4500 (4,5 kA)"], ["6", "6000 (6 kA)"], ["10", "10000 (10 kA)"]], d.icn4)}</div>` : ""}</div>
       <div class="riquadro"><h4>Impianto di terra</h4>
         <div class="campo"><label>Resistenza misurata (Ω)</label><input id="cd-re" inputmode="decimal" placeholder="es. 35" value="${esc((App.rec.collaudo || {}).re || "")}"></div>
         <div class="campo"><label>Cavo verso il dispersore</label>${sel("cd-ct", [["", "Non lo so"], ...[6, 10, 16, 25, 35, 50].map(v => [String(v), `${v} mm²`])], d.ct)}</div>
@@ -217,6 +223,7 @@ const CEI = {
           if (st.mont_sez || v("cd-s") !== "10") st.mont_sez = v("cd-s");
           Object.assign(c, { icn: v("cd-icn"), ct: v("cd-ct"), eqp: v("cd-eqp"), crl: v("cd-crl"), altri });
           if (ev) c.rdc = v("cd-rdc");
+          if (Fornitura.tri(st)) c.icn4 = v("cd-icn4");
         });
         if (re !== ((App.rec.collaudo || {}).re || "")) { Collaudo.d().re = re; await Collaudo.salva(); }
         chiudiFoglio(); toast("Verifica aggiornata"); dopo();

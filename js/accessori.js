@@ -3,17 +3,17 @@
 const Accessori = {
   /* gruppi di protezioni 1P+N affiancate sulla stessa fila: ognuno si alimenta con un pettine (moduli occupati) */
   pettini(q) {
-    const out = [];
+    const out = [], ff = Fornitura.tri() ? Quadro.fasi(q) : new Map();   // trifase: un pettine per ogni gruppo sulla stessa fase
     for (const f of Quadro.disponi(q, Quadro.barra(Quadro.taglia(q))).file) {
-      let n = 0, m = 0;
-      const chiudi = () => { if (n > 1) out.push(m); n = m = 0; };
-      for (const e of f) if (e.x && ["RCBO", "MT", "FUS"].includes(e.x.c)) { n++; m += CATQ[e.x.c].m; } else chiudi();
+      let n = 0, m = 0, fase = "";
+      const chiudi = () => { if (n > 1) out.push(Object.assign(new Number(m), { fase })); n = m = 0; };
+      for (const e of f) if (e.x && ["RCBO", "MT", "FUS"].includes(e.x.c)) { const k = (ff.get(e.x) || {}).fase || ""; if (k !== fase) chiudi(); fase = k; n++; m += CATQ[e.x.c].m; } else chiudi();
       chiudi();
     }
     return out;
   },
   voci(q) {
-    const st = App.st, vere = q.comp.filter(x => x.c !== "RIS"), out = [], t = Quadro.taglia(q), marca = Quadro.marca(q).nome;
+    const vere = q.comp.filter(x => x.c !== "RIS"), out = [], t = Quadro.taglia(q), marca = Quadro.marca(q).nome;
     const add = (k, nome, perche, qta, base, unita = "pz") => {
       const mio = (q.acc || {})[k], n = mio == null ? qta : mio;
       base = Listino.base(`accessorio ${k}`, base);
@@ -24,15 +24,40 @@ const Accessori = {
     add("tappi", "Tappi isolanti per pettine", "Chiudono le estremità tagliate: senza, il rame resta scoperto.", pezzi * 2, 0.5);
     add("alimentazione", "Morsetto di alimentazione per pettine", "Collega il filo del generale al pettine quando il morsetto dell'interruttore non ha posto per tutti e due.", pet.length, 3.5);
     // filo tra generale, scaricatore, differenziali e pettini: circa 40 cm a collegamento, per fase e neutro
-    const gen = vere.find(x => ["GEN", "GEN_DIFF", "SEZ"].includes(x.c)), sez = gen && gen.In > 40 ? 16 : gen && gen.In > 32 ? 10 : 6;
+    const gen = vere.find(isGenQ), sez = gen && gen.In > 40 ? 16 : gen && gen.In > 32 ? 10 : 6;
     const arrivi = pet.length + vere.filter(x => ["DIFF", "DIFF_RIARMO", "SPD", "PROT_V", "DISTACCO", "MISURA"].includes(x.c)).length + (gen ? 1 : 0);
     const metri = Math.ceil(arrivi * 0.4), pf = { 6: 1.02, 10: 1.8, 16: 2.8 }[sez];
+    if (Fornitura.tri()) return this.trifase(q, vere, sez, pf, pet, add), this.fine(q, vere, t, add), out;
     add(`filo ${sez} marrone`, `Filo di cablaggio ${sez} mm² marrone`, `Fase dal generale agli altri apparecchi: ${arrivi} collegamenti da circa 40 cm.`, metri, pf, "m");
     add(`filo ${sez} blu`, `Filo di cablaggio ${sez} mm² blu`, `Neutro dal generale agli altri apparecchi: ${arrivi} collegamenti da circa 40 cm.`, metri, pf, "m");
     add("puntalini cablaggio", `Puntalini a tubetto ${sez} mm²`, "Uno a ogni capo dei fili di cablaggio (cavo flessibile).", arrivi * 4, 0.08);
+    this.fine(q, vere, t, add);
+    return out;
+  },
+  /* cablaggio trifase: chi è a 4 poli prende tre fasi e neutro, gli altri solo la loro fase (circa 40 cm a collegamento) */
+  trifase(q, vere, sez, pf, pet, add) {
+    const ff = Quadro.fasi(q), n = { L1: 0, L2: 0, L3: 0, N: 0 }, conPettine = new Set();
+    const filo = f => { n.N++; for (const k of FASI_Q) if (f === "3" || f === k) n[k]++; };
+    pet.forEach(p => filo(p.fase));
+    for (const f of Quadro.disponi(q, Quadro.barra(Quadro.taglia(q))).file) f.forEach((e, i) => {   // gli affiancati sulla stessa fase li alimenta il pettine
+      const pu = y => y && y.x && ["RCBO", "MT", "FUS"].includes(y.x.c), fa = y => (ff.get(y.x) || {}).fase;
+      if (pu(e) && [f[i - 1], f[i + 1]].some(y => pu(y) && fa(y) === fa(e))) conPettine.add(e.x);
+    });
+    for (const x of vere) {
+      const v = ff.get(x);
+      if (x.c === "RIPART" || isGenQ(x) || ["SPD", "PROT_V"].includes(baseQ(x))) filo("3");
+      else if (v && !conPettine.has(x) && v.sotto !== 2) filo(v.fase);
+    }
+    for (const [k, c] of [["L1", "marrone"], ["L2", "nero"], ["L3", "grigio"]]) add(`filo ${sez} ${c}`, `Filo di cablaggio ${sez} mm² ${c}`, `Fase ${k}: ${n[k]} collegamenti da circa 40 cm.`, Math.ceil(n[k] * 0.4), pf, "m");
+    add(`filo ${sez} blu`, `Filo di cablaggio ${sez} mm² blu`, `Neutro dal generale agli altri apparecchi: ${n.N} collegamenti da circa 40 cm.`, Math.ceil(n.N * 0.4), pf, "m");
+    add("puntalini cablaggio", `Puntalini a tubetto ${sez} mm²`, "Uno a ogni capo dei fili di cablaggio (cavo flessibile).", 2 * (n.L1 + n.L2 + n.L3 + n.N), 0.08);
+  },
+  /* puntalini dei circuiti, morsettiere, copriforo e minuteria */
+  fine(q, vere, t, add) {
+    const st = App.st;
     // puntalini dei circuiti in arrivo: fase e neutro nella protezione, terra nella morsettiera
     const per = {};
-    for (const c of st.circuiti) if (vere.some(x => isProtQ(x) && x.circ === c.id)) per[c.sez_d] = (per[c.sez_d] || 0) + 3;
+    for (const c of st.circuiti) if (vere.some(x => isProtQ(x) && x.circ === c.id)) per[c.sez_d] = (per[c.sez_d] || 0) + (c.tri && Fornitura.tri() ? 5 : 3);
     for (const [s, n] of Object.entries(per).sort((a, b) => mmq(a[0]) - mmq(b[0]))) add(`puntalini ${s}`, `Puntalini a tubetto ${s} mm²`, "Fase, neutro e terra di ogni circuito, con il 10 % di scorta. Di solito in buste da 100.", Math.ceil(n * 1.1), 0.05);
     if (!vere.some(x => x.c === "MORS")) {
       add("barra PE", "Morsettiera di terra (PE)", "Raccoglie le terre di tutti i circuiti e quella del dispersore.", 1, 7);
@@ -44,7 +69,6 @@ const Accessori = {
     for (const [D, n] of Object.entries(diam)) add(`raccordo ${D}`, `Raccordo tubo-quadro Ø${D}`, "Blocca il corrugato al foro del quadro. Uno per ogni tubo che arriva.", n, 0.6);
     add("etichette", "Etichette per i circuiti (foglio)", "Ogni protezione va etichettata: è richiesto dalla norma.", 1, 4);
     add("fascette", "Fascette per cavi (busta da 100)", "Per tenere in ordine i fili dentro il quadro.", 1, 3);
-    return out;
   },
   totale(q) { return this.voci(q).reduce((s, v) => s + v.qta * v.prezzo, 0); },
   html(q) {

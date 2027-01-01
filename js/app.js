@@ -1182,6 +1182,7 @@ function impostazioni() {
     <p class="descr">Tipo di impianto</p>${seg("i-sis", st.sistema, [["tradizionale", "Tradizionale"], ["stella", "Domotico"]])}${nota(`<span id="d-sistema">${SPIEGA.sistema[st.sistema] || ""}</span>`)}
     <div class="solo-pro"><p class="descr">Neutro nelle scatole degli interruttori</p>${seg("i-neutro", neutro, [["no", "Solo fase e ritorni"], ["si", "Anche il neutro"]])}${nota(`<span id="d-neutro_comandi">${SPIEGA.neutro_comandi[neutro]}</span>`)}
     <p class="descr">Luce comandata da 3 o più punti</p>${seg("i-multi", st.comandi_multipli || "rele", [["rele", "Pulsanti + relè"], ["invertitori", "Deviatori + invertitori"]])}</div>
+    <p class="descr">Fornitura del contatore</p>${seg("i-forn", Fornitura.tri(st) ? "tri" : "mono", [["mono", "Monofase 230 V"], ["tri", "Trifase 400 V"]])}${nota(`<span id="d-forn">${Fornitura.info(st)}</span>`)}
     <p class="descr">Dove passano i tubi</p>${seg("i-posa", st.posa || "controsoffitto", [["controsoffitto", "Soffitto / controsoffitto"], ["pavimento", "Pavimento"]])}
     <div class="campo" id="c-soff" style="${st.posa === "pavimento" ? "display:none" : ""}"><label>Altezza del soffitto (cm)</label><input id="i-zs" type="number" inputmode="numeric" value="${cm}"></div>
     <div class="solo-pro"><p class="descr">Strada dei tubi dalla scatola ai punti</p>${seg("i-perc", st.percorso_tubi || "breve", [["breve", "Più corta"], ["muri", "Lungo i muri"], ["centro", "Dal centro"]])}${nota(`<span id="d-percorso_tubi">${SPIEGA.percorso_tubi[st.percorso_tubi || "breve"]}</span>`)}
@@ -1214,6 +1215,7 @@ function impostazioni() {
         if (d && SPIEGA[k]) d.textContent = SPIEGA[k][b.dataset.v] || "";
       });
       legame("i-sis", "sistema", v => v, () => setTimeout(costruisciStrumenti));
+      el.querySelectorAll("#i-forn button").forEach(b => b.onclick = () => { App.editor.cambia(() => Fornitura.imposta(b.dataset.v)); attiva("i-forn", b); $("#d-forn").textContent = Fornitura.info(st); });
       legame("i-neutro", "neutro_comandi");
       legame("i-multi", "comandi_multipli");
       legame("i-posa", "posa", v => { $("#c-soff").style.display = v === "pavimento" ? "none" : ""; return v; });
@@ -1249,9 +1251,11 @@ const CIRC_PRONTI = [
   ["Ricarica auto (wallbox)", 32, "B", "6", "6", 32], ["Boiler / scaldabagno", 16, "A", "2,5", "2,5", 10],
   ["Esterni, cancello e irrigazione", 16, "A", "2,5", "2,5", 10],
 ];
+// solo con la fornitura trifase: linee a 400 V, corrente per fase
+const CIRC_PRONTI3 = [["Ricarica auto trifase (11 kW)", 16, "B", "4", "4", 16], ["Ricarica auto trifase (22 kW)", 32, "B", "6", "6", 32], ["Pompa di calore trifase", 16, "F", "4", "4", 10], ["Piano induzione trifase", 16, "F", "6", "6", 16]];
 const SEZ_C = ["1,5", "2,5", "4", "6", "10"], IN_C = [6, 10, 13, 16, 20, 25, 32, 40];
 function problemaCircuito(c) {
-  const iz = { "1,5": 17.5, "2,5": 24, "4": 32, "6": 41, "10": 57 }[c.sez_d], izr = { "1,5": 17.5, "2,5": 24, "4": 32, "6": 41, "10": 57 }[c.sez_r];
+  const iz = izQ(c, c.sez_d), izr = izQ(c, c.sez_r);
   if (iz && +c.In_A > iz) return `Protezione da ${c.In_A} A troppo grande per il cavo da ${c.sez_d} mm² (porta ${iz} A)`;
   if (izr && +c.In_A > izr) return `Protezione da ${c.In_A} A troppo grande per i cavi da ${c.sez_r} mm² ai punti (portano ${izr} A)`;
   if (+c.Ib > +c.In_A) return `Il carico (${c.Ib} A) supera la protezione (${c.In_A} A): scatterebbe`;
@@ -1262,8 +1266,9 @@ function circuiti() {
   const uso = id => st.punti.filter(p => p.circuito === id).length;
   foglio(`<h3>Circuiti</h3>
     <p class="descr">Ogni circuito ha la sua protezione nel quadro. Se non li crei tu, «Calcola» crea quelli tipici (luci e prese zona giorno/notte, cucina, bagni, wallbox, boiler…). Tocca un circuito per cambiarlo.</p>
+    ${Fornitura.tri() ? `<p class="descr">Hai la fornitura trifase: per wallbox, pompa di calore o piano a induzione a 400 V apri il circuito e scegli «Trifase».</p>` : ""}
     <div class="riquadro">${st.circuiti.length ? st.circuiti.map((c, i) => { const pr = problemaCircuito(c); return `<button class="voce voce-bottone" data-i="${i}"><div class="testo">${esc(c.descrizione)}
-      <small>${esc(c.id)} · ${num(c.In_A)} A tipo ${esc(c.tipo || "A")} · cavi ${esc(c.sez_d)}${c.sez_r !== c.sez_d ? "/" + esc(c.sez_r) : ""} mm² · ${uso(c.id)} punti</small>
+      <small>${esc(c.id)} · ${c.tri && Fornitura.tri() ? "trifase · " : ""}${num(c.In_A)} A tipo ${esc(c.tipo || "A")} · cavi ${esc(c.sez_d)}${c.sez_r !== c.sez_d ? "/" + esc(c.sez_r) : ""} mm² · ${uso(c.id)} punti</small>
       ${pr ? `<small style="color:var(--rosso)">⚠ ${esc(pr)}</small>` : ""}</div><span class="qta">›</span></button>`; }).join("")
       : `<div class="voce"><div class="testo"><small>Nessun circuito: li creo io al calcolo.</small></div></div>`}</div>
     <div class="azioni"><button class="bottone" id="ci-nuovo">＋ Nuovo circuito</button><button class="bottone primario" onclick="chiudiFoglio()">Fatto</button></div>`, {
@@ -1277,10 +1282,11 @@ function modificaCircuito(i) {
   let k = 1; while (st.circuiti.some(c => c.id === `C${String(k).padStart(2, "0")}`)) k++;
   const c = nuovo ? { id: `C${String(k).padStart(2, "0")}`, descrizione: "", In_A: 16, tipo: "A", sez_d: "2,5", sez_r: "2,5", Ib: 10 } : copia(st.circuiti[i]);
   const sel = (id, vals, v, fmt = x => x) => `<select id="${id}">${vals.map(x => `<option value="${x}" ${String(x) === String(v) ? "selected" : ""}>${fmt(x)}</option>`).join("")}</select>`;
-  const n = nuovo ? 0 : st.punti.filter(p => p.circuito === c.id).length;
+  const n = nuovo ? 0 : st.punti.filter(p => p.circuito === c.id).length, tri = Fornitura.tri(), pronti = tri ? [...CIRC_PRONTI, ...CIRC_PRONTI3] : CIRC_PRONTI;
   foglio(`<h3>${nuovo ? "Nuovo circuito" : esc(c.id)}</h3>
-    ${nuovo ? `<p class="descr">Scegli un circuito pronto o scrivi il tuo:</p><div class="gruppo-scelte">${CIRC_PRONTI.map((r, j) => `<button class="scelta" data-p="${j}">${esc(r[0])}</button>`).join("")}</div>` : ""}
+    ${nuovo ? `<p class="descr">Scegli un circuito pronto o scrivi il tuo:</p><div class="gruppo-scelte">${pronti.map((r, j) => `<button class="scelta" data-p="${j}">${esc(r[0])}</button>`).join("")}</div>` : ""}
     <div class="campo"><label>Nome</label><input type="text" id="ci-d" value="${esc(c.descrizione)}" placeholder="es. Prese garage"></div>
+    ${tri ? `<p class="descr">Tipo di linea</p><div class="segmenti" id="ci-tri"><button data-v="">Monofase 230 V</button><button data-v="1">Trifase 400 V</button></div><p class="descr" style="font-size:13px" id="ci-tri-nota"></p>` : ""}
     <div class="campo"><label>Protezione (A)</label>${sel("ci-in", IN_C, c.In_A, x => x + " A")}</div>
     <div class="campo"><label>Differenziale tipo</label>${sel("ci-t", ["A", "F", "AC", "B"], c.tipo || "A")}</div>
     <div class="campo"><label>Cavo dal quadro (mm²)</label>${sel("ci-sd", SEZ_C, c.sez_d)}</div>
@@ -1295,17 +1301,29 @@ function modificaCircuito(i) {
         c.sez_d = $("#ci-sd").value; c.sez_r = $("#ci-sr").value; c.Ib = parseFloat(String($("#ci-ib").value).replace(",", ".")) || 0;
         $("#ci-pr").textContent = problemaCircuito(c) ? "⚠ " + problemaCircuito(c) : "";
       };
+      const segnaLinea = () => {
+        if (!tri) return;
+        el.querySelectorAll("#ci-tri button").forEach(b => b.classList.toggle("attivo", !!b.dataset.v === !!c.tri));
+        $("#ci-tri-nota").textContent = c.tri ? "Cinque fili: L1, L2, L3, neutro e terra. Correnti per ogni fase. Solo per apparecchi trifase: controlla la scheda." : "Tre fili: una fase, neutro e terra.";
+      };
+      el.querySelectorAll("#ci-tri button").forEach(b => b.onclick = () => {
+        leggi(); Fornitura.linea(c, !!b.dataset.v); segnaLinea();
+        $("#ci-in").value = c.In_A; $("#ci-ib").value = c.Ib; leggi();
+      });
+      segnaLinea();
       el.querySelectorAll("select, input").forEach(x => x.onchange = leggi);
       leggi();
       el.querySelectorAll("[data-p]").forEach(b => b.onclick = () => {
-        const r = CIRC_PRONTI[+b.dataset.p];
+        const r = pronti[+b.dataset.p], t3 = CIRC_PRONTI3.includes(r);
+        if (t3) { c.tri = true; delete c.mono; } else { delete c.tri; delete c.mono; }
+        segnaLinea();
         $("#ci-d").value = T(r[0]); $("#ci-in").value = r[1]; $("#ci-t").value = r[2]; $("#ci-sd").value = r[3]; $("#ci-sr").value = r[4]; $("#ci-ib").value = r[5];
         leggi();
       });
       $("#ci-ok").onclick = () => {
         leggi();
         if (!c.descrizione) return toast("Scrivi il nome del circuito");
-        App.editor.cambia(() => { if (nuovo) st.circuiti.push(c); else st.circuiti[i] = c; });
+        App.editor.cambia(() => { if (nuovo) st.circuiti.push(c); else st.circuiti[i] = c; if (tri && st.quadro && (st.quadro.comp || []).length) { Quadro.adegua(); Quadro.normalizza(); } });
         circuiti();
       };
       if ($("#ci-del")) $("#ci-del").onclick = () => {

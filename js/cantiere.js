@@ -2,7 +2,7 @@
    avanzamento (tubo posato / cavi tirati) salvato sul telefono, etichette e codici da stampare e attaccare. */
 
 const RUOLO_BREVE = {
-  "fase": ["fase", "F"], "neutro": ["neutro", "N"], "protezione PE": ["terra PE", "PE"], "fase circuito tapparelle": ["fase tapparelle", "FT"],
+  "fase": ["fase", "F"], "fase L1": ["fase L1", "L1"], "fase L2": ["fase L2", "L2"], "fase L3": ["fase L3", "L3"], "neutro": ["neutro", "N"], "protezione PE": ["terra PE", "PE"], "fase circuito tapparelle": ["fase tapparelle", "FT"],
   "ritorno luce/carico (uscita Shelly)": ["ritorno luce", "RL"], "ritorno pulsante/sensore (ingresso Shelly)": ["ritorno pulsante", "RP"],
   "salita motore": ["salita motore", "SU"], "discesa motore": ["discesa motore", "GIU"],
   "commutazione deviatori/invertitori": ["commutazione deviatori", "RD"], "ritorno lampada (dal comando)": ["ritorno lampada", "RL"],
@@ -381,7 +381,7 @@ function mostraEtichetta(t) {
       <div class="corpo"><div class="riga1"><span class="n">${esc(t.num)}</span><span class="d">${esc(t.diam)}</span></div>
       <div class="tr">${esc(t.a)} → ${esc(t.b)}</div><div class="cc">${esc(t.col)} · ${esc(circ.join(" ") || t.cat)}</div></div></div>
     <div class="gruppo-scelte">${t.contenuto.filter(r => RUOLO_BREVE[r.ruolo]).map(r => `<span class="codice grande">${esc(codiceCavo(r))}</span>`).filter((x, i, a) => a.indexOf(x) === i).join("")}</div>
-    <p class="descr">Codici dei fili: circuito + funzione (F fase, N neutro, PE terra, RL ritorno lampada, RD commutazione deviatori, RP ritorno pulsante, SU/GIU tapparella).</p>
+    <p class="descr">Codici dei fili: circuito + funzione (F fase, L1 L2 L3 le tre fasi di una linea trifase, N neutro, PE terra, RL ritorno lampada, RD commutazione deviatori, RP ritorno pulsante, SU/GIU tapparella).</p>
     <div class="azioni"><button class="bottone" onclick="chiudiFoglio()">Chiudi</button><button class="bottone primario" id="et-stampa">🖨 Stampa questa</button></div>`, {
     dopo: el => { $("#et-stampa", el).onclick = async () => {
       try {
@@ -417,11 +417,11 @@ const Collaudo = {
      differenziale più vicino alla sua sinistra nel quadro, altrimenti il generale differenziale.
      idn = null: senza differenziale; ignoto = il quadro non dice niente su quel circuito. */
   protezioni() {
-    const comp = Quadro.attuale().comp, gen = comp.find(x => x.c === "GEN_DIFF");   // mai aperto il quadro: vale quello proposto
+    const comp = Quadro.attuale().comp, gen = comp.find(x => baseQ(x) === "GEN_DIFF");   // mai aperto il quadro: vale quello proposto
     return App.st.circuiti.map(c => {
       const i = comp.findIndex(x => isProtQ(x) && x.circ === c.id);
       if (i < 0) return { circ: c.id, idn: null, ignoto: true };
-      if (comp[i].c === "RCBO") return { circ: c.id, idn: this.idnDi(comp[i]), da: comp[i] };
+      if (ruoloQ(comp[i]) === "rcbo") return { circ: c.id, idn: this.idnDi(comp[i]), da: comp[i] };
       for (let j = i - 1; j >= 0; j--) if (isDiffQ(comp[j])) return { circ: c.id, idn: this.idnDi(comp[j]), da: comp[j] };
       if (gen) return { circ: c.id, idn: this.idnDi(gen), da: gen };
       return { circ: c.id, idn: null };
@@ -452,10 +452,10 @@ const Collaudo = {
     const c = App.st.circuiti;
     const dd = this.differenziali(), d = this.d();
     const re = parseFloat(String(d.re).replace(",", "."));
-    const tot = c.length + dd.length + 1;
+    const tri = Fornitura.tri(), tot = c.length + dd.length + 1 + (tri ? 1 : 0);
     const lt = this.limiteTerra(), terraOk = re > 0 && re <= lt.reMax && !lt.senza.length;
-    const fatti = c.filter(k => this.esitoCirc(k.id) === "ok").length + dd.filter(x => d.diff[x.k] === "ok").length + (terraOk ? 1 : 0);
-    const ko = c.filter(k => this.esitoCirc(k.id) === "ko").length + dd.filter(x => d.diff[x.k] === "ko").length + (re > lt.reMax || lt.senza.length ? 1 : 0);
+    const fatti = c.filter(k => this.esitoCirc(k.id) === "ok").length + dd.filter(x => d.diff[x.k] === "ok").length + (terraOk ? 1 : 0) + (tri && d.fasi === "ok" ? 1 : 0);
+    const ko = c.filter(k => this.esitoCirc(k.id) === "ko").length + dd.filter(x => d.diff[x.k] === "ko").length + (re > lt.reMax || lt.senza.length ? 1 : 0) + (tri && d.fasi === "ko" ? 1 : 0);
     return { tot, fatti, ko };
   },
 };
@@ -486,6 +486,10 @@ function paginaCollaudo() {
       <p class="descr" style="padding:0 14px">Premi il tasto T di ogni differenziale: deve scattare. Meglio ancora con lo strumento (tempo di intervento entro 300 ms a I∆n).</p>
       ${Collaudo.differenziali().map(x => `<div class="voce"><div class="testo">${esc(x.nome)}<small>${esc(x.sotto)}</small></div>
         <div class="segmenti piccoli co-diff" data-k="${esc(x.k)}">${[["ok", "Scatta"], ["ko", "Non scatta"]].map(([v, t]) => `<button data-v="${v}" class="${d.diff[x.k] === v ? "attivo" : ""}">${t}</button>`).join("")}</div></div>`).join("")}</div>
+    ${Fornitura.tri() ? `<div class="riquadro"><h4>Trifase <span class="conta">con tensione</span></h4>
+      <p class="descr" style="padding:0 14px">Ai morsetti del generale misura circa 400 V tra due fasi qualsiasi e circa 230 V tra ogni fase e il neutro. Poi controlla il senso delle fasi L1, L2, L3 con un sequenzimetro: se è sbagliato, pompe e motori girano al contrario. Un neutro lento o staccato può mandare quasi 400 V sugli apparecchi a 230 V.</p>
+      <div class="voce"><div class="testo">Tensioni e senso delle fasi</div>
+        <div class="segmenti piccoli" id="co-fasi">${[["ok", "Giusti"], ["ko", "Sbagliati"]].map(([v, t]) => `<button data-v="${v}" class="${d.fasi === v ? "attivo" : ""}">${t}</button>`).join("")}</div></div></div>` : ""}
     <div class="riquadro"><h4>4 · Verbale</h4>
       <div class="campo"><label>Eseguito da</label><input id="co-chi" type="text" placeholder="Nome e cognome" value="${esc(d.chi)}"></div>
       <div class="campo"><label>Data</label><input id="co-data" type="date" value="${esc(d.data || new Date().toISOString().slice(0, 10))}"></div>
@@ -504,6 +508,7 @@ function legaCollaudo(el) {
   el.querySelectorAll(".co-diff").forEach(g => g.querySelectorAll("button").forEach(b => b.onclick = () => {
     d.diff[g.dataset.k] = d.diff[g.dataset.k] === b.dataset.v ? undefined : b.dataset.v; ridisegna();
   }));
+  el.querySelectorAll("#co-fasi button").forEach(b => b.onclick = () => { d.fasi = d.fasi === b.dataset.v ? undefined : b.dataset.v; ridisegna(); });
   $("#co-guida", el).onclick = () => Norme.guida();
   $("#co-re", el).onchange = e => { d.re = e.target.value.trim(); ridisegna(); };
   $("#co-chi", el).onchange = e => { d.chi = e.target.value; Collaudo.salva(); };
@@ -530,6 +535,7 @@ ${App.st.circuiti.map(c => { const r = d.circ[c.id] || {}, e = Collaudo.esitoCir
   return `<tr><td>${esc(c.id)} ${esc(c.descrizione || "")}</td><td>${si(r.pe)}</td><td>${esc(r.iso ? r.iso + " MΩ" : "—")}</td><td>${si(r.pol)}</td><td>${si(r.fun)}</td><td>${e === "ok" ? '<span class="ok">OK</span>' : e === "ko" ? '<span class="ko">NO</span>' : "da fare"}</td></tr>`; }).join("")}</table>
 <h2>Differenziali</h2><table><tr><th>Dispositivo</th><th>Dati</th><th>Prova</th></tr>
 ${Collaudo.differenziali().map(x => `<tr><td>${esc(x.nome)}</td><td>${esc(x.sotto)}</td><td>${d.diff[x.k] === "ok" ? '<span class="ok">scatta</span>' : d.diff[x.k] === "ko" ? '<span class="ko">non scatta</span>' : "da fare"}</td></tr>`).join("")}</table>
+${Fornitura.tri() ? `<h2>Trifase</h2><table><tr><th>Tensioni e senso delle fasi</th><td>${d.fasi === "ok" ? '<span class="ok">giusti</span>' : d.fasi === "ko" ? '<span class="ko">sbagliati</span>' : "da fare"}</td></tr></table>` : ""}
 <div class="firma"><div>Eseguito da: ${esc(d.chi || "______________________")}</div><div>Firma: ______________________</div></div></html>`;
   condividi(new Blob([Traduttore.documento(html)], { type: "text/html" }), `${nomeFile(App.rec.nome)}_${nomeFile(T("Verbale di collaudo"))}.html`, T("Verbale di collaudo"));
 }

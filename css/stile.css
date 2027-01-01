@@ -256,6 +256,10 @@ pre.log { white-space: pre-wrap; font-size: 11px; max-height: 240px; overflow: a
 .modulo .circ { font-size: 9.5px; font-weight: 700; color: var(--testo); white-space: nowrap; min-height: 12px; border-top: 3px solid var(--g); width: 100%; text-align: center; }
 .dispositivo { display: flex; gap: 14px; align-items: flex-start; }
 .dispositivo .faccia { position: relative; height: 130px; flex: none; max-width: 45%; }
+.fase-q { display: inline-block; font-size: 9.5px; font-weight: 700; line-height: 13px; padding: 0 5px; border-radius: 4px; color: #fff; white-space: nowrap; }
+.fase-q.L1, .barra-fase .L1 { background: #8B4513; } .fase-q.L2, .barra-fase .L2 { background: #1A1A1A; } .fase-q.L3, .barra-fase .L3 { background: #6B6B70; } .fase-q.tre { background: #2F5FC4; }
+.riga-fase { display: flex; align-items: center; gap: 10px; margin: 8px 0; } .riga-fase .fase-q { font-size: 13px; line-height: 20px; min-width: 26px; text-align: center; } .riga-fase b { min-width: 62px; text-align: right; }
+.barra-fase { flex: 1; height: 12px; border-radius: 6px; background: var(--sfondo, #EDEDE8); overflow: hidden; } .barra-fase i { display: block; height: 100%; }
 .modulo.vuoto-mod { background: transparent; border: 1.5px dashed #A9A9A3; box-shadow: none; }
 
 /* ===================== cantiere ===================== */

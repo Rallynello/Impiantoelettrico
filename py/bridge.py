@@ -21,7 +21,7 @@ USCITE = ("Computo_Impianto_PT_v2.xlsx", "Tavola_1_Energia_v2.png", "Tavola_2_Se
 # impostazioni dell'app che il motore legge dalla tabella «standard» (stessi nomi del programma per PC)
 STD_APP = ("posa", "percorso_tubi", "z_soffitto", "neutro_comandi", "sez_luci", "sez_prese", "sez_ritorni",
            "d_min", "d_min_dorsali", "dv_max")
-STD_MONT = ("mont_l_monte", "mont_sez")   # linea dal contatore, solo se inserita nell'app
+STD_MONT = ("mont_l_monte", "mont_sez", "mont_kw")   # linea dal contatore, solo se inserita nell'app
 FOGLI = ("Riepilogo", "Comandi", "Circuiti e cadute", "Standard e verifiche", "Serie civile", "Cavi per colore",
          "Corrugati", "Quadro QPT", "Dotazioni CEI", "Avvertenze")
 
@@ -194,11 +194,14 @@ def scrivi(st_json, piantina=None):
                                           aperture=st.get("aperture") or [],
                                           mont={k: st[k] for k in STD_MONT if st.get(k)}))
         meta["tipi_stanza"] = json.dumps({r["nome"]: r["classe"] for r in st.get("locali", []) if r.get("classe")})
+        meta["trifase"] = json.dumps(dict(fornitura=st.get("fornitura") or "mono",
+                                          circuiti={c["id"]: c.get("mono") for c in st.get("circuiti", []) if c.get("tri")}))
         if st.get("quadro"):
             meta["quadro_app"] = json.dumps(st["quadro"])
         con.executemany("INSERT OR REPLACE INTO meta VALUES (?,?)", list(meta.items()))
         con.executemany("INSERT OR REPLACE INTO standard VALUES (?, ?)",
                         [("k_tubo", "1.5")] +      # i progetti vecchi avevano 1,3: la CEI 64-8 37.2 chiede 1,5
+                        [("mont_kw", "6")] +
                         [(k, json.dumps(st[k])) for k in STD_APP + STD_MONT if st.get(k) not in (None, "")])
     con.close()
     return folder
@@ -254,6 +257,14 @@ def leggi(folder):
                     r["pt"] = pt
         st["circuiti"] = [dict(id=r[0], descrizione=r[1], In_A=r[2], tipo=r[3], sez_d=r[4], sez_r=r[5], Ib=r[6])
                           for r in con.execute("SELECT * FROM circuiti ORDER BY id")]
+        tri = json.loads(meta.get("trifase") or "{}")
+        if tri.get("fornitura") == "tri":
+            st["fornitura"] = "tri"
+        for c in st["circuiti"]:
+            if c["id"] in (tri.get("circuiti") or {}):
+                c["tri"] = True
+                if tri["circuiti"][c["id"]]:
+                    c["mono"] = tri["circuiti"][c["id"]]
     finally:
         con.close()
     return json.dumps(st)

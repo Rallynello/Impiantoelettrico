@@ -4,7 +4,7 @@
 const CHIAVE_PREZZI = "ie-prezzi", CHIAVE_ACQUISTO = "ie-acquisto";
 const BASE_TUBO = { 20: 0.48, 25: 0.67, 32: 1, 40: 1.4, 50: 1.9 };
 const BASE_CAVO = { "FS17 1,5": 0.27, "FS17 2,5": 0.42, "FS17 4": 0.74, "FS17 6": 1.02, "FS17 10": 1.8 };
-const BASE_CAVO_ALTRI = [[/^UTP/, 0.45], [/^Coax/, 0.33], [/^Allarme/, 0.45], [/^FG16.*3G6/, 4], [/^FG16.*3G10/, 6.5], [/^FG16.*3G16/, 10], [/^HDMI/, 5]];
+const BASE_CAVO_ALTRI = [[/^UTP/, 0.45], [/^Coax/, 0.33], [/^Allarme/, 0.45], [/^FG16.*3G6/, 4], [/^FG16.*3G10/, 6.5], [/^FG16.*3G16/, 10], [/^FG16.*5G6/, 6.5], [/^FG16.*5G10/, 10.5], [/^FG16.*5G16/, 16], [/^HDMI/, 5]];
 const BASE_SCATOLA = [[/196x152/, 3.5], [/150x110/, 8.9], [/100x100/, 6.9], [/503/, 0.3], [/504/, 0.9], [/506|507/, 1.2], [/IP55/, 6], [/tonda/i, 0.35]];
 const WAGO = { "221-412": ["Wago 221-412 · 2 fili fino a 4 mm²", 0.35], "221-413": ["Wago 221-413 · 3 fili fino a 4 mm²", 0.4], "221-415": ["Wago 221-415 · 5 fili fino a 4 mm²", 0.6],
   "221-612": ["Wago 221-612 · 2 fili fino a 6 mm²", 0.7], "221-613": ["Wago 221-613 · 3 fili fino a 6 mm²", 0.9], "221-615": ["Wago 221-615 · 5 fili fino a 6 mm²", 1.3] };
@@ -40,6 +40,7 @@ const Prezzi = {
 };
 
 /* ===================== morsetti Wago ===================== */
+const UNICI = ["F", "L1", "L2", "L3", "N", "PE"];   // fili dello stesso tipo che si uniscono in un morsetto solo
 const Wago = {
   /* n fili insieme: un morsetto da 2, 3 o 5; oltre 5, più morsetti da 5 uniti da un ponticello */
   per(n, grande) {
@@ -59,7 +60,7 @@ const Wago = {
         for (const r of t.contenuto) {
           const sez = /^FS17 /.test(r.cavo) ? parseFloat(r.cavo.slice(5).replace(",", ".")) : 0;
           if (!sez) continue;
-          const tipo = /^fase/.test(r.ruolo) ? "F" : r.ruolo === "neutro" ? "N" : /PE/.test(r.ruolo) ? "PE" : r.ruolo;
+          const tipo = /^fase L/.test(r.ruolo) ? r.ruolo.slice(5) : /^fase/.test(r.ruolo) ? "F" : r.ruolo === "neutro" ? "N" : /PE/.test(r.ruolo) ? "PE" : r.ruolo;
           const k = tipo === "PE" ? "PE" : `${r.circ}|${tipo}`;
           const n = nodi[k] ||= { circ: tipo === "PE" ? "" : r.circ, tipo, fili: 0, sez: 0, soloDorsali: true };
           n.fili += r.n; n.sez = Math.max(n.sez, sez); if (!t.dorsale) n.soloDorsali = false;
@@ -68,8 +69,8 @@ const Wago = {
       const pezzi = {}, dettagli = [];
       for (const n of Object.values(nodi)) {
         if (n.fili < 2) continue;
-        if (n.soloDorsali && (n.fili === 2 || !["F", "N", "PE"].includes(n.tipo))) continue;   // solo di passaggio: filo tirato intero
-        const unico = ["F", "N", "PE"].includes(n.tipo), grande = n.sez > 4;
+        if (n.soloDorsali && (n.fili === 2 || !UNICI.includes(n.tipo))) continue;   // solo di passaggio: filo tirato intero
+        const unico = UNICI.includes(n.tipo), grande = n.sez > 4;
         const w = unico ? this.per(n.fili, grande) : { [(grande ? "221-61" : "221-41") + 2]: Math.ceil(n.fili / 2) };   // ritorni: ogni filo ha il suo morsetto
         for (const [k, q] of Object.entries(w)) pezzi[k] = (pezzi[k] || 0) + q;
         dettagli.push({ ...n, w, grosso: n.sez > 6 });
@@ -83,7 +84,7 @@ const Wago = {
     return Object.fromEntries(Object.entries(t).sort().map(([k, q]) => [k, Math.ceil(q * 1.1)]));
   },
   html(b) {
-    const nomi = { F: "fase", N: "neutro", PE: "terra" };
+    const nomi = { F: "fase", L1: "fase L1", L2: "fase L2", L3: "fase L3", N: "neutro", PE: "terra" };
     return b.dettagli.map(n => `<div class="voce"><div class="testo">${esc(n.circ ? n.circ + " · " : "")}${esc(nomi[n.tipo] || n.tipo)}<small>${n.fili} fili fino a ${num(n.sez, 1)} mm²${n.grosso ? " · oltre 6 mm² serve un morsetto più grande" : ""}</small></div>
       <span class="qta">${Object.entries(n.w).map(([k, q]) => `${q} × ${k}`).join(", ")}</span></div>`).join("");
   },

@@ -80,7 +80,7 @@ SENZA_CIRC = []      # punti di energia esclusi dal calcolo: [(id, motivo)]
 # ---------------------------------------------------------------------------
 CAVI = {
     "FS17 1,5": 3.0, "FS17 2,5": 3.6, "FS17 4": 4.2, "FS17 6": 4.8, "FS17 10": 6.2,
-    "FG16OR16 3G6": 15.0, "FG16OR16 3G10": 17.5, "FG16OR16 3G16": 20.0, "FG16OR16 4G1,5 (interconn. clima)": 10.5, "Bus clima 2x0,75 sch.": 6.0,
+    "FG16OR16 3G6": 15.0, "FG16OR16 3G10": 17.5, "FG16OR16 3G16": 20.0, "FG16OR16 5G6": 18.0, "FG16OR16 5G10": 21.0, "FG16OR16 5G16": 24.0, "FG16OR16 4G1,5 (interconn. clima)": 10.5, "Bus clima 2x0,75 sch.": 6.0,
     "UTP Cat6": 6.0, "Coax SAT": 6.8, "Allarme 2x0,22+2x0,75 sch.": 5.0,
     "Bus Airzone 2x0,22+2x0,5 sch.": 5.5, "Bus videocitofono 2x1,5 twist.": 7.0,
     "Cavo casse 2x1,5": 6.5, "HDMI (con connettore)": 8.0, "Cavo LED 24V 4x0,75 (+,-,dati,riserva)": 6.5,
@@ -89,6 +89,8 @@ CORR = OrderedDict([(20, 14.1), (25, 18.3), (32, 24.3), (40, 31.2), (50, 39.6)])
 
 # Portata posa B1 (cavi unipolari in tubo), PVC, 2 conduttori caricati, 30 °C (CEI-UNEL 35024/1)
 IZ0 = {"1,5": 17.5, "2,5": 24.0, "4": 32.0, "6": 41.0, "10": 57.0}
+# Come sopra ma con 3 conduttori caricati: linee trifase
+IZ3 = {"1,5": 15.5, "2,5": 21.0, "4": 28.0, "6": 36.0, "10": 50.0}
 KGR = {1: 1.0, 2: 0.80, 3: 0.70, 4: 0.65, 5: 0.60, 6: 0.57, 7: 0.54, 8: 0.52, 9: 0.50, 12: 0.45, 16: 0.41, 20: 0.38}
 K_T35 = 0.94   # fattore temperatura 35 °C per PVC (fascia a pavimento sopra il radiante)
 
@@ -107,6 +109,8 @@ def sezf(s):
 CIRCUITI = OrderedDict()
 CIRCUITI_STD = OrderedDict()            # come impostati dall'utente, prima dell'aumento automatico
 CIRCUITO_GENERICO = ("", 16, "A", "2,5", "2,5", 10)   # valori di riserva se un dato del DB non è leggibile
+TRIFASE = False    # fornitura a 400 V (meta «trifase»); le linee monofase restano a 230 V, su una delle tre fasi
+CIRC_TRI = set()   # circuiti con linea trifase: L1, L2, L3, neutro e terra
 BOX = OrderedDict()
 DORSALI = []
 LOCALI = {}
@@ -261,6 +265,29 @@ def extra_da_frutti(t, ex, frutti, cat):
     if t == "MM":
         return (sum(1 for r, c in ruoli if r == "dati"), sum(1 for r, c in ruoli if r == "tv"))
     return ex
+
+
+def leggi_trifase():
+    """Fornitura e linee trifase scelte nell'app."""
+    global TRIFASE
+    try:
+        d = json.loads(META.get("trifase") or "{}")
+    except ValueError:
+        d = {}
+    TRIFASE = d.get("fornitura") == "tri"
+    CIRC_TRI.clear()
+    if TRIFASE:
+        CIRC_TRI.update(c for c in d.get("circuiti") or {} if c in CIRCUITI)
+
+
+def portata(c, sez):
+    """Portata del cavo (A) per quel circuito: con 3 conduttori caricati è più bassa."""
+    return (IZ3 if c in CIRC_TRI else IZ0)[sez]
+
+
+def caduta(I, LsuS, tri):
+    """Caduta di tensione % con corrente I (A) e somma di lunghezza / sezione (m/mm²)."""
+    return 100 * 3 ** 0.5 * RHO * I * LsuS / 400 if tri else 200 * RHO * I * LsuS / 230
 
 
 PERCORSI = {}   # percorsi manuali dei tubi di collegamento: id punto -> vertici intermedi (px)
@@ -471,6 +498,7 @@ def db_progetto():
         CIRCUITI[cid] = leggi_circuito(cid, desc, In, tipo, sd, sr, Ib)
     CIRCUITI_STD.clear()
     CIRCUITI_STD.update(CIRCUITI)
+    leggi_trifase()
     LOCALI.clear()
     LOCALI.update((r[0], tuple(r[1:])) for r in con.execute("SELECT * FROM locali ORDER BY rowid"))
     POLIGONI.clear()   # stanze non rettangolari (dall'app); valgono solo se combaciano col rettangolo della stanza
@@ -585,6 +613,10 @@ def scegli_tubo(cavi, minimo=None, nmin=1):
     sd2 = sum(CAVI[c] ** 2 for c in cavi)
     if sd2 == 0:
         return minimo, nmin, 0
+    if len(cavi) == 1 and nmin == 1:      # un cavo solo non si divide su più tubi
+        for d, di in CORR.items():
+            if d >= minimo and di >= K_TUBO * CAVI[cavi[0]]:
+                return d, 1, round(sd2 / (di ** 2) * 100)
     for n in range(nmin, 8):
         D = math.sqrt(sd2 / n / 0.75)
         for d, di in CORR.items():
@@ -661,9 +693,9 @@ def cavi_punto(p):
 
 # Conduttori per la tiratura: (circuito, ruolo, sezione). Colori CEI-UNEL 00722: blu = solo neutro,
 # giallo-verde = solo PE; fasi e ritorni marrone/nero/grigio (convenzione di progetto sotto).
-COLORE_RUOLO = {"F": "marrone", "FT": "marrone", "N": "blu", "PE": "giallo-verde", "RL": "nero", "SU": "nero",
+COLORE_RUOLO = {"L1": "marrone", "L2": "nero", "L3": "grigio", "F": "marrone", "FT": "marrone", "N": "blu", "PE": "giallo-verde", "RL": "nero", "SU": "nero",
                 "GIU": "grigio", "RP": "grigio", "RD": "grigio"}
-RUOLO_TXT = {"F": "fase", "FT": "fase circuito tapparelle", "N": "neutro", "PE": "protezione PE",
+RUOLO_TXT = {"L1": "fase L1", "L2": "fase L2", "L3": "fase L3", "F": "fase", "FT": "fase circuito tapparelle", "N": "neutro", "PE": "protezione PE",
              "RL": "ritorno luce/carico (uscita Shelly)", "SU": "salita motore", "GIU": "discesa motore",
              "RP": "ritorno pulsante/sensore (ingresso Shelly)", "RD": "commutazione deviatori/invertitori"}
 RUOLO_TXT_TRAD = dict(RUOLO_TXT, RL="ritorno lampada (dal comando)", RP="ritorno pulsante (al relè/centralina)",
@@ -677,8 +709,17 @@ def neutro_comandi():
     return v == "si" or (v == "auto" and SISTEMA != "tradizionale")
 
 
+PUNTI_TRI = ("PD", "AC", "IND", "CAL", "AUX")   # utenze che possono avere una linea trifase
+
 def cond_punto(p):
     """Conduttori della calata del punto (solo energia); cavi_punto ne deriva i cavi FS17."""
+    cd = cond_mono(p)
+    if cd and p[7] in CIRC_TRI and p[2] in PUNTI_TRI:
+        cd = [y for x in cd for y in ([(x[0], f, x[2]) for f in ("L1", "L2", "L3")] if x[1] == "F" else [x])]
+    return cd
+
+
+def cond_mono(p):
     pid, loc, t, x, y, z, box, circ, desc, ex = p
     s, r = sez_der(circ, t), STD["sez_ritorni"]
     if TRAD:
@@ -981,10 +1022,10 @@ def seg_len(seg):
     return L
 
 # ---------------------------------------------------------------------------
-def maxc(sez, In, kt=1.0):
+def maxc(iz, In, kt=1.0):
     n = 1
     for k in range(1, 21):
-        if IZ0[sez] * kgr(k) * kt >= In:
+        if iz * kgr(k) * kt >= In:
             n = k
     return n
 
@@ -1161,8 +1202,9 @@ def calcola():
             for c, r in sorted(roles):
                 # F e N in dorsale almeno come i conduttori attivi del circuito nel tubo (N = F, CEI 64-8 524.2)
                 sez = sez_max(CIRCUITI[c][3], *[x[2] for x in cond if x[0] == c and x[1] != "RP"])
-                cv.append(f"FS17 {sez}")
-                cond.append((c, "F" if r == "L" else "N", sez, ""))
+                for ruolo in (("L1", "L2", "L3") if c in CIRC_TRI else ("F",)) if r == "L" else ("N",):
+                    cv.append(f"FS17 {sez}")
+                    cond.append((c, ruolo, sez, ""))
                 if sezmax is None or sezf(sez) > sezf(sezmax):
                     sezmax = sez
             for x in cond:
@@ -1181,7 +1223,7 @@ def calcola():
                 lim = {}
                 for c in circs:
                     ss = [x[2] for x in cond if x[0] == c and x[1] not in ("RP", "PE")] or [CIRCUITI[c][3]]
-                    lim[c] = maxc(min(ss, key=sezf), CIRCUITI[c][1], kt)
+                    lim[c] = maxc(portata(c, min(ss, key=sezf)), CIRCUITI[c][1], kt)
                 # circuiti che non possono stare con nessun altro (es. 32 A su 6 mm² a 35 °C): tubo dedicato
                 soli = {c for c in circs if lim[c] == 1} if len(circs) > 1 else set()
                 resto = circs - soli
@@ -1255,17 +1297,17 @@ def calcola():
                     ss = [CIRCUITI[c][3] if tb.get("dorsale") else CIRCUITI[c][4]]
                 sez = min(ss, key=sezf)
                 In = CIRCUITI[c][1]
-                marg = IZ0[sez] * k - In
+                marg = portata(c, sez) * k - In
                 if worst is None or marg < worst[0]:
-                    worst = (marg, sez, In, per_tubo, k)
-            _, sez, In, per_tubo, k = worst
-            Iz = IZ0[sez] * k
+                    worst = (marg, sez, In, per_tubo, k, portata(c, sez))
+            _, sez, In, per_tubo, k, iz = worst
+            Iz = iz * k
             tb["verif"] = dict(nc=per_tubo, sez=sez, k=round(k, 2), Iz=round(Iz, 1), In=In, ok=Iz >= In)
     return tubi, LINK
 
 # ---------------------------------------------------------------------------
 def cavo_montante():
-    return f"FG16OR16 3G{STD['mont_sez']}"
+    return f"FG16OR16 {5 if TRIFASE else 3}G{STD['mont_sez']}"
 
 
 def cadute(tubi, LINK):
@@ -1291,8 +1333,7 @@ def cadute(tubi, LINK):
         for u in g["ut"]:
             extra_cmd[u] = e + lp(g["hub"], P[u][6])
     Lm = L_GARAGE_MONT + (seg_len(("MONT", "QPT")) if ("MONT", "QPT") in SEGPATH else 0.0)
-    Ibm = STD["mont_kw"] * 1000 / 230
-    dvm = 200 * RHO * Ibm * Lm / sezf(STD["mont_sez"]) / 230
+    dvm = caduta(corrente_montante(), Lm / sezf(STD["mont_sez"]), TRIFASE)
     res = []
     for c, (desc, In, tipo, sd, sc, Ib) in CIRCUITI.items():
         worst = None
@@ -1303,8 +1344,7 @@ def cadute(tubi, LINK):
             Lc = lungh_link(p[0]) + extra_cmd.get(p[0], 0.0)
             scp = sez_der(c, p[2])
             sdp = sez_dor(c, p[2]) if p[2] in ("L", "LED", "FAN", "LC", "T") else sd
-            dv = 200 * RHO * Ib * (Ld / sezf(sdp) + Lc / sezf(scp)) / 230
-            dvIn = 200 * RHO * In * (Ld / sezf(sdp) + Lc / sezf(scp)) / 230
+            dv, dvIn = (caduta(I, Ld / sezf(sdp) + Lc / sezf(scp), c in CIRC_TRI) for I in (Ib, In))
             if worst is None or dv > worst[1]:
                 worst = (p[0], dv, Ld, Lc, dvIn, sdp, scp)
         if worst:
@@ -1312,6 +1352,11 @@ def cadute(tubi, LINK):
                         round(worst[1], 2), round(dvm, 2), round(worst[1] + dvm, 2),
                         "OK" if worst[1] + dvm <= DV_MAX else "NO", round(worst[4] + dvm, 2)])
     return res, Lm, dvm
+
+def corrente_montante():
+    """Corrente (A) della linea dal contatore; trifase: carichi divisi in parti uguali sulle tre fasi."""
+    return STD["mont_kw"] * 1000 / (400 * 3 ** 0.5 if TRIFASE else 230)
+
 
 def rame_metri(tubi):
     return sum(tb["L"] * len(tb["cavi"]) for tb in tubi)
@@ -1385,6 +1430,8 @@ def verifiche_norme(tubi, dv):
         ("org", "Buona tecnica (organizzazione circuiti)"),
         ("mors", "Buona tecnica (morsetti dei frutti)"),
     ])
+    if CIRC_TRI:
+        R["tri"] = "Linee trifase: solo apparecchi a 400 V"
     if TRAD:
         R["cmd"] = "Comandi luci e tapparelle (impianto tradizionale)"
     out = []
@@ -1400,13 +1447,18 @@ def verifiche_norme(tubi, dv):
     usati = defaultdict(list)
     for p in PUNTI:
         usati[p[7]].append(p)
+    for c in sorted(CIRC_TRI):
+        mono = [p[0] for p in usati.get(c, []) if p[2] not in PUNTI_TRI or (p[2] == "PD" and not solo_uscita_cavo(p[0]))]
+        if mono:
+            add("NO", "tri", c, f"punti a 230 V su una linea a 400 V: {', '.join(mono)}. Spostali su un circuito monofase, "
+                                "oppure rendi monofase la linea")
     for c, (desc, In, tipo, sd, sr, Ib) in CIRCUITI.items():
         if not usati.get(c):
             continue
         if Ib > In:
             add("NO", "iz", c, f"Ib {Ib} A > In {In} A: aumentare la protezione o dividere il circuito")
-        if IZ0[sd] < In:
-            add("NO", "iz", c, f"dorsale {sd} mm² (Iz {IZ0[sd]:g} A) < In {In} A")
+        if portata(c, sd) < In:
+            add("NO", "iz", c, f"dorsale {sd} mm² (Iz {portata(c, sd):g} A) < In {In} A")
         if sezf(sd) < sezf(sr):
             add("ATTENZIONE", "org", c, f"dorsale {sd} mm² piu' piccola della derivazione {sr} mm²")
         nl = sum(1 for p in usati[c] if p[2] in LUCI_T)
@@ -1423,8 +1475,8 @@ def verifiche_norme(tubi, dv):
         In = CIRCUITI[circ][1]
         att = [x[2] for x in cd if x[0] == circ and x[1] not in ("RP", "PE")]
         s = min(att, key=sezf)
-        if IZ0[s] < In:
-            add("NO", "iz", pid, f"calata {s} mm² (Iz {IZ0[s]:g} A) su {circ} protetto a {In} A")
+        if portata(circ, s) < In:
+            add("NO", "iz", pid, f"calata {s} mm² (Iz {portata(circ, s):g} A) su {circ} protetto a {In} A")
         if t in ("P", "PD") and not cavo_fisso and In > 16:
             alt = [c for c, v in CIRCUITI.items() if v[1] == 16 and usati.get(c)]
             add("NO", "prese", pid, f"presa 16 A su {circ} da {In} A: la presa non e' protetta dal sovraccarico. "
@@ -1452,7 +1504,7 @@ def verifiche_norme(tubi, dv):
             add("NO", "pe", nome, f"PE {min(pe, key=sezf)} mm² < fase {max(attivi, key=sezf)} mm²")
         for c in {x[0] for x in cond}:
             nn = [x[2] for x in cond if x[0] == c and x[1] == "N"]
-            ff = [x[2] for x in cond if x[0] == c and x[1] in ("F", "RL", "SU", "GIU")]
+            ff = [x[2] for x in cond if x[0] == c and x[1] in ("F", "L1", "L2", "L3", "RL", "SU", "GIU")]
             if nn and ff and sezf(min(nn, key=sezf)) < sezf(max(ff, key=sezf)):
                 add("NO", "n", nome, f"{c}: neutro {min(nn, key=sezf)} mm² < fase {max(ff, key=sezf)} mm²")
     if TRAD:
@@ -1876,9 +1928,15 @@ def quadro():
     if TRAD:   # comandi locali: niente moduli domotici nel quadro, relè e centraline stanno nelle scatole
         ch, t_circ = {}, {}
         rit = sum(g["rele"] for g in GRUPPI)
-    righe = [["Sezionatore generale 2P 63 A (senza differenziale: ogni linea ha il suo RCBO)", 2, ""],
-             ["SPD tipo 2 autoprotetto BTicino F10AP2 ", 2, "nessuna protezione a monte necessaria"],
-             [f"RCBO 1P+N 30 mA ({len(CIRCUITI)} circuiti)", 2 * len(CIRCUITI), "2 moduli cad. (esistono anche da 1 modulo)"]]
+    n_mono = len(CIRCUITI) - len(CIRC_TRI)
+    righe = [["Sezionatore generale 4P 63 A (senza differenziale: ogni linea ha il suo RCBO)", 4, ""],
+             ["SPD tipo 2 trifase 3P+N", 4, "controllare sulla scheda se serve una protezione a monte"],
+             ["Ripartitore a 4 poli", 4, "divide le tre fasi e il neutro tra i circuiti"]] if TRIFASE else [
+             ["Sezionatore generale 2P 63 A (senza differenziale: ogni linea ha il suo RCBO)", 2, ""],
+             ["SPD tipo 2 autoprotetto BTicino F10AP2 ", 2, "nessuna protezione a monte necessaria"]]
+    righe.append([f"RCBO 1P+N 30 mA ({n_mono} circuiti)", 2 * n_mono, "2 moduli cad. (esistono anche da 1 modulo)"])
+    if CIRC_TRI:
+        righe.append([f"RCBO 4P 30 mA ({len(CIRC_TRI)} linee trifase)", 4 * len(CIRC_TRI), "4 moduli cad."])
     pro4 = 0
     for c in sorted(ch):
         n = math.ceil(ch[c] / 4)
@@ -2005,7 +2063,8 @@ def excel(tubi, dv, Lm, dvm, std_info=None):
     sheet(wsT, ["Circuito", "Tratto", "Categoria", "Tipo", "Conduttore", "Colore", "Cavo", "N.", "m cad. (+10% +0,5)",
                 "m totali", "Per i punti"], rows, [9, 22, 16, 18, 34, 13, 26, 5, 10, 10, 40])
     wsT.append([])
-    wsT.append(["Colori (CEI-UNEL 00722 / CEI 64-8 514.3): BLU solo neutro, GIALLO-VERDE solo PE. Fasi marrone; "
+    wsT.append(["Colori (CEI-UNEL 00722 / CEI 64-8 514.3): BLU solo neutro, GIALLO-VERDE solo PE. Fasi marrone "
+                "(linee trifase: L1 marrone, L2 nero, L3 grigio); "
                 "ritorni luce e salita motore nero; discesa motore e ritorni pulsanti grigio (convenzione di progetto)."])
     wsT.append(["Identificare in scatola fase e neutro di ogni circuito (etichette Cxx-F / Cxx-N): "
                 "un neutro scambiato tra RCBO fa scattare il differenziale."])
@@ -2103,7 +2162,7 @@ def excel(tubi, dv, Lm, dvm, std_info=None):
           dv, [8, 55, 9, 7, 9, 10, 12, 10, 10, 9, 10, 10, 7, 10])
     ws4.append([])
     ws4.append(["Montante %s, L = %.1f m (tratto a monte incluso), Ib = %.0f A (%g kW): dV = %.2f %%"
-                % (cavo_montante(), Lm, STD["mont_kw"] * 1000 / 230, STD["mont_kw"], dvm)])
+                % (cavo_montante(), Lm, corrente_montante(), STD["mont_kw"], dvm)])
     ws4.append(["rho = %.4f ohm mm²/m, cos phi = 1. Ib prese = In (cautelativo)." % RHO])
 
     wsV = wb.create_sheet("Standard e verifiche")
@@ -2139,7 +2198,7 @@ def excel(tubi, dv, Lm, dvm, std_info=None):
     ws4b = wb.create_sheet("Quadro QPT")
     rows = []
     for c, (desc, In, tipo, sd, sc_, Ib) in CIRCUITI.items():
-        rows.append([c, desc, f"RCBO 1P+N C{In} 30 mA tipo {tipo}", "6 kA (verificare Icc)", f"{sd} / {sc_} mm²"])
+        rows.append([c, desc, f"RCBO {'4P' if c in CIRC_TRI else '1P+N'} C{In} 30 mA tipo {tipo}", "10 kA (verificare Icc)" if c in CIRC_TRI else "6 kA (verificare Icc)", f"{sd} / {sc_} mm²"])
     sheet(ws4b, ["Circuito", "Descrizione", "Protezione", "Potere di interruzione", "Sezione dorsale / derivazione"],
           rows, [8, 60, 30, 20, 26])
     righe, rit, ingressi, ch, n_t = quadro()

@@ -92,7 +92,7 @@ const SIGLE = [
     ["QPT", "quadro elettrico"], ["CM", "centralino rete e TV"], ["SD", "scatola di derivazione energia (230 V)"], ["SS", "scatola di derivazione segnali (rete, TV, citofono)"],
     ["503 · 504 · 506", "scatola da incasso da 3, 4 o 6 moduli"]]],
   ["Fili", [
-    ["F", "fase (marrone)"], ["N", "neutro (blu)"], ["PE", "terra (giallo-verde)"], ["RL", "ritorno lampada: dall'interruttore alla luce"],
+    ["F", "fase (marrone)"], ["L1 · L2 · L3", "le tre fasi di un impianto trifase (marrone, nero, grigio)"], ["N", "neutro (blu)"], ["PE", "terra (giallo-verde)"], ["RL", "ritorno lampada: dall'interruttore alla luce"],
     ["RD", "fili tra due deviatori"], ["RP", "ritorno dal pulsante al relè"], ["SU / GIU", "salita e discesa della tapparella"]]],
   ["Protezioni nel quadro", [
     ["RCBO", "magnetotermico-differenziale: protegge cavo e persone"], ["MT", "magnetotermico: protegge il cavo"], ["Δ 30 mA", "differenziale (salvavita)"],

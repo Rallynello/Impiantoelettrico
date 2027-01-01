@@ -485,8 +485,8 @@ def etichette_conduttori(db, rows):
     """Bandierine Cxx-F / Cxx-N (e Cxx-PE) per ogni estremo dei tratti del circuito: da ritagliare."""
     cnt = defaultdict(int)
     for r in rows:
-        if r["circ"] in db.circuiti and r["ruolo"] in ("fase", "neutro", "fase circuito tapparelle"):
-            cnt[(r["circ"], "N" if r["ruolo"] == "neutro" else "F")] += 2 * r["n"]
+        if r["circ"] in db.circuiti and r["ruolo"] in ("fase", "neutro", "fase circuito tapparelle", "fase L1", "fase L2", "fase L3"):
+            cnt[(r["circ"], "N" if r["ruolo"] == "neutro" else r["ruolo"][5:] if r["ruolo"][5:6] == "L" else "F")] += 2 * r["n"]
     items = []
     for (c, ru), n in sorted(cnt.items()):
         items += [(c, ru)] * n
@@ -494,7 +494,7 @@ def etichette_conduttori(db, rows):
 
     def dis(d, x, y, w, h, it):
         c, ru = it
-        bg = "#1E6FD9" if ru == "N" else "#7B4A1E"
+        bg = {"N": COL_CAVO["blu"], "L2": COL_CAVO["nero"], "L3": COL_CAVO["grigio"]}.get(ru, COL_CAVO["marrone"])
         d.rectangle((x + 6, y + 6, x + w - 6, y + h - 6), fill=bg)
         d.text((x + w / 2, y + h / 2), f"{c}-{ru}", font=F, fill="white", anchor="mm")
     return _foglio(items, dis, cols=6, rows=16)

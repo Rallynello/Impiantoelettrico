@@ -187,6 +187,45 @@ print(json.dumps([sum(len(re.findall(r"<f[ >]", x)) for x in t), sum(x.count("=1
     await p.evaluate(() => apriQuadro());
     assert.deepStrictEqual([prima, await limite()], [1666, 1666]);
   },
+  /* ---- trifase ---- */
+  async trifase() {
+    const p = await apriApp(); await esempio(p); const id = await metti(p, "Ricarica auto (wallbox)"); await calcola(p);
+    const prima = await p.evaluate(() => JSON.stringify(App.st.circuiti));
+    await p.evaluate(() => apriQuadro()); await p.click("#q-forn [data-v=tri]");
+    // generale e scaricatore a 4 poli, circuiti divisi: la fase più carica supera le altre al massimo di un circuito
+    let r = await p.evaluate(() => ({ c: App.st.quadro.comp.map(x => x.c), k: Object.values(Quadro.carichi()), no: Quadro.verifiche().filter(v => v[0] !== "OK").map(v => v[1] + ": " + v[2]), kw: App.st.quadro.kw }));
+    assert(["SEZ4", "SPD4", "RIPART"].every(c => r.c.includes(c)) && !r.c.includes("SEZ") && !r.c.includes("SPD"), r.c.join());
+    assert(Math.max(...r.k) - Math.min(...r.k) <= 32, r.k.join()); assert.deepStrictEqual(r.no, []); assert.strictEqual(r.kw, 6);
+    // tutti sulla stessa fase: avviso, e si rimedia con un tocco
+    await p.evaluate(() => cambiaQuadro(() => App.st.quadro.comp.forEach(x => { if (x.c === "RCBO") x.fase = "L1"; })));
+    assert(await p.evaluate(() => Quadro.verifiche().some(v => v[0] === "ATTENZIONE" && v[1] === "Fasi equilibrate")));
+    await p.click("#q-bilancia"); assert(await p.evaluate(() => Quadro.verifiche().every(v => v[0] === "OK")));
+    // wallbox a 400 V: 11 kW, cinque fili, protezione a 4 poli
+    const i = await p.evaluate(id => App.st.circuiti.findIndex(c => c.id === App.st.punti.find(x => x.id === id).circuito), id);
+    await p.evaluate(i => { mostra("editor"); modificaCircuito(i); }, i); await p.click("#ci-tri [data-v='1']"); assert.strictEqual(await p.inputValue("#ci-in"), "16"); await p.click("#ci-ok");
+    assert(await p.evaluate(i => App.st.quadro.comp.some(x => x.c === "RCBO4" && x.circ === App.st.circuiti[i].id && x.In === 16 && x.tipo === "B"), i));
+    await p.evaluate(() => { App.editor.cambia(() => { App.st.mont_l_monte = 20; }); chiudiFoglio(); }); await calcola(p);
+    r = await p.evaluate(id => ({ fili: App.ris.cantiere.tubi.find(t => t.b === id).contenuto.map(x => x.ruolo + " " + x.col).sort(), dv: App.ris.fogli["Circuiti e cadute"].filter(r => r && /^C\d/.test(r[0] || "")), c: App.st.circuiti.find(c => c.tri), no: Norme.tutte(App.ris.fogli).filter(v => v.esito === "NO").map(v => v.regola + v.ogg), q: App.ris.fogli["Quadro QPT"].filter(r => r && /4P C16/.test(r[2])).length,
+      icc: [CEI.icc({}), CEI.icc({}, true), CEI.icc(App.st, true)] }), id);
+    assert.deepStrictEqual(r.fili, ["fase L1 marrone", "fase L2 nero", "fase L3 grigio", "neutro blu", "protezione PE giallo-verde"]);
+    assert.deepStrictEqual([r.no, r.q, r.c.mono.In_A], [[], 1, 32]); assert.deepStrictEqual(r.icc.slice(0, 2).map(Math.round), [6000, 10000]); assert(r.icc[2] < 10000);
+    const n = v => +String(v).replace(",", ".");
+    for (const x of r.dv) {   // cadute rifatte con la formula: √3 e 400 V sulla linea trifase, 2 e 230 V sulle altre; montante da 6 kW a 400 V
+      const L = n(x[7]) / n(x[4]) + n(x[8]) / n(x[5]), dv = x[0] === r.c.id ? 100 * Math.sqrt(3) * 0.0225 * n(x[3]) * L / 400 : 200 * 0.0225 * n(x[3]) * L / 230;
+      assert(Math.abs(dv - n(x[9])) < 0.03, `${x[0]}: ${x[9]} % invece di ${dv.toFixed(2)} %`); assert(Math.abs(n(x[10]) - 0.0225 * 6000 * 20 / 10 / 1600) < 0.01, `montante ${x[10]}`);
+    }
+    // una presa a 230 V sulla linea trifase va bocciata
+    await p.evaluate(id => { mostra("editor"); App.editor.cambia(() => { App.st.punti.find(x => x.id === id).frutti = [{ c: "SCHUKO", f: "" }]; }); }, id); await calcola(p);
+    assert((await verifiche(p, id)).some(x => /^NO Linee trifase/.test(x))); await p.evaluate(() => { mostra("editor"); App.editor.annulla(); });
+    // esportata e riaperta resta trifase; «a gruppi» resta a posto; tornando monofase i circuiti sono quelli di prima
+    const giro = await p.evaluate(async () => { const z = await Motore.chiama("esporta", await datiMotore()), x = (await Motore.chiama("importa", { dati: z.zip, id: uid() })).stato; return [x.fornitura, x.circuiti.filter(c => c.tri).map(c => c.mono.In_A), x.mont_kw]; });
+    assert.deepStrictEqual(giro, ["tri", [32], 6]);
+    const gruppi = await p.evaluate(() => { App.editor.cambia(() => { App.st.quadro.schema = "gruppi"; App.st.quadro = Quadro.proponi(); }); return Quadro.verifiche().filter(v => v[0] !== "OK").map(v => v[1] + v[2]); });
+    assert.deepStrictEqual(gruppi, []);
+    await p.evaluate(() => App.editor.cambia(() => Fornitura.imposta("mono")));
+    r = await p.evaluate(() => [JSON.stringify(App.st.circuiti), App.st.quadro.comp.filter(is4Q).length, Quadro.verifiche().filter(v => v[0] === "NO").map(v => v[1]), App.st.mont_kw === undefined]);
+    assert.deepStrictEqual(r, [prima, 0, [], true]); assert.deepStrictEqual(p.errori, []);
+  },
   /* ---- primo utilizzo ---- */
   async modelli() {
     const p = await apriApp();
@@ -295,6 +334,15 @@ print(json.dumps([sum(len(re.findall(r"<f[ >]", x)) for x in t), sum(x.count("=1
     assert.deepStrictEqual(await p.evaluate(() => Object.keys(App.ris.cantiere.colori).filter(c => T(c) === c)), []);
     assert.deepStrictEqual(await p.evaluate(() => [...Object.values(Salvataggio.TESTI), "Prese zona giorno 2"].filter(t => italiane(T(t)).length)), []);
     assert.deepStrictEqual(p.errori, []);
+  },
+  async ingleseTrifase() {
+    const p = await apriApp(URL_APP, "en-GB"); await p.evaluate(() => { Modo.imposta("pro"); Mem.set(CHIAVI.paese, "IT"); });
+    await esempio(p); await metti(p, "Ricarica auto (wallbox)"); await calcola(p);
+    await p.evaluate(() => App.editor.cambia(() => { Fornitura.imposta("tri"); Fornitura.linea(App.st.circuiti.find(c => +c.In_A === 32 && /charg/i.test(c.descrizione)), true); App.st.quadro = Quadro.proponi(); mostra("editor"); })); await calcola(p);
+    assert(await p.evaluate(() => App.st.quadro.comp.some(x => x.c === "RCBO4"))); assert.deepStrictEqual(await giraSchermate(p), []);
+    const testi = Object.values(await excel(p)).flat(), codici = /^[a-z]\w*(_\w+)+$|^posa$/;
+    assert.deepStrictEqual(await p.evaluate(tt => tt.filter(t => italiane(t).length), testi.filter(t => !codici.test(t))), [], "Excel");
+    assert.deepStrictEqual(await p.evaluate(() => CAT_QUADRO.filter(x => x.tri).flatMap(x => [x.n, x.info]).filter(t => italiane(T(t)).length)), []); assert.deepStrictEqual(p.errori, []);
   },
   async ingleseEstero() {
     const p = await apriApp(URL_APP, "en-GB"); assert.strictEqual(await p.evaluate(() => Paese.predefinito()), "GB");

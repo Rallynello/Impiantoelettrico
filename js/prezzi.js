@@ -19,7 +19,7 @@ const Prezzi = {
   di(k, base) { const v = this.miei()[this.chiave(k)]; return v == null ? base : v; },
   mio(k) { return this.miei()[this.chiave(k)] != null; },
   imposta(k, v) { const m = this.miei(); k = this.chiave(k); if (v == null) delete m[k]; else m[k] = v; this._scrivi(CHIAVE_PREZZI, m); },
-  acquisto() { return { tubi: 0, cavi: 0, ...this._leggi(CHIAVE_ACQUISTO) }; },
+  acquisto() { return { tubi: 0, cavi: 0, negozio: "", ...this._leggi(CHIAVE_ACQUISTO) }; },
   impostaAcquisto(k, v) { this._scrivi(CHIAVE_ACQUISTO, { ...this.acquisto(), [k]: v }); },
   esporta() { return { prezzi: this.miei(), acquisto: this.acquisto() }; },
   importa(d) { if (!d) return; this._scrivi(CHIAVE_PREZZI, { ...(d.prezzi || {}), ...this.miei() }); if (d.acquisto && !localStorage.getItem(CHIAVE_ACQUISTO)) this._scrivi(CHIAVE_ACQUISTO, d.acquisto); },
@@ -130,21 +130,28 @@ const Spesa = {
     for (const g of out) { for (const v of g.voci) { const col = (v.k.split("#")[1] || ""); v.colFonte = col; v.fonte = it ? Listino.di(v.chiave, col) : null; if (v.fonte) v.base = v.fonte.prezzo; if (!it) v.base = 0; v.prezzo = Prezzi.di(v.chiave, v.base); v.totale = v.prezzo * v.qta; } g.totale = g.voci.reduce((s, v) => s + v.totale, 0); }
     return out.filter(g => g.voci.length);
   },
+  /* quanti articoli ha ogni negozio, e quanto costano quelli che hanno tutti e due */
+  confronto(gg) {
+    const vv = gg.flatMap(g => g.voci), o = vv.map(v => NEGOZI.map(n => Listino.offerta(v.chiave, v.colFonte, n))), tot = NEGOZI.map(() => 0); let n = 0;
+    o.forEach((c, i) => { if (c.every(Boolean)) { n++; c.forEach((x, k) => { tot[k] += x.prezzo * vv[i].qta; }); } });
+    return NEGOZI.map((g, k) => `${g}: ${o.filter(c => c[k]).length} articoli su ${vv.length}.`).join(" ") + (n ? ` I ${n} che hanno tutti e due costano ${NEGOZI.map((g, k) => `${euro(tot[k])} da ${g}`).join(" e ")}.` : "");
+  },
   totale(f) { return this.gruppi(f).reduce((s, g) => s + g.totale, 0); },
   html(f) {
     const gg = this.gruppi(f), acq = Prezzi.acquisto(), tot = gg.reduce((s, g) => s + g.totale, 0);
     const dubbi = gg.flatMap(g => g.voci).filter(v => !v.fonte && !Prezzi.mio(v.chiave)), euroDubbi = dubbi.reduce((s, v) => s + v.totale, 0);
     const spuntato = gg.flatMap(g => g.voci).filter(v => App.ris.spesa[v.k]).reduce((s, v) => s + v.totale, 0);
     const scelta = (k, voci) => `<div class="segmenti piccoli" data-acq="${k}" style="margin:0 14px 8px">${voci.map(([v, t]) => `<button data-v="${v}" class="${acq[k] === v ? "attivo" : ""}">${t}</button>`).join("")}</div>`;
-    const it = Paese.italia();
+    const it = Paese.italia(), altrove = acq.negozio ? gg.flatMap(g => g.voci).filter(v => v.fonte && !Prezzi.mio(v.chiave) && v.fonte.negozio !== acq.negozio).length : 0;
     return `${it ? "" : Paese.avviso()}<div class="totale-spesa"><div><small>Totale materiali</small><b>${euro(tot)}</b></div><div><small>Ancora da comprare</small><b>${euro(tot - spuntato)}</b></div></div>
       <p class="descr">${it ? "Spunta quello che hai già. Tocca un prezzo per vedere da dove viene, aprire il prodotto o mettere il tuo." : "Spunta quello che hai già. Per questo Paese non ho prezzi: tocca «＋ prezzo» e scrivi quello del tuo negozio. Scatole e placche sono nel formato italiano: prendi quelle equivalenti del posto. Il quadro non è compreso."}</p>
+      ${it ? `<div class="riquadro"><h4>Negozio</h4>${scelta("negozio", [["", "Il più basso"], ...NEGOZI.map(n => [n, n])])}<p class="descr">${this.confronto(gg)}${altrove ? ` ${altrove} articoli non li ho trovati da ${acq.negozio}: per quelli vedi il prezzo dell'altro negozio.` : ""}</p></div>` : ""}
       ${it && dubbi.length ? `<div class="avviso">⚠ ${dubbi.length} prezzi sono <b>da verificare</b> (${euro(euroDubbi)} del totale): sono stime, non li ho trovati su Tecnomat o Leroy Merlin.</div>` : ""}${campoCerca("Cerca nella lista: 2,5, corrugato, placca…")}
       ${gg.map(g => `<div class="riquadro"><h4>${esc(g.gruppo)} <span class="conta">${euro(g.totale)}</span></h4>
         ${g.tipo === "tubi" ? scelta("tubi", [[0, "A metri"], [25, "Rotoli 25"], [50, "50"], [100, "100"]]) : g.tipo === "cavi" ? scelta("cavi", [[0, "A metri"], [100, "Matasse 100 m"]]) : ""}
         ${g.voci.map(v => { const on = !!App.ris.spesa[v.k]; return `<label class="voce ${on ? "fatta" : ""}"><input type="checkbox" data-spesa="${esc(v.k)}" ${on ? "checked" : ""}>
           ${v.colore ? `<span class="pallino" style="background:${v.colore}"></span>` : ""}<div class="testo">${esc(v.nome)}${v.sotto ? `<small>${esc(v.sotto)}</small>` : ""}</div>
-          <span class="qta-prezzo"><b>${esc(v.testoQta)}</b><button type="button" class="prezzo ${Prezzi.mio(v.chiave) ? "mio" : v.fonte ? "trovato" : "dubbio"}" data-prezzo="${esc(v.k)}">${it || Prezzi.mio(v.chiave) ? `${euro(v.prezzo)}/${v.unita}` : "＋ prezzo"}</button>${it || Prezzi.mio(v.chiave) ? `<small>${Prezzi.mio(v.chiave) ? "tuo prezzo · " : v.fonte ? "" : "da verificare · "}${euro(v.totale)}</small>` : ""}</span></label>`; }).join("")}
+          <span class="qta-prezzo"><b>${esc(v.testoQta)}</b><button type="button" class="prezzo ${Prezzi.mio(v.chiave) ? "mio" : v.fonte ? "trovato" : "dubbio"}" data-prezzo="${esc(v.k)}">${it || Prezzi.mio(v.chiave) ? `${euro(v.prezzo)}/${v.unita}` : "＋ prezzo"}</button>${it || Prezzi.mio(v.chiave) ? `<small>${Prezzi.mio(v.chiave) ? "tuo prezzo · " : v.fonte ? (acq.negozio === v.fonte.negozio ? "" : v.fonte.negozio + " · ") : "da verificare · "}${euro(v.totale)}</small>` : ""}</span></label>`; }).join("")}
         ${g.tipo === "wago" ? `<button class="voce voce-bottone" data-wago="1"><div class="testo">Quali servono in ogni scatola</div><span class="qta">›</span></button>` : ""}</div>`).join("")}
       <div class="riga-bottoni"><button class="bottone" id="sp-csv">⇪ Condividi la lista con i prezzi</button></div>
       <p class="nota">Le quantità hanno già la scorta. Esclusi manodopera, lampade ed elettrodomestici.</p>`;
@@ -152,7 +159,7 @@ const Spesa = {
   lega(el, f) {
     const voci = this.gruppi(f).flatMap(g => g.voci), rifai = () => { const y = el.scrollTop; mostraRisultati(); el.scrollTop = y; };
     el.querySelectorAll("[data-prezzo]").forEach(b => b.onclick = e => { e.preventDefault(); const v = voci.find(x => x.k === b.dataset.prezzo); Prezzi.modifica(v.chiave, v.nome, v.unita, v.base, rifai, v.colFonte); });
-    el.querySelectorAll("[data-acq] button").forEach(b => b.onclick = () => { Prezzi.impostaAcquisto(b.parentElement.dataset.acq, +b.dataset.v); rifai(); });
+    el.querySelectorAll("[data-acq] button").forEach(b => b.onclick = () => { Prezzi.impostaAcquisto(b.parentElement.dataset.acq, b.parentElement.dataset.acq === "negozio" ? b.dataset.v : +b.dataset.v); rifai(); });
     el.querySelectorAll("[data-wago]").forEach(b => b.onclick = () => Wago.mostra());
     $("#sp-csv", el).onclick = () => {
       // in inglese i fogli di calcolo vogliono la virgola tra le colonne e il punto nei decimali

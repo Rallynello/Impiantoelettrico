@@ -2552,4 +2552,13 @@ const DIZ_EN = {
   "Salvamotore trifase {} A": "Three-phase motor protection breaker {} A",
   "Contattore per motore 3P {} A": "Motor contactor 3P {} A",
   "Interruttore generale magnetotermico 4P, 80–125 A {} A": "Main circuit breaker 4P {} A",
+  "Negozio": "Shop",
+  "Il più basso": "Lowest price",
+  "Prezzo usato": "Price used",
+  "Nell'altro negozio": "In the other shop",
+  "Tecnomat: {} articoli su {}. Leroy Merlin: {} articoli su {}. I {} che hanno tutti e due costano {} da Tecnomat e {} da Leroy Merlin.": "Tecnomat: {} items out of {}. Leroy Merlin: {} items out of {}. The {} that both have cost {} at Tecnomat and {} at Leroy Merlin.",
+  "{} articoli non li ho trovati da {}: per quelli vedi il prezzo dell'altro negozio.": "{} items were not found at {}: for those you see the other shop's price.",
+  "È in alluminio ramato (CCA): per tratte lunghe o apparecchi alimentati dal cavo prendilo in rame.": "It is copper-clad aluminium (CCA): for long runs or devices powered by the cable, choose solid copper.",
+  "Può occupare 2 moduli invece di 1: controlla la scheda.": "It may take 2 modules instead of 1: check the datasheet.",
+  "Occupa 1 modulo solo.": "It takes only 1 module.",
 };

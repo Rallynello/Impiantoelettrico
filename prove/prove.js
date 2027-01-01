@@ -262,6 +262,20 @@ print(json.dumps([sum(len(re.findall(r"<f[ >]", x)) for x in t), sum(x.count("=1
     r = await p.evaluate(() => { mostra("editor"); App.editor.cambia(() => Fornitura.imposta("mono")); return [App.st.circuiti.filter(c => c.mot || c.tri).length, App.st.quadro.comp.filter(x => CATQ[x.c].tri).map(x => x.c), App.st.mont_sez]; });
     assert.deepStrictEqual(r, [0, [], "16"]); assert.deepStrictEqual(p.errori, []);
   },
+  async negozi() {   // si sceglie Tecnomat o Leroy Merlin; dove manca il prezzo si vede quello dell'altro
+    const p = await apriApp(); await esempio(p); await calcola(p); await p.evaluate(() => { schedaAttiva = "spesa"; mostraRisultati(); });
+    const voci = () => p.evaluate(() => Spesa.gruppi(App.ris.fogli).flatMap(g => g.voci).map(v => ({ k: v.k, chiave: v.chiave, col: v.colFonte, p: v.prezzo, n: v.fonte && v.fonte.negozio })));
+    const r = {}; for (const n of ["", "Tecnomat", "Leroy Merlin"]) { await p.click(`[data-acq=negozio] [data-v="${n}"]`); r[n] = await voci(); }
+    for (const n of ["Tecnomat", "Leroy Merlin"]) {
+      assert(r[n].filter(v => v.n === n).length > 8, n); assert.match(await p.innerText("#risultati"), /articoli su/);
+      for (const [i, v] of r[n].entries()) { const o = await p.evaluate(([v, n]) => Listino.offerta(v.chiave, v.col, n), [v, n]); if (o) { assert.strictEqual(v.n, n, v.k); assert.strictEqual(v.p, o.prezzo); } assert(r[""][i].p <= v.p + 1e-9, v.k); }
+    }
+    // il prezzo scritto a mano vince sempre; la scelta resta alla riapertura
+    await p.evaluate(() => Prezzi.imposta("scatola 503 incasso", 9)); assert.strictEqual(await p.evaluate(() => JSON.parse(localStorage.getItem("ie-acquisto")).negozio), "Leroy Merlin");
+    // ogni voce del listino è completa: prezzo, articolo, indirizzo del suo negozio e data
+    assert.deepStrictEqual(await p.evaluate(() => [LISTINO, LISTINO2].flatMap(l => Object.entries(l)).filter(([, v]) => !(v[0] > 0 && v[1] > 0 && v[2] && ({ [T_]: /^https:\/\/www\.tecnomat\.it\//, [L_]: /^https:\/\/www\.leroymerlin\.it\//, Shelly: /^https:\/\/www\.shelly\.com\// })[v[3]].test(v[4]) && /^\d\d\/\d\d\/202\d$/.test(v[5]))).map(x => x[0])), []);
+    assert.deepStrictEqual(await p.evaluate(() => Object.keys(LISTINO2).filter(k => LISTINO[k] && LISTINO[k][3] === LISTINO2[k][3])), [], "la stessa voce due volte nello stesso negozio"); assert.deepStrictEqual(p.errori, []);
+  },
   /* ---- primo utilizzo ---- */
   async modelli() {
     const p = await apriApp();

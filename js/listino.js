@@ -2,19 +2,19 @@
    Quello che non è qui dentro resta «da verificare» nella lista della spesa. Per aggiornarlo: cambiare prezzo e data qui.
    Voce: [prezzo della confezione, quantità nella confezione, articolo, negozio, indirizzo, data, nota] */
 const LM = "https://www.leroymerlin.it/prodotti/", TM = "https://www.tecnomat.it/it/", SH = "https://www.shelly.com/it/";
-const OGGI_L = "28/12/2026", L_ = "Leroy Merlin", T_ = "Tecnomat", OGGI_3 = "01/01/2027";
+const OGGI_L = "28/12/2026", L_ = "Leroy Merlin", T_ = "Tecnomat", OGGI_3 = "01/01/2027", TQ = "https://www.tecnomat.it/am/it/quadro-elettrico/p/1";
 const CINQUE = "Occupa 5 moduli invece di 4: tienine conto nel quadro.", CURVA = "Controlla sulla scheda che sia in curva C.";
 const LISTINO = {
   "tubo 20": [12.1, 25, "Corrugato Ø20, matassa 25 m", T_, TM + "tubo-corrugato-o-20mm-matassa-da-25-m-25055378/", OGGI_L],
   "tubo 25": [16.7, 25, "Corrugato Ø25, matassa 25 m", T_, TM + "tubo-corrugato-o-25mm-matassa-da-25-m-25055379/", "21/10/2026"],
   "tubo 32": [25.1, 25, "Corrugato Ø32 con sonda, matassa 25 m", T_, TM + "tubo-corr-c-sonda-tirafilo-o32-mat-25m-25045814/", OGGI_L],
-  "cavo FS17 1,5": [26.5, 100, "FS17 1x1,5 marrone, 100 m", L_, LM + "filo-elettrico-baldassari-cavi-fs17-1x1-5-mm2-l-100-m-marrone-36298262.html", "02/12/2026"],
+  "cavo FS17 1,5": [26.5, 100, "FS17 1x1,5 marrone, 100 m", L_, LM + "filo-elettrico-baldassari-cavi-fs17-1x1-5-mm2-l-100-m-marrone-36298262.html", "29/12/2026"],
   "cavo FS17 1,5#blu": [25.6, 100, "FS17 1x1,5 blu, 100 m", T_, TM + "cavo-uni-cpr-fs17-1x1-5-blu-100m-10073473/", OGGI_L],
-  "cavo FS17 1,5#giallo-verde": [30.8, 100, "FS17 1x1,5 giallo/verde, 100 m", L_, LM + "filo-elettrico-baldassari-cavi-fs17-1x1-5-mm2-l-100-m-giallo-verde-36298206.html", "26/12/2026"],
+  "cavo FS17 1,5#giallo-verde": [30.8, 100, "FS17 1x1,5 giallo/verde, 100 m", L_, LM + "filo-elettrico-baldassari-cavi-fs17-1x1-5-mm2-l-100-m-giallo-verde-36298206.html", "29/12/2026"],
   "cavo FS17 1,5#grigio": [27.9, 100, "FS17 1x1,5 grigio, 100 m", T_, TM + "cavo-uni-cpr-fs17-1x1-5-grigio-100m-10073474/", "20/10/2026"],
-  "cavo FS17 2,5": [48.4, 100, "FS17 1x2,5 marrone, 100 m", L_, LM + "filo-elettrico-baldassari-cavi-fs17-1x2-5-mm2-l-100-m-marrone-36298416.html", "19/12/2026"],
-  "cavo FS17 2,5#blu": [41.9, 100, "FS17 1x2,5 blu, 100 m", L_, LM + "filo-elettrico-baldassari-cavi-fs17-1x2-5-mm2-l-100-m-blu-36298353.html", OGGI_L],
-  "cavo FS17 2,5#giallo-verde": [48.4, 100, "FS17 1x2,5 giallo/verde, 100 m", L_, LM + "filo-elettrico-baldassari-cavi-fs17-1x2-5-mm2-l-100-m-giallo-verde-36298381.html", OGGI_L],
+  "cavo FS17 2,5": [48.4, 100, "FS17 1x2,5 marrone, 100 m", L_, LM + "filo-elettrico-baldassari-cavi-fs17-1x2-5-mm2-l-100-m-marrone-36298416.html", "29/12/2026"],
+  "cavo FS17 2,5#blu": [41.9, 100, "FS17 1x2,5 blu, 100 m", L_, LM + "filo-elettrico-baldassari-cavi-fs17-1x2-5-mm2-l-100-m-blu-36298353.html", "29/12/2026"],
+  "cavo FS17 2,5#giallo-verde": [48.4, 100, "FS17 1x2,5 giallo/verde, 100 m", L_, LM + "filo-elettrico-baldassari-cavi-fs17-1x2-5-mm2-l-100-m-giallo-verde-36298381.html", "29/12/2026"],
   "cavo FS17 4": [73.9, 100, "FS17 1x4 marrone, 100 m", L_, LM + "filo-elettrico-baldassari-cavi-fs17-1x4-mm2-l-100-m-marrone-36298521.html", "12/12/2026"],
   "cavo FS17 6": [51, 50, "FS17 1x6 marrone, 50 m", L_, LM + "filo-elettrico-baldassari-cavi-fs17-1x6-mm2-l-50-m-marrone-87417597.html", "13/12/2026"],
   "cavo FS17 10": [149, 100, "FS17 1x10 nero, 100 m", L_, LM + "filo-elettrico-baldassari-cavi-fs17-1x10-mm2-l-100-m-nero-36330875.html", OGGI_L],
@@ -52,7 +52,7 @@ const LISTINO = {
   "quadro generico SPD": [16.9, 1, "Scaricatore tipo 2, 2 poli", L_, LM + "scaricatore-t2-2-poli-66985948.html", OGGI_L],
   "quadro bticino RCBO 16 A": [51.9, 1, "BTicino 1P+N C16 30 mA tipo A, 4,5 kA", L_, LM + "interruttore-magnetotermico-differenziale-1p-n-16a-4-5ka-a-2m-bticino-72730299.html", OGGI_L, "Il sito non riporta il codice BTicino: confrontalo prima di comprare."],
   "quadro bticino DIFF 40 A": [79, 1, "BTicino 2P 40 A 30 mA tipo A", L_, LM + "differenziale-salvavita-2p-40a-30ma-a-2m-bticino-72730337.html", "14/11/2026"],
-  "quadro bticino MT 16": [19.13, 1, "BTicino SFC881C16 1P+N", L_, LM + "bticino-sfc881c16-fp-btdin45-interruttore-magnetotermico-c16-1p-n-1-m-4500-a-16-a-91442926.html", OGGI_L],
+  "quadro bticino MT 16": [13.48, 1, "BTicino FC881C16 1P+N", L_, LM + "interruttore-magnetotermico-1p-n-16a-4-5-ka-c-1m-bticino-fc881c16-30573746.html", "17/12/2026"],
   "quadro bticino MT2P 16": [18.17, 1, "BTicino FC820C16 2P", L_, LM + "bticino-fc820c16-interruttore-magnetotermico-c16-2p-2m-4500a-85111458.html", OGGI_L],
   "quadro abb RCBO 16 A": [51, 1, "ABB DS201 1P+N C16 30 mA tipo A", T_, TM + "diff-magnetoterm-abb-4-5ka-1p-n-16a-30ma-10058099/", "18/10/2026"],
   "quadro abb DIFF 40 A": [70.32, 1, "ABB F202 A-40/0,03", L_, LM + "differenziale-salvavita-2p-40a-30ma-a-2m-abb-f202-a-40-0-03-82217887.html", "01/11/2026"],
@@ -66,7 +66,7 @@ const LISTINO = {
   "quadro * SH2PM": [99.9, 1, "Shelly Pro 2PM", "Shelly", SH + "collections/smart-professional-devices", OGGI_L],
   "accessorio pettine": [7.7, 1, "Pettine Gewiss 2P 63 A, 12 moduli", T_, TM + "pettine-di-collegamento-2p-63a-12-moduli-10979794/", OGGI_L, "È della Gewiss: con interruttori di un'altra marca serve il pettine di quella marca."],
   "accessorio puntalini 2,5": [23.79, 100, "Puntalini isolati 2,5 mm², 100 pezzi", L_, LM + "100-pezzi-di-capicorda-blu-da-2-5-mm2-puntalini-per-cavi-isolati-puntalini-flessibili-per-fili-elettrici-connettori-per-cavi-2-5-mm2-x-8-mm-75132899.html", OGGI_L],
-  "cavo FG16OR16 5G6": [8.3, 1, "Electraline FG16OR16 5x6, al metro", L_, LM + "cavo-elettrico-flessibile-fg16or16-5-x-6-mm2-electraline-grigio-vendita-al-metro-36305892.html", "07/11/2026"],
+  "cavo FG16OR16 5G6": [8.3, 1, "Electraline FG16OR16 5x6, al metro", L_, LM + "cavo-elettrico-fg16or16-5-x-6-mm2-electraline-grigio-vendita-al-metro-36305892.html", "01/01/2027"],
   "frutto CEE5_16": [28.5, 1, "Presa da parete interbloccata 3P+N+T 16 A IP67", T_, TM + "presa-parete-interbloccata-3p-n-t-16a-12097471/", OGGI_3],
   "frutto CEE5_32": [36.5, 1, "Presa da parete interbloccata 3P+N+T 32 A IP67", T_, TM + "presa-parete-interbloccata-3p-n-t-32a-12097473/", OGGI_3],
   "frutto CEE3_16": [25.9, 1, "Presa da parete interbloccata 2P+T 16 A IP67", T_, TM + "presa-parete-interbloccata-2p-t-16a-12097467/", OGGI_3],
@@ -79,7 +79,7 @@ const LISTINO = {
   "quadro generico SEZ4 63": [42.9, 1, "ABB SD204/63, 4P 63 A", T_, TM + "interruttore-sezionatore-4p-63a-440v-ca-10070258/", "15/10/2026"],
   "quadro generico SEZ4 125": [18.7, 1, "Ettroit JXH1-125, 4P 125 A", L_, LM + "interruttore-sezionatore-4p-125a-415vac-guida-din-jxh1-125-4p-125a-94865325.html", "22/10/2026"],
   "quadro schneider SEZ4 63": [54.52, 1, "Schneider Resi9 iSW, 4P 63 A", L_, LM + "sezionatore-elettrico-schneider-electric-4p-poli-4-moduli-82017693.html", OGGI_3],
-  "quadro generico MT4 16": [48.42, 1, "Siemens 5SL6416-7BB, 4P C16 6 kA", L_, LM + "interruttore-magnetotermico-siemens-4p-16a-6ka-tipo-c-4-moduli-5sl64167bb-88480730.html", OGGI_3],
+  "quadro generico MT4 16": [37.9, 1, "Chint NB1-63 4P C16 6 kA", L_, LM + "interruttore-magnetotermico-4p-6ka-curva-c-chint-serie-nb1-63-da-quadro-din-ampere-16-ampere-92452442.html", "13/10/2026"],
   "quadro generico MT4 20": [19.9, 1, "Tecnoline 4P 20 A 10 kA", T_, TM + "magn-tecnoline-4p-20a-10ka-4-mod-25116917/", "15/10/2026", CURVA],
   "quadro generico MT4 32": [20.2, 1, "Tecnoline 4P 32 A 10 kA", T_, TM + "magn-tecnoline-4p-32a-10ka-4-mod-25116927/", "15/10/2026", CURVA],
   "quadro generico MT4 63": [21.9, 1, "Tecnoline 4P 63 A", T_, "https://www.tecnomat.it/am/it/quadro-elettrico/p/2", "02/11/2026", CURVA],
@@ -119,7 +119,49 @@ const LISTINO = {
   "quadro generico SALVAM 25": [28.99, 1, "Salvamotore 3P, 20-25 A", L_, LM + "interruttore-salvamotore-3p-ca-690-v-20-a-25-a-con-protezione-da-sovraccarico-e-pulsante-manuale-su-guida-35-mm-60564612.html", OGGI_3],
   "quadro generico SALVAM 32": [28.99, 1, "Salvamotore 3P, 24-32 A", L_, LM + "interruttore-salvamotore-3p-ca-690-v-24-a-32-a-con-protezione-da-sovraccarico-e-pulsante-manuale-su-guida-35-mm-65295408.html", OGGI_3],
   "quadro generico SALVAM 40": [125.73, 1, "Eaton PKZM4-40", L_, LM + "eaton-222354-pkzm4-40-interruttore-salvamotore-40a-89956807.html", OGGI_3],
+  "cavo UTP Cat6": [144, 305, "UTP Cat6 in CCA, 305 m", T_, TM + "cavo-dati-utp-global-cat6-twist-305m-vrd-25028872/", OGGI_3, "È in alluminio ramato (CCA): per tratte lunghe o apparecchi alimentati dal cavo prendilo in rame."],
+  "quadro generico RCBO 10 A": [22.5, 1, "Chint 1P+N 10 A 30 mA tipo A, 4,5 kA", T_, TM + "int-magn-diff-1p-n-10a-30ma-4-5ka-25008049/", "19/10/2026"],
+  "quadro abb RCBO 10 A": [59, 1, "ABB DS201 1P+N C10 30 mA tipo A", T_, TM + "diff-magnetoterm-abb-4-5ka-1p-n-10a-30ma-10058098/", "24/10/2026"],
+  "quadro abb RCBO 20 A": [59.9, 1, "ABB 1P+N 20 A 30 mA tipo A", T_, "https://www.tecnomat.it/am/it/quadro-elettrico/p/3", "18/11/2026"],
+  "quadro bticino MT 10": [13.48, 1, "BTicino FC881C10 1P+N", L_, LM + "interruttore-magnetotermico-1p-n-10a-4-5-ka-1m-bticino-fc881c10-30573711.html", "17/12/2026"],
+  "quadro bticino RCBO 10 AC": [27.96, 1, "BTicino GC8813AC10 1P+N C10 30 mA tipo AC", L_, LM + "interruttore-magnetotermico-differenziale-1p-10a-4-5ka-c-2m-bticino-gc8813ac10-30573760.html", "17/12/2026"],
+  "quadro bticino DIFF 25 AC": [30.9, 1, "BTicino GC723AC25 2P 25 A 30 mA tipo AC", L_, LM + "differenziale-salvavita-2p-25a-30ma-ac-2m-bticino-gc723ac25-30573704.html", "17/12/2026"],
+  "quadro gewiss MT 6": [6.9, 1, "Gewiss GW90025 1P+N C6", L_, LM + "interruttore-magnetotermico-1p-n-6a-4-5-ka-c-1m-gewiss-gw90025-33651065.html", "17/12/2026"],
+  "quadro gewiss MT 10": [5.9, 1, "Gewiss GW90026 1P+N C10", L_, LM + "interruttore-magnetotermico-1p-n-10a-4-5-ka-c-1m-gewiss-gw90026-33651121.html", "17/12/2026"],
+  "quadro gewiss MT 16": [5.9, 1, "Gewiss GW90027 1P+N C16", L_, LM + "interruttore-magnetotermico-1p-n-16a-4-5ka-c-1m-gewiss-gw90027-33651205.html", "17/12/2026"],
+  "quadro gewiss MT 20": [6.9, 1, "Gewiss GW90028 1P+N C20", L_, LM + "interruttore-magnetotermico-gewiss-1p-n-20a-4-5ka-1m-230-v-gw90028-82378092.html", "17/12/2026"],
+  "quadro generico RELE": [30.5, 1, "Finder, relè passo-passo modulare 2 NO 16 A", T_, TM + "rele-passo-passo-finder-mecc-mod-2no-16-10058806/", OGGI_3],
+  "quadro * PRESA": [10.9, 1, "ABB, presa Schuko/bipasso da quadro", T_, "https://www.tecnomat.it/am/it/quadro-elettrico/p/3", "18/11/2026"],
+  "quadro * SPIA": [9.2, 1, "ABB, spia LED verde", T_, "https://www.tecnomat.it/am/it/quadro-elettrico/p/3", "18/11/2026"],
+  "accessorio copriforo": [0.25, 1, "Tappo coprimodulo per centralini", T_, "https://www.tecnomat.it/am/it/quadro-elettrico/p/3", "18/11/2026"],
   "accessorio fungo": [17.3, 1, "Pulsante di emergenza in scatola, 2 scambi", T_, TM + "pulsante-di-emergenza-2-scambi-10054611/", OGGI_3],
+  "quadro generico MT 10": [10.3, 1, "Chint NXB-40 1P+N C10", L_, LM + "interruttore-magnetotermico-nxb-40-1p-n-c10-4-5ka-chint-817016-96554664.html", "13/10/2026"],
+  "quadro generico MT 20": [13.06, 1, "Chint eB 1P+N C20", L_, LM + "interruttore-magnetotermico-eb-c20-1pn-4-5ka-chint-328389-96554594.html", "13/10/2026", "Può occupare 2 moduli invece di 1: controlla la scheda."],
+  "quadro generico MT 25": [13.06, 1, "Chint eB 1P+N C25", L_, LM + "interruttore-magnetotermico-1p-n-25a-4-5ka-2m-curva-c-chint-eb-328390-94276305.html", "13/10/2026", "Può occupare 2 moduli invece di 1: controlla la scheda."],
+  "quadro generico MT2P 10": [20.13, 1, "Chint NB1-63 2P 10 A", L_, LM + "chint-nb1-63-interruttore-magnetotermico-2-poli-modulabile-per-impianti-civili-ampere-10-ampere-96706448.html", "13/10/2026"],
+  "quadro generico MT2P 16": [20.13, 1, "Chint NB1-63 2P 16 A", L_, LM + "chint-nb1-63-interruttore-magnetotermico-2-poli-modulabile-per-impianti-civili-ampere-16-ampere-96706438.html", "13/10/2026"],
+  "quadro generico MT2P 25": [20.13, 1, "Chint NB1-63 2P 25 A", L_, LM + "chint-nb1-63-interruttore-magnetotermico-2-poli-modulabile-per-impianti-civili-ampere-25-ampere-96706437.html", "13/10/2026"],
+  "quadro generico MT2P 32": [20.13, 1, "Chint NB1-63 2P 32 A", L_, LM + "chint-nb1-63-interruttore-magnetotermico-2-poli-modulabile-per-impianti-civili-ampere-32-ampere-96706435.html", "13/10/2026"],
+  "quadro generico MT4 10": [32.9, 1, "Chint NB1-63 4P C10 6 kA", L_, LM + "interruttore-magnetotermico-4p-6ka-curva-c-chint-serie-nb1-63-da-quadro-din-ampere-10-ampere-92452409.html", "13/10/2026"],
+  "quadro generico MT4 25": [32.9, 1, "Chint NB1-63 4P C25 6 kA", L_, LM + "interruttore-magnetotermico-4p-6ka-curva-c-chint-serie-nb1-63-da-quadro-din-ampere-25-ampere-92452417.html", "13/10/2026"],
+  "quadro generico MT4 40": [47.9, 1, "Chint NB1-63 4P C40 6 kA", L_, LM + "interruttore-magnetotermico-4p-6ka-curva-c-chint-serie-nb1-63-da-quadro-din-ampere-40-ampere-92452428.html", "13/10/2026"],
+  "quadro generico GEN4G 80": [110.62, 1, "Chint 4P C80 10 kA", L_, LM + "interruttore-magnetotermico-chint-80a-4-poli-10ka-curva-c-158098-76941843.html", "13/10/2026"],
+  "quadro generico DIFF4 63 B": [203.28, 1, "Chint NL210 4P 63 A 30 mA tipo B", L_, LM + "interruttore-differenziale-puro-chint-nl210-63a-4p-30ma-tipo-b-4-moduli-782000-89956752.html", "13/10/2026"],
+  "quadro generico RCBO 20 A": [28.83, 1, "Chint 1P+N 20 A tipo A", L_, LM + "chint-519863-interruttore-magnetotermico-differenziale-1p-n-20a-tipo-a-96815068.html", "13/10/2026"],
+  "quadro generico DIFF 25 AC": [21.6, 1, "Chint 2P 25 A tipo AC", L_, LM + "interruttore-differenziale-salvavita-puro-25a-6ka-2p-2m-tipo-ac-chint-200212-82185039.html", "13/10/2026"],
+  "quadro generico DIFF4 25 A": [50.65, 1, "Differenziale puro 4P 25 A 30 mA tipo A", L_, LM + "differenziale-4p-25a-classe-a-30ma-85774584.html", "01/01/2027"],
+  "quadro abb RCBO 10 AC": [31.99, 1, "ABB ELDS91LC10AC3 1P+N C10 30 mA tipo AC", L_, LM + "interruttore-magnetotermico-differenziale-1p-n-10a-4-5ka-ac-2m-abb-elds91lc10ac3-30183363.html", "01/01/2027"],
+  "quadro abb RCBO 16 AC": [31.99, 1, "ABB ELDS91LC16AC3 1P+N C16 30 mA tipo AC", L_, LM + "interruttore-magnetotermico-differenziale-1p-poli-16a-4-5ka-ac-2m-abb-elds91lc16ac3-30183384.html", "01/01/2027"],
+  "quadro abb RCBO 25 AC": [31.99, 1, "ABB ELDS91LC25AC3 1P+N C25 30 mA tipo AC", L_, LM + "interruttore-magnetotermico-differenziale-1p-n-25a-4-5ka-ac-2m-abb-elds91lc25ac3-30183405.html", "01/01/2027"],
+  "quadro abb RCBO 32 AC": [31.99, 1, "ABB LDS1LC32AC30 1P+N C32 30 mA tipo AC", L_, LM + "interruttore-magnetotermico-differenziale-1p-n-32a-4-5ka-ac-2m-abb-lds1lc32ac30-30183433.html", "01/01/2027"],
+  "quadro abb RCBO 40 AC": [68.49, 1, "ABB DS201 1P+N C40 30 mA tipo AC", L_, LM + "interruttore-differenziale-ds201-l-h-4-5ka-1p-n-c40-ac30-abb-ds201lhc40ac30-96554481.html", "01/01/2027"],
+  "quadro abb MT2P 32": [35.96, 1, "ABB SH202-C32 2P", L_, LM + "magnetotermico-sh202-c32-2p-32a-curva-c-92245467.html", "01/01/2027"],
+  "quadro abb MT2P 25": [76.43, 1, "ABB 2P 25 A 10 kA", L_, LM + "interruttore-magnetotermico-abb-2p-25a-10ka-2m-82218076.html", "01/01/2027"],
+  "quadro abb MT 20": [21.6, 1, "ABB S201NA 1P+N C20 6 kA", L_, LM + "interruttore-magnetotermico-abb-1p-n-20a-6ka-c-s201na-2m-88480572.html", "01/01/2027", "Può occupare 2 moduli invece di 1: controlla la scheda."],
+  "quadro abb DIFF 63 AC": [94.5, 1, "ABB 2P 63 A 30 mA tipo AC", L_, LM + "interruttore-differenziale-63a-30ma-tipo-ac-abb-67875605.html", "01/01/2027"],
+  "quadro abb DIFF4 40 A 300 mA": [71.79, 1, "ABB F204 A-40/0,3", L_, LM + "interruttore-differenziale-abb-fi-40-a-300-ma-3-n-f204-a-40-0-3-82217885.html", "01/01/2027"],
+  "quadro abb DIFF4 25 A 300 mA": [113.27, 1, "ABB F204 A-25/0,3", L_, LM + "interruttore-differenziale-puro-f204-a-25-0-3-4p-25a-300ma-abb-83081794.html", "01/01/2027"],
+  "cavo FG16OR16 3G6": [5.99, 1, "Electraline FG16OR16 3x6, al metro", L_, LM + "cavo-elettrico-fg16or16-3-x-6-mm2-electraline-grigio-vendita-al-metro-93831910.html", "01/01/2027"],
 };
 /* stesso articolo per voci diverse: il generale a 4 poli è un magnetotermico; i componenti di marca trovati sotto «generico» */
 for (const k of Object.keys(LISTINO)) if (/ MT4 \d+$/.test(k)) LISTINO[k.replace(" MT4 ", " GEN4 ")] = LISTINO[k];
@@ -127,19 +169,61 @@ for (const [m, c] of [["abb", "SEZ4 63"], ["abb", "BOBINA"], ["abb", "CONTM 9"],
 Object.assign(LISTINO, { "frutto P16": LISTINO["frutto BIPASSO"], "frutto PLS_L": LISTINO["frutto PLS1"], "frutto PLS_T": LISTINO["frutto PLS1T"], "frutto PLS_L2": LISTINO["frutto PLS1T"] });
 for (const s of [6, 10]) for (const c of ["marrone", "blu"]) LISTINO[`accessorio filo ${s} ${c}`] = LISTINO[`cavo FS17 ${s}`];
 
+/* la stessa voce nell'altro negozio: stesso formato di LISTINO. Chi guarda sceglie il negozio nella lista della spesa */
+const LISTINO2 = {
+  "tubo 20": [29.9, 100, "Corrugato Ø20 con tirafilo, 100 m", L_, LM + "corrugato-con-tirafilo-20-mm-l-100-m-in-pvc-nero-33639781.html", OGGI_3],
+  "tubo 25": [27.85, 50, "Corrugato Ø25 con tirafilo, 50 m", L_, LM + "corrugato-con-tirafilo-25-mm-l-50-m-in-pvc-nero-17083262.html", OGGI_3],
+  "tubo 32": [26, 25, "Electraline, corrugato Ø32 con tirafilo, 25 m", L_, LM + "corrugato-con-tirafilo-electraline-32-mm-l-25-m-in-pvc-nero-34827016.html", OGGI_3],
+  "cavo FS17 1,5#blu": [26.5, 100, "FS17 1x1,5 blu, 100 m", L_, LM + "filo-elettrico-baldassari-fs171x1-5-mm2-l-100-m-blu-36298122.html", "29/12/2026"],
+  "cavo FS17 1,5#nero": [26.5, 100, "FS17 1x1,5 nero, 100 m", L_, LM + "filo-elettrico-baldassari-cavi-fs17-1x1-5-mm2-l-100-m-nero-36298220.html", "29/12/2026"],
+  "cavo FS17 2,5#nero": [48.4, 100, "FS17 1x2,5 nero, 100 m", L_, LM + "filo-elettrico-baldassari-cavi-fs17-1x2-5-mm2-l-100-m-nero-36298395.html", "29/12/2026"],
+  "cavo FS17 2,5": [41.9, 100, "FS17 1x2,5 marrone, 100 m", T_, TM + "cavo-uni-cpr-fs17-1x2-5-marrone-100m-10073502/", "18/10/2026"],
+  "cavo FS17 2,5#blu": [41.9, 100, "FS17 1x2,5 blu, 100 m", T_, TM + "cavo-uni-cpr-fs17-1x2-5-blu-100m-10073499/", "24/10/2026"],
+  "cavo FS17 6": [102, 100, "FS17 1x6 nero, 100 m", T_, TM + "cavo-uni-cpr-fs17-1x6-nero-100m-10073514/", "09/10/2026"],
+  "scatola 503": [0.3, 1, "Scatola da incasso 3 moduli", L_, LM + "scatola-da-incasso-rettangolare-3-moduli-x-muratura-35874006.html", "06/10/2026"],
+  "scatola 504": [0.9, 1, "Scatola da incasso 4 moduli", L_, LM + "scatola-da-incasso-rettangolare-4-moduli-gdo10084-35874244.html", "06/10/2026"],
+  "scatola 506": [1.2, 1, "Scatola da incasso 6 moduli", L_, LM + "scatola-da-incasso-rettangolare-6-moduli-gdo10086-35874034.html", "06/10/2026"],
+  "scatola 100x100": [2.5, 1, "Cassetta da parete 100x100x50 con passacavi", L_, LM + "cassetta-di-derivazione-a-parete-h-50-x-l-100-x-p-100-mm-c-passacavi-35875574.html", "06/10/2026", "È una scatola da esterno: se la vuoi da incasso il prezzo cambia."],
+  "scatola 150x110": [4.4, 1, "Cassetta da parete 150x110x70 con passacavi", L_, LM + "cassetta-di-derivazione-a-parete-h-70-x-l-150-x-p-110-mm-c-passacavi-35875602.html", "06/10/2026", "È una scatola da esterno: se la vuoi da incasso il prezzo cambia."],
+  "frutto SCHUKO": [19.36, 1, "Vimar Linea, presa universale 2 moduli", T_, TM + "presa-2p-t-16a-universale-canapa-25052482/", "06/10/2026"],
+  "frutto BIPASSO": [9.9, 1, "Vimar Linea, presa 2P+T 10/16 A 1 modulo", T_, TM + "presa-2p-t-16a-p17-11-canapa-25052558/", OGGI_3],
+  "centralino 12": [12.9, 1, "Centralino da incasso Sartel 12 moduli", T_, TQ, OGGI_3],
+  "centralino 24": [22.3, 1, "Centralino da incasso Sartel 24 moduli", T_, TQ, OGGI_3],
+  "centralino 36": [61.9, 1, "Centralino da incasso Gewiss 36 moduli", T_, TQ, OGGI_3],
+  "quadro generico SPD": [69, 1, "Finder, scaricatore tipo 2 1P+N", T_, TM + "scaricat-sovratens-finder-2p-spd-tipo-ii-25003353/", "19/10/2026"],
+  "quadro abb MT2P 16": [32.5, 1, "ABB S202, 2P 16 A 6 kA", T_, "https://www.tecnomat.it/am/it/quadro-elettrico/p/3", "18/11/2026"],
+  "quadro generico MT4 20": [32.9, 1, "Chint NB1-63 4P C20 6 kA", L_, LM + "interruttore-magnetotermico-4p-6ka-curva-c-chint-serie-nb1-63-da-quadro-din-ampere-20-ampere-92452413.html", "13/10/2026"],
+  "quadro generico MT4 32": [32.9, 1, "Chint NB1-63 4P C32 6 kA", L_, LM + "interruttore-magnetotermico-4p-6ka-curva-c-chint-serie-nb1-63-da-quadro-din-ampere-32-ampere-92452449.html", "13/10/2026"],
+  "quadro abb RCBO 10 A": [54.42, 1, "ABB DS301C 1P+N C10 30 mA tipo A", L_, LM + "interruttore-magnetotermico-differenziale-ds301c-l-c10-a30-1-modulo-4-5-ka-abb-ds301clc10a30-87197637.html", "01/01/2027", "Occupa 1 modulo solo."],
+  "quadro abb RCBO 16 A": [43.2, 1, "ABB DS201 L 1P+N C16 30 mA tipo A", L_, LM + "ds201-l-interruttore-differenziale-magnetotermico-4-5ka-1p-n-a-c16-30ma-2mod-71394307.html", "01/01/2027"],
+};
+const NEGOZI = [T_, L_];
 const Listino = {
-  /* {prezzo, articolo, negozio, url, data, nota} per la voce; null = prezzo da verificare. colore solo per i fili */
+  /* voci da provare, dalla più precisa: colore (solo per i fili), articolo, articolo uguale per tutte le marche, misura della scatola */
+  _nomi(chiave, colore) {
+    const t = /^scatola /.test(chiave) && !/IP55/.test(chiave) && (chiave.match(/\b(503|504|506|196x152|150x110|100x100|tonda)\b/) || [])[1];
+    return [...new Set([`${chiave}#${colore}`, chiave, chiave.replace(/^quadro \S+/, "quadro *"), ...(t ? ["scatola " + t] : [])])];
+  },
+  /* {prezzo, articolo, negozio, url, data, nota} di un negozio; null = non trovato */
+  offerta(chiave, colore, negozio) {
+    for (const k of this._nomi(chiave, colore)) for (const l of [LISTINO, LISTINO2]) {
+      if (!l[k] || (negozio && l[k][3] !== negozio)) continue;
+      const [conf, q, articolo, neg, url, data, nota] = l[k];
+      return { prezzo: Math.round(conf / q * 1000) / 1000, conf, q, articolo, negozio: neg, url, data, nota };
+    }
+    return null;
+  },
+  offerte(chiave, colore = "") { return NEGOZI.map(n => this.offerta(chiave, colore, n)).filter(Boolean); },
+  /* prezzo da usare: quello del negozio scelto; se non ce l'ha, quello dell'altro. Senza scelta, il più basso. null = da verificare */
   di(chiave, colore = "") {
-    let v = LISTINO[`${chiave}#${colore}`] || LISTINO[chiave] || LISTINO[chiave.replace(/^quadro \S+/, "quadro *")];
-    if (!v && /^scatola /.test(chiave)) { const t = (chiave.match(/\b(503|504|506|196x152|150x110|100x100|tonda)\b/) || [])[1]; v = t && !/IP55/.test(chiave) && LISTINO["scatola " + t]; }
-    if (!v) return null;
-    const [conf, q, articolo, negozio, url, data, nota] = v;
-    return { prezzo: Math.round(conf / q * 1000) / 1000, conf, q, articolo, negozio, url, data, nota };
+    const n = Prezzi.acquisto().negozio, oo = this.offerte(chiave, colore);
+    return oo.find(o => o.negozio === n) || oo.sort((a, b) => a.prezzo - b.prezzo)[0] || this.offerta(chiave, colore);
   },
   base(chiave, stima, colore) { const l = this.di(chiave, colore); return l ? l.prezzo : stima; },
   html(chiave, colore) {
     const l = this.di(chiave, colore);
     if (!l) return `<div class="avviso">⚠ Prezzo <b>da verificare</b>: non l'ho trovato sui siti dei negozi, quello proposto è solo una stima.</div>`;
-    return `<div class="fonte"><b>${esc(l.articolo)}</b>: ${euro(l.conf)}<br>${esc(l.negozio)}, prezzo del ${esc(l.data)}. ${l.nota ? esc(l.nota) : ""}<br><a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">Apri sul sito ›</a></div>`;
+    const altre = this.offerte(chiave, colore).filter(o => o.negozio !== l.negozio);
+    return [l, ...altre].map(o => `<div class="fonte">${altre.length ? `<small>${o === l ? "Prezzo usato" : "Nell'altro negozio"}</small><br>` : ""}<b>${esc(o.articolo)}</b>: ${euro(o.conf)}<br>${esc(o.negozio)}, prezzo del ${esc(o.data)}. ${o.nota ? esc(o.nota) : ""}<br><a href="${esc(o.url)}" target="_blank" rel="noopener noreferrer">Apri sul sito ›</a></div>`).join("");
   },
 };

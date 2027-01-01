@@ -1139,10 +1139,11 @@ $("#e-menu").onclick = () => {
     <button class="bottone solo-pro" data-a="esp">⇪ Esporta il progetto (.zip)</button>
     <button class="bottone" data-a="leg">🔤 Legenda di icone e sigle</button>
     <button class="bottone" data-a="guida">❔ Come si fa</button>
+    <button class="bottone" data-a="segnala">💬 Segnala un problema</button>
     <button class="bottone" data-a="ren">✎ Rinomina</button></div>`, {
     dopo: el => el.querySelectorAll("[data-a]").forEach(b => b.onclick = () => {
       const a = b.dataset.a; chiudiFoglio();
-      ({ completa: () => completa(true), imp: impostazioni, circ: circuiti, ris: () => mostraRisultati(), quadro: apriQuadro, cant: apriCantiere, esp: esporta, guida: primiPassi, ren: rinomina, manca: () => Mancanti.mostra(), pian: menuPiantina, cerca: cercaNelDisegno, leg: legenda })[a]();
+      ({ completa: () => completa(true), imp: impostazioni, circ: circuiti, ris: () => mostraRisultati(), quadro: apriQuadro, cant: apriCantiere, esp: esporta, guida: primiPassi, segnala: () => Segnala.apri(), ren: rinomina, manca: () => Mancanti.mostra(), pian: menuPiantina, cerca: cercaNelDisegno, leg: legenda })[a]();
     }) });
 };
 /* sezioni per tipo di linea: _d = dorsale (dal quadro alle scatole), senza suffisso = linea (dalla scatola al punto) */
@@ -1410,12 +1411,13 @@ function errore(e) {
     return foglio(`<h3>Serve internet</h3><p class="descr">La prima volta l'app scarica il motore di calcolo (circa 18 MB). Collegati al Wi-Fi o ai dati e riprova:
       dopo funziona anche senza rete.</p><div class="azioni"><button class="bottone primario" onclick="chiudiFoglio()">OK</button></div>`);
   }
+  if (typeof Segnala !== "undefined") Segnala.annota(m);
   // dal motore arriva tutto il percorso dell'errore Python: chi usa l'app legge solo il messaggio, il resto è a richiesta
   const ultima = m.trim().split("\n").pop(), nostro = /^ValueError: (.+)/.exec(ultima), tecnico = /Traceback/.test(m);
-  const testo = nostro ? nostro[1] : tecnico ? "C'è stato un errore nel motore di calcolo. Il progetto è al sicuro: riprova, e se succede ancora manda il dettaglio qui sotto a chi ti ha dato l'app." : m;
+  const testo = nostro ? nostro[1] : tecnico ? "C'è stato un errore nel motore di calcolo. Il progetto è al sicuro: riprova, e se succede ancora segnalacelo con il pulsante qui sotto." : m;
   foglio(`<h3>Qualcosa non è andato</h3><div class="avviso errore">${esc(testo)}</div>
     ${tecnico && !nostro ? `<details><summary>Dettaglio tecnico</summary><pre class="log">${esc(m)}</pre></details>` : ""}
-    <div class="azioni"><button class="bottone primario" onclick="chiudiFoglio()">OK</button></div>`);
+    <div class="azioni">${nostro ? "" : `<button class="bottone" onclick="Segnala.apri()">💬 Segnala</button>`}<button class="bottone primario" onclick="chiudiFoglio()">OK</button></div>`);
 }
 /* impronta di quello che entra nel calcolo: se cambia, i risultati salvati sono vecchi */
 function firma(st) {

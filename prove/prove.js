@@ -134,6 +134,78 @@ const PROVE = {
     });
     assert.deepStrictEqual(male, []);
   },
+  /* ---- leggibilità: in chiaro e in scuro ogni scritta ha contrasto 4,5 e ogni cosa da toccare è alta almeno 44 punti ---- */
+  async leggibile() {
+    const p = await apriApp(URL_APP, "it-IT", "iPhone SE"); await p.evaluate(() => Modo.imposta("pro")); await esempio(p); await calcola(p);
+    const male = await p.evaluate(async () => {
+      const lum = c => { const v = c.map(x => x / 255).map(x => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+      const rgba = s => { const m = s.match(/[\d.]+/g).map(Number); return m.length > 3 ? m : [...m, 1]; }, sopra = (a, b) => a.slice(0, 3).map((x, i) => x * a[3] + b[i] * (1 - a[3]));
+      const fondo = el => { const pila = []; for (let e = el; e; e = e.parentElement) { const s = getComputedStyle(e); if (s.backgroundImage !== "none") return null; const c = rgba(s.backgroundColor); if (c[3]) pila.push(c); if (c[3] === 1) break; } return pila.reverse().reduce((b, c) => sopra(c, b), [255, 255, 255]); };
+      const o = new Set(), nome = e => `${e.tagName.toLowerCase()}#${e.id}.${e.className}`.slice(0, 70);
+      const guarda = dove => {
+        for (const e of document.querySelectorAll(".schermo.attivo *, #foglio.aperto *")) {
+          if (!e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || e.closest("svg, :disabled, .faccia")) continue;
+          const s = getComputedStyle(e), q = e.getBoundingClientRect();
+          if ([...e.childNodes].some(n => n.nodeType === 3 && /[A-Za-zÀ-ú0-9]/.test(n.data))) {
+            const f = fondo(e); if (f) { const [a, b] = [lum(sopra(rgba(s.color), f)), lum(f)].sort((m, n) => n - m), k = (a + 0.05) / (b + 0.05); if (k < 4.5) o.add(`${dove}: contrasto ${k.toFixed(1)} ${nome(e)}`); }
+            if (parseFloat(s.fontSize) < 12 && !e.closest(".modulo, sub, sup")) o.add(`${dove}: testo da ${s.fontSize} ${nome(e)}`);
+          }
+          if (e.matches("button:not(.link, .modulo), select, summary, input:not([type=checkbox], [type=file])") && (q.height < 43.5 || q.width < 39.5)) o.add(`${dove}: ${Math.round(q.width)}×${Math.round(q.height)} ${nome(e)}`);
+          if (e.matches(".testata.barra > *, #foglio-corpo > *") && q.right > innerWidth + 1) o.add(`${dove}: esce dallo schermo ${nome(e)}`);
+        }
+      };
+      const st = App.st, giro = { editor: () => mostra("editor"), menu: () => $("#e-menu").click(), impostazioni, circuiti, circuito: () => modificaCircuito(0), altro: () => sceltaAltro(), legenda: () => legenda(), preferenze, info, segnala: () => Segnala.apri(), cerca: cercaNelDisegno, guida: primiPassi,
+        manca: () => Mancanti.mostra(), stanza: () => nomeStanza(st.locali[0], st.locali[0]), cei: () => CEI.scheda(), frutti: () => sceltaFrutto(() => {}, () => {}), quadroScatola: () => pannelloBox(st.scatole.find(b => b.tipo === "Q")), scatola: () => pannelloBox(st.scatole.find(b => b.tipo === "SD")), wago: () => Wago.mostra(),
+        porta: () => Aperture.pannello(st.aperture[0]), doccia: () => CEI.pannello(st.sanitari[0]) };
+      for (const t of new Set(st.punti.map(x => x.tipo))) giro["punto " + t] = () => pannelloPunto(st.punti.find(x => x.tipo === t));
+      for (const t of Object.keys(VARIANTI)) giro["strumento " + t] = () => { chiudiFoglio(); scegliStrumento(t); };
+      for (const [k] of schede()) giro["risultati " + k] = () => { chiudiFoglio(); schedaAttiva = k; mostraRisultati(); };
+      Object.assign(giro, { verifica: () => Norme.apri(Norme.tutte(App.ris.fogli)[0]), prove: () => Norme.guida(), quadro: () => { chiudiFoglio(); apriQuadro(); }, catalogo: () => catalogoQuadro(), componente: () => modificaComponente(0) });
+      for (const k of ["mappa", "tubi", "cavi", "etichette", "collaudo"]) giro["cantiere " + k] = () => { chiudiFoglio(); if (k === "mappa") apriCantiere(); schedaCantiere(k); };
+      Object.assign(giro, { tubo: () => dettaglioTubo(Cantiere.dati().tubi[3].key), etichetta: () => mostraEtichetta(Cantiere.dati().tubi[3]), menuProgetto: async () => { chiudiFoglio(); await home(); menuProgetto((await Archivio.tutti())[0]); }, benvenuto, casa: () => { Mem.set(CHIAVI.avvertenze, 1); chiudiFoglio(); } });
+      const ferme = document.createElement("style"); ferme.textContent = "* { transition: none !important; animation: none !important; }"; document.head.append(ferme);
+      for (const [n, f] of Object.entries(giro)) { await f(); await new Promise(r => setTimeout(r, 30)); for (const t of ["chiaro", "scuro"]) { Tema.imposta(t); guarda(`${n}, ${t}`); } }
+      return [...o];
+    });
+    assert(!male.length, `\n${male.join("\n")}`); assert.deepStrictEqual(p.errori, []);
+  },
+  async tema() {
+    const p = await apriApp(), sfondo = () => p.evaluate(() => getComputedStyle(document.body).backgroundColor), scuro = "rgb(18, 18, 20)", chiaro = "rgb(247, 247, 245)";
+    assert.strictEqual(await sfondo(), chiaro); await p.emulateMedia({ colorScheme: "dark" }); await p.waitForFunction(() => Tema.scuro); assert.strictEqual(await sfondo(), scuro, "segue il telefono");
+    await p.click("#b-pref"); await p.click("#pf-tema [data-v=chiaro]"); assert.strictEqual(await sfondo(), chiaro);
+    await p.click("#pf-tema [data-v=scuro]"); await p.emulateMedia({ colorScheme: "light" }); await p.reload(); assert.strictEqual(await sfondo(), scuro, "la scelta resta");
+    assert.strictEqual(await p.getAttribute("meta[name=theme-color]", "content"), "#121214");
+    // la piantina caricata: carta scura, muri chiari, colori uguali
+    const c = await p.evaluate(() => { const c = document.createElement("canvas"); c.width = 30; c.height = 10; const x = c.getContext("2d"); ["#fff", "#000", "#d00000"].forEach((f, i) => { x.fillStyle = f; x.fillRect(i * 10, 0, 10, 10); }); const d = Tema.immagine(c).getContext("2d").getImageData(0, 5, 30, 1).data; return [5, 15, 25].map(i => [...d.slice(i * 4, i * 4 + 3)]); });
+    assert(c[0].every(v => v < 50) && c[1].every(v => v > 240) && c[2][0] > c[2][1] + 60, JSON.stringify(c));
+    // quello che si condivide resta su fondo bianco
+    await esempio(p); await calcola(p);
+    assert.deepStrictEqual(await p.evaluate(async () => { let b; condividi = x => { b = x; }; apriQuadro(); await condividiQuadro(); const i = await createImageBitmap(b), c = document.createElement("canvas"); c.width = c.height = 4; const x = c.getContext("2d"); x.drawImage(i, 0, 0); return [...x.getImageData(1, 1, 1, 1).data]; }), [255, 255, 255, 255]);
+    assert.deepStrictEqual(p.errori, []);
+  },
+  async scritteLibere() {   // sigle, nomi e numeri dei tubi non coprono le icone né si coprono tra loro
+    const p = await apriApp(); await esempio(p); await calcola(p);
+    const r = await p.evaluate(() => {
+      const posto = Editor.prototype.posto; let messe = []; Editor.prototype.posto = function (d, w, h) { const q = posto.call(this, d, w, h); if (q) messe.push([...q, q[0] + w, q[1] + h]); return q; };
+      const conta = (v, k) => { messe = []; if (k) { v.k = k; } v.disegna(); const ic = App.st.punti.map(p => { const [x, y] = v.w2s(p.x, p.y), r = v.raggio(p); return [x - r, y - r, x + r, y + r]; }), tocca = (a, b) => a[0] < b[2] - 0.01 && a[2] > b[0] + 0.01 && a[1] < b[3] - 0.01 && a[3] > b[1] + 0.01; return { n: messe.length, sopra: messe.filter((m, i) => ic.some(q => tocca(m, q)) || messe.some((z, j) => j > i && tocca(m, z))).length }; };
+      mostra("editor"); const ed = App.editor; ed.seleziona(null); ed.ridimensiona(); ed.adatta(); const o = { piccolo: conta(ed, 0.4), grande: conta(ed, 1.5) };
+      apriCantiere(); const v = Cantiere.vista; v.ridimensiona(); v.adatta(); o.mappa = conta(v); o.nota = !$("#c-nota").classList.contains("nascosto"); o.nascosti = v.nascosti; o.mappaGrande = conta(v, 4); o.nascosti2 = v.nascosti;
+      v.tuboSel = Cantiere.dati().tubi.at(-1).key; conta(v, 0.3); return { ...o, punti: App.st.punti.length, stanze: App.st.locali.length };
+    });
+    for (const k of ["piccolo", "grande", "mappa", "mappaGrande"]) assert.strictEqual(r[k].sopra, 0, JSON.stringify(r));
+    assert(r.piccolo.n <= r.stanze, "da lontano solo i nomi delle stanze"); assert(r.grande.n >= (r.punti + r.stanze) * 0.9, JSON.stringify(r));
+    assert.strictEqual(r.nota, r.nascosti > 0); assert(r.nascosti2 <= r.nascosti && r.nascosti2 <= 2, JSON.stringify(r)); assert.deepStrictEqual(p.errori, []);
+  },
+  async segnala() {
+    const p = await apriApp(), fuori = []; p.on("request", r => { if (!r.url().startsWith(URL_APP) && /^http/.test(r.url())) fuori.push(r.url()); });
+    await p.evaluate(() => { App.rec = null; window.aperte = []; window.open = u => { aperte.push(u); }; errore(new Error('Traceback (most recent call last):\nValore sbagliato in "Casa Rossi"')); });
+    await p.click('#foglio button:has-text("Segnala")'); const dati = await p.inputValue("#sg-dati");
+    assert.match(dati, /iPhone/); assert.match(dati, /Error: Traceback/); assert.doesNotMatch(dati, /Rossi/, "i nomi non escono");
+    await p.click("#sg-git"); assert.deepStrictEqual(await p.evaluate(() => aperte), [], "senza descrizione non parte");
+    await p.fill("#sg-testo", "Tocco & non va\nseconda riga"); await p.fill("#sg-dati", dati + "\n" + "è".repeat(9000)); await p.click("#sg-git");
+    const [u] = await p.evaluate(() => aperte), x = new URL(u); assert(u.length <= 6000, u.length); assert.strictEqual(x.searchParams.get("title"), "Tocco & non va"); assert.match(x.searchParams.get("body"), /seconda riga[\s\S]*Device: /);
+    assert.strictEqual(x.origin + x.pathname, "https://github.com/Rallynello/Impiantoelettrico/issues/new"); assert.deepStrictEqual(fuori, [], "non parte niente da solo"); assert.deepStrictEqual(p.errori, []);
+  },
   async nomiUguale() {
     const p = await apriApp(); await esempio(p);
     await p.evaluate(() => App.editor.cambia(() => { App.st.nome = "=1+1"; App.st.punti[0].descrizione = "=1+1"; }));

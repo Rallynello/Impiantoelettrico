@@ -260,9 +260,9 @@ const CEI = {
       cx.save();
       if (r) { cx.beginPath(); Stanza.vertici(r).forEach((q, i) => (i ? cx.lineTo(...q) : cx.moveTo(...q))); cx.closePath(); cx.clip(); }
       cx.translate(s.x, s.y); cx.rotate(a);
-      cx.setLineDash([6 / k, 4 / k]); cx.lineWidth = 1.5 / k; cx.strokeStyle = "#0FA3B1"; cx.fillStyle = "rgba(15,163,177,.10)";
+      cx.setLineDash([6 / k, 4 / k]); cx.lineWidth = 1.5 / k; cx.strokeStyle = Tema.d.bagnoL; cx.fillStyle = "rgba(15,163,177,.10)";
       for (const m of this.limiti(s)) if (m) { forma(m); cx.fill(); cx.stroke(); }
-      cx.setLineDash([]); forma(0); cx.fillStyle = "#E3F3F6"; cx.fill(); cx.lineWidth = (on ? 3 : 1.5) / k; cx.strokeStyle = on ? "#2F6FED" : "#0FA3B1"; cx.stroke();
+      cx.setLineDash([]); forma(0); cx.fillStyle = Tema.d.bagno; cx.fill(); cx.lineWidth = (on ? 3 : 1.5) / k; cx.strokeStyle = on ? Tema.d.scelta : Tema.d.bagnoL; cx.stroke();
       cx.beginPath();
       if (s.tipo === "VASCA") { const w = s.l * S_PX / 2 - 6, h = s.p * S_PX / 2 - 6; cx.ellipse(0, 0, Math.max(w, 4), Math.max(h, 4), 0, 0, 7); } else for (const [x, y] of [[0, 0], [-7, 0], [7, 0], [0, -7], [0, 7]]) { cx.moveTo(x + 2, y); cx.arc(x, y, 2, 0, 7); }
       cx.lineWidth = 1.2 / k; cx.stroke();

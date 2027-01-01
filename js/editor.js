@@ -978,43 +978,29 @@ class Editor {
     if (!cx || !this.W) return;
     cx.clearRect(0, 0, this.W, this.H);
     if (!st) return;
-    const k = this.k;
+    const k = this.k, D = Tema.d;
+    this._scritte = null;
     cx.save();
     cx.translate(this.ox, this.oy); cx.scale(k, k);
     const [W, H] = Logica.dimensioni(st);
-    cx.fillStyle = "#fff"; cx.shadowColor = "rgba(0,0,0,.12)"; cx.shadowBlur = 12 / k;
+    cx.fillStyle = D.foglio; cx.shadowColor = D.ombra; cx.shadowBlur = 12 / k;
     cx.fillRect(0, 0, W, H); cx.shadowBlur = 0;
-    if (st._img) cx.drawImage(st._img, 0, 0);
+    if (st._img) cx.drawImage(Tema.immagine(st._img), 0, 0);
     else {
-      cx.strokeStyle = "#ECECE7"; cx.lineWidth = 1 / k;
+      cx.strokeStyle = D.griglia; cx.lineWidth = 1 / k;
       cx.beginPath();
       for (let x = M; x <= W - M + 0.5; x += S_PX) { cx.moveTo(x, M); cx.lineTo(x, H - M); }
       for (let y = M; y <= H - M + 0.5; y += S_PX) { cx.moveTo(M, y); cx.lineTo(W - M, y); }
       cx.stroke();
-      cx.strokeStyle = "#C8C8C2"; cx.lineWidth = 2 / k; cx.strokeRect(M, M, W - 2 * M, H - 2 * M);
+      cx.strokeStyle = D.bordo; cx.lineWidth = 2 / k; cx.strokeRect(M, M, W - 2 * M, H - 2 * M);
     }
     // stanze
-    for (let r of st.locali) {
+    for (const r of st.locali) {
       const on = this.sel && this.sel.t === "r" && this.sel.id === r.nome;
       const v = Stanza.vertici(r);
       cx.beginPath(); v.forEach((q, i) => (i ? cx.lineTo(...q) : cx.moveTo(...q))); cx.closePath();
-      cx.fillStyle = on ? "rgba(47,111,237,.10)" : "rgba(242,165,22,.05)"; cx.fill();
-      cx.strokeStyle = on ? "#2F6FED" : "#55555A"; cx.lineWidth = Math.max(5, 2.5 / k); cx.lineJoin = "miter"; cx.stroke();
-      const fN = Math.max(15, 13 / k), fM = Math.max(12, 11 / k);
-      const mq = (Stanza.area(r) / S_PX / S_PX).toFixed(1).replace(".", ",");
-      if (r.pt) {   // nome all'angolo in alto a sinistra della forma
-        const a = v.reduce((b, q) => (q[0] + q[1] < b[0] + b[1] ? q : b));
-        r = { ...r, x0: a[0], y0: a[1] };
-      }
-      if (st._img) {   // sopra una piantina con le sue scritte: etichetta su fondo bianco per non confondersi
-        cx.font = `600 ${fN}px -apple-system, Segoe UI, sans-serif`;
-        const w = Math.max(cx.measureText(r.nome).width, cx.measureText(`${mq} m²`).width * fM / fN) + 12;
-        cx.fillStyle = "rgba(255,255,255,.85)"; cx.fillRect(r.x0 + 4, r.y0 + 4, w, fN + fM + 14);
-      }
-      cx.fillStyle = "#8A8A8F"; cx.font = `600 ${fN}px -apple-system, Segoe UI, sans-serif`;
-      cx.fillText(r.nome, r.x0 + 10, r.y0 + Math.max(22, 20 / k));
-      cx.font = `${fM}px -apple-system, Segoe UI, sans-serif`;
-      cx.fillText(`${mq} m²`, r.x0 + 10, r.y0 + Math.max(40, 36 / k));
+      cx.fillStyle = on ? D.sceltaF : D.stanza; cx.fill();
+      cx.strokeStyle = on ? D.scelta : D.muro; cx.lineWidth = Math.max(5, 2.5 / k); cx.lineJoin = "miter"; cx.stroke();
     }
     Aperture.disegna(cx, k, st, this.sel);
     CEI.disegna(cx, k, st, this.sel);
@@ -1026,7 +1012,7 @@ class Editor {
         v.forEach((a, i) => {
           const b = v[(i + 1) % v.length], mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
           if (Math.hypot(b[0] - a[0], b[1] - a[1]) * k > 36) {
-            cx.fillStyle = "rgba(255,255,255,.95)"; cx.strokeStyle = "#2F6FED";
+            cx.fillStyle = "#fff"; cx.strokeStyle = "#2F6FED";
             cx.beginPath(); cx.arc(mx, my, R * 0.8, 0, 7); cx.fill(); cx.stroke();
             cx.beginPath(); cx.moveTo(mx - R * 0.45, my); cx.lineTo(mx + R * 0.45, my); cx.moveTo(mx, my - R * 0.45); cx.lineTo(mx, my + R * 0.45); cx.stroke();
           }
@@ -1035,18 +1021,18 @@ class Editor {
         });
       }
     }
-    if (this.riga) { cx.strokeStyle = "#D93A3A"; cx.lineWidth = 4 / k; cx.setLineDash([10 / k, 6 / k]); cx.beginPath(); cx.moveTo(...this.riga[0]); cx.lineTo(...this.riga[1]); cx.stroke(); cx.setLineDash([]); }
+    if (this.riga) { cx.strokeStyle = D.dorsale; cx.lineWidth = 4 / k; cx.setLineDash([10 / k, 6 / k]); cx.beginPath(); cx.moveTo(...this.riga[0]); cx.lineTo(...this.riga[1]); cx.stroke(); cx.setLineDash([]); }
     if (this.poli) this.disegnaPoli(cx, k);
     if (this.bozza) {
       const b = this.bozza;
-      cx.setLineDash([10 / k, 6 / k]); cx.strokeStyle = "#2F6FED"; cx.lineWidth = 3 / k;
+      cx.setLineDash([10 / k, 6 / k]); cx.strokeStyle = D.scelta; cx.lineWidth = 3 / k;
       cx.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); cx.setLineDash([]);
-      cx.fillStyle = "#2F6FED"; cx.font = `600 ${14 / k}px -apple-system, Segoe UI, sans-serif`;
+      cx.fillStyle = D.scelta; cx.font = `600 ${14 / k}px -apple-system, Segoe UI, sans-serif`;
       cx.fillText(`${((b.x1 - b.x0) / S_PX).toFixed(1)} × ${((b.y1 - b.y0) / S_PX).toFixed(1)} m`, b.x0 + 6 / k, b.y1 - 8 / k);
     }
     // dorsali
     const box = Object.fromEntries(st.scatole.map(b => [b.id, b]));
-    cx.lineWidth = 3 / k; cx.strokeStyle = "rgba(217,58,58,.55)";
+    cx.lineWidth = 3 / k; cx.strokeStyle = D.dorsale; cx.globalAlpha = 0.55;
     for (const d of this.senzaDorsali ? [] : st.dorsali) {
       const a = box[d.da], b = box[d.a];
       if (!a || !b) continue;
@@ -1054,10 +1040,11 @@ class Editor {
       for (const [x, y] of d.mid || []) cx.lineTo(x, y);
       cx.lineTo(b.x, b.y); cx.stroke();
     }
+    cx.globalAlpha = 1;
     const bsel = !this.senzaDorsali && this.sel && this.sel.t === "b" ? box[this.sel.id] : null;
     if (bsel) {   // scatola scelta: la sua dorsale (rosso pieno) e i tubi verso i punti che arrivano qui (blu)
       cx.save(); cx.lineCap = "round"; cx.lineJoin = "round";
-      cx.lineWidth = 5 / k; cx.strokeStyle = "#D93A3A";
+      cx.lineWidth = 5 / k; cx.strokeStyle = D.dorsale;
       for (const d of st.dorsali) if (d.a === bsel.id || d.da === bsel.id) {
         const a = box[d.da], b = box[d.a];
         if (!a || !b) continue;
@@ -1068,22 +1055,24 @@ class Editor {
         const path = percorsoCollegamento([bsel.x, bsel.y], [p.x, p.y], st.locali.find(r => r.nome === p.locale), st.percorso_tubi);
         cx.moveTo(...path[0]); for (const q of path.slice(1)) cx.lineTo(...q);
       }
-      cx.strokeStyle = "rgba(255,255,255,.9)"; cx.lineWidth = 7 / k; cx.stroke();
-      cx.strokeStyle = "#2F6FED"; cx.lineWidth = 3.5 / k; cx.stroke();
+      cx.strokeStyle = D.alone; cx.lineWidth = 7 / k; cx.stroke();
+      cx.strokeStyle = D.scelta; cx.lineWidth = 3.5 / k; cx.stroke();
       cx.restore();
     }
     if (this.disegnaSotto) this.disegnaSotto(cx, k);   // es. corrugati nella modalità cantiere
     cx.restore();
+    this.misuraSimboli();
     // collegamenti comando -> utenza (in coordinate schermo)
     if (!this.senzaDorsali) this.disegnaComandi();
     for (const b of st.scatole) this.simboloBox(b);
     for (const p of st.punti) this.simbolo(p);
     if (bsel) {   // cerchio attorno a ogni utilizzatore collegato alla scatola scelta
-      cx.save(); cx.strokeStyle = "#2F6FED"; cx.lineWidth = 3;
-      const r = this.dimSimbolo() * 1.75;
-      for (const p of st.punti) if (p.box === bsel.id) { const [X, Y] = this.w2s(p.x, p.y); cx.beginPath(); cx.arc(X, Y, r, 0, 7); cx.stroke(); }
+      cx.save(); cx.strokeStyle = D.scelta; cx.lineWidth = 3;
+      for (const p of st.punti) if (p.box === bsel.id) { const [X, Y] = this.w2s(p.x, p.y), r = this.raggio(p) * 1.75; cx.beginPath(); cx.arc(X, Y, r, 0, 7); cx.stroke(); }
       cx.restore();
     }
+    this.disegnaNomi();
+    this.disegnaSigle();
     if (this.lente) this.disegnaLente();
   }
   disegnaPoli(cx, k) {
@@ -1094,14 +1083,14 @@ class Editor {
       const t = `${L.toFixed(2).replace(".", ",")} m`;
       cx.font = f; const w = cx.measureText(t).width + 8 / k;
       const x = (a[0] + b[0]) / 2, y = (a[1] + b[1]) / 2;
-      cx.fillStyle = "rgba(255,255,255,.9)"; cx.fillRect(x - w / 2, y - 10 / k, w, 20 / k);
-      cx.fillStyle = "#2F6FED"; cx.textAlign = "center"; cx.textBaseline = "middle"; cx.fillText(t, x, y + 1 / k);
+      cx.fillStyle = Tema.d.alone; cx.fillRect(x - w / 2, y - 10 / k, w, 20 / k);
+      cx.fillStyle = Tema.d.scelta; cx.textAlign = "center"; cx.textBaseline = "middle"; cx.fillText(t, x, y + 1 / k);
       cx.textAlign = "left"; cx.textBaseline = "alphabetic";
     };
     if (v.length) {
       cx.beginPath(); v.forEach((q, i) => (i ? cx.lineTo(...q) : cx.moveTo(...q)));
       if (v.length >= 3) { cx.fillStyle = "rgba(47,111,237,.08)"; cx.save(); cx.closePath(); cx.fill(); cx.restore(); }
-      cx.strokeStyle = "#2F6FED"; cx.lineWidth = 3 / k; cx.stroke();
+      cx.strokeStyle = Tema.d.scelta; cx.lineWidth = 3 / k; cx.stroke();
       if (m) { cx.setLineDash([8 / k, 6 / k]); cx.beginPath(); cx.moveTo(...v[v.length - 1]); cx.lineTo(...m); cx.stroke(); cx.setLineDash([]); }
       for (let i = 1; i < v.length; i++) quota(v[i - 1], v[i]);
       if (m) quota(v[v.length - 1], m);
@@ -1122,13 +1111,13 @@ class Editor {
     const src = (R / Z) * dpr;
     cx.save();
     cx.beginPath(); cx.arc(lx, ly, R, 0, 7); cx.closePath();
-    cx.fillStyle = "#fff"; cx.fill(); cx.clip();
+    cx.fillStyle = Tema.d.foglio; cx.fill(); cx.clip();
     try { cx.drawImage(this.cv, sx * dpr - src, sy * dpr - src, 2 * src, 2 * src, lx - R, ly - R, 2 * R, 2 * R); } catch (e) { /* niente lente */ }
     cx.strokeStyle = "#D93A3A"; cx.lineWidth = 1.5;
     cx.beginPath(); cx.moveTo(lx - 14, ly); cx.lineTo(lx - 4, ly); cx.moveTo(lx + 4, ly); cx.lineTo(lx + 14, ly);
     cx.moveTo(lx, ly - 14); cx.lineTo(lx, ly - 4); cx.moveTo(lx, ly + 4); cx.lineTo(lx, ly + 14); cx.stroke();
     cx.restore();
-    cx.save(); cx.strokeStyle = "#1C1C1E"; cx.lineWidth = 3; cx.beginPath(); cx.arc(lx, ly, R, 0, 7); cx.stroke(); cx.restore();
+    cx.save(); cx.strokeStyle = Tema.d.sigla; cx.lineWidth = 3; cx.beginPath(); cx.arc(lx, ly, R, 0, 7); cx.stroke(); cx.restore();
   }
   disegnaComandi() {
     const st = this.st, cx = this.cx;
@@ -1142,7 +1131,7 @@ class Editor {
       if (!pos[a] || !pos[b]) continue;
       const [X0, Y0] = this.w2s(pos[a].x, pos[a].y), [X1, Y1] = this.w2s(pos[b].x, pos[b].y);
       cx.save();
-      cx.strokeStyle = forte ? "#9B4DD6" : "rgba(155,77,214,.35)"; cx.lineWidth = forte ? 3 : 2; cx.setLineDash([8, 6]);
+      cx.globalAlpha = forte ? 1 : 0.4; cx.strokeStyle = Tema.d.comando; cx.lineWidth = forte ? 3 : 2; cx.setLineDash([8, 6]);
       cx.beginPath(); cx.moveTo(X0, Y0); cx.lineTo(X1, Y1); cx.stroke();
       const ang = Math.atan2(Y1 - Y0, X1 - X0), r = 16;
       cx.setLineDash([]); cx.fillStyle = cx.strokeStyle;
@@ -1152,15 +1141,85 @@ class Editor {
       cx.restore();
     }
   }
+  /* ---- leggibilità: icone vicine più piccole, scritte solo dove non coprono altro ---- */
+  /* quanto è grande ogni icona: dove sono fitte si stringono fino a toccarsi appena, mai sotto 7 punti di raggio */
+  misuraSimboli() {
+    const R = this.dimSimbolo(), st = this.st, o = [...st.punti, ...st.scatole.filter(b => b.tipo !== "Q" && b.tipo !== "CM")];
+    this._r = new Map();
+    for (const a of o) {
+      let d = Infinity;
+      for (const b of o) if (b !== a) { const v = Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)); if (v < d) d = v; }
+      this._r.set(a.id, Math.max(Math.min(7, R), Math.min(R, d * this.k * 0.5)));
+    }
+  }
+  raggio(o) { return (this._r && this._r.get(o.id)) || this.dimSimbolo(); }
+  /* rettangoli già occupati sullo schermo: prima le icone, poi ogni scritta messa */
+  occupati() {
+    if (this._scritte) return this._scritte;
+    const out = [];
+    for (const p of this.st.punti) { const [X, Y] = this.w2s(p.x, p.y), r = this.raggio(p), b = opzIcona(p).n > 1 ? r * 0.95 + Math.max(5.5, r * 0.55) : r; out.push([X - r, Y - b, X + b, Y + r]); }
+    for (const b of this.st.scatole) { const [X, Y] = this.w2s(b.x, b.y), r = this.raggio(b), g = b.tipo === "Q" || b.tipo === "CM"; out.push([X - r * (g ? 2.2 : 1), Y - r * (g ? 0.75 : 1), X + r * (g ? 2.2 : 1), Y + r * (g ? 0.75 : 1)]); }
+    return (this._scritte = out);
+  }
+  /* il primo posto libero tra quelli proposti ([x, y] = angolo in alto a sinistra), segnato come occupato; null se non ce n'è */
+  posto(proposte, w, h) {
+    const oc = this.occupati();
+    for (const [x, y] of proposte) if (!oc.some(q => x < q[2] && x + w > q[0] && y < q[3] && y + h > q[1])) { oc.push([x, y, x + w, y + h]); return [x, y]; }
+    return null;
+  }
+  scritta(t, x, y, colore) {   // con un alone del colore del foglio, per leggerla anche sopra muri e tubi
+    const cx = this.cx;
+    cx.lineWidth = 3.5; cx.lineJoin = "round"; cx.strokeStyle = Tema.d.alone; cx.strokeText(t, x, y);
+    cx.fillStyle = colore; cx.fillText(t, x, y);
+  }
+  /* nome e metri quadri delle stanze, dove non ci sono icone; se la stanza è piccola la scritta si stringe o resta solo il nome */
+  disegnaNomi() {
+    const cx = this.cx, D = Tema.d, dim = Math.max(13, 15 * this.k), font = (p, f) => `${p} ${f}px -apple-system, Segoe UI, sans-serif`;
+    cx.save(); cx.textAlign = "left"; cx.textBaseline = "top";
+    for (const r of this.st.locali) {
+      const v = Stanza.vertici(r).map(q => this.w2s(...q)), xx = v.map(q => q[0]), yy = v.map(q => q[1]);
+      const x0 = Math.min(...xx) + 6, y0 = Math.min(...yy) + 6, x1 = Math.max(...xx) - 6, y1 = Math.max(...yy) - 6;
+      const mq = (Stanza.area(r) / S_PX / S_PX).toFixed(1).replace(".", ",") + " m²";
+      cx.font = font(600, dim); const largo = cx.measureText(r.nome).width, f = Math.max(11, Math.min(dim, dim * (x1 - x0) / largo)), w = largo * f / dim;
+      cx.font = font(400, f - 1); const wm = cx.measureText(mq).width;
+      const dentro = (x, y, W, H) => !r.pt || [[x, y], [x + W, y], [x, y + H], [x + W, y + H]].every(([a, b]) => Stanza.contiene(r, ...this.s2w(a, b)));
+      const proposte = (W, H) => { const o = []; for (let y = y0; y + H <= y1 + 1; y += 7) for (let x = x0; x + W <= x1 + 1; x += 12) if (dentro(x, y, W, H)) o.push([x, y]); return o; };
+      const W = Math.max(w, wm), H = f * 2.3;
+      let p = this.posto(proposte(W, H), W, H), due = !!p;
+      if (!p) p = this.posto(proposte(w, f), w, f);
+      if (!p) {   // stanza piena di icone: il nome serve comunque, al centro e sopra le icone
+        const [a, b] = this.w2s(...Stanza.centro(r)); p = [a - w / 2, b - f / 2]; this.occupati().push([p[0], p[1], p[0] + w, p[1] + f]);
+      }
+      if (this.st._img) { cx.fillStyle = D.alone; cx.fillRect(p[0] - 4, p[1] - 3, (due ? W : w) + 8, (due ? H : f) + 6); }   // la piantina ha già le sue scritte
+      cx.font = font(600, f); this.scritta(r.nome, p[0], p[1], D.nome);
+      if (due) { cx.font = font(400, f - 1); this.scritta(mq, p[0], p[1] + f * 1.25, D.nome); }
+    }
+    cx.restore();
+  }
+  sogliaSigle() { return 0.6; }   // con tutta la casa nello schermo del telefono restano solo le icone: le sigle compaiono ingrandendo
+  disegnaSigle() {
+    const cx = this.cx, scelto = p => !!this.sel && this.sel.t === "p" && this.sel.id === p.id, tutte = this.k >= this.sogliaSigle();
+    const pp = this.st.punti.filter(p => tutte || scelto(p)).sort((a, b) => scelto(b) - scelto(a));
+    cx.save(); cx.textAlign = "left"; cx.textBaseline = "top"; const h = 13;
+    for (const p of pp) {
+      const on = scelto(p), [X, Y] = this.w2s(p.x, p.y), r = this.raggio(p) + 3;
+      cx.font = `${on ? 700 : 500} 12px -apple-system, Segoe UI, sans-serif`;
+      const w = cx.measureText(p.id).width;
+      const dove = [[X + r, Y + r - h], [X + r, Y - h / 2], [X - w / 2, Y + r], [X - r - w, Y - h / 2], [X - w / 2, Y - r - h], [X + r, Y + r - 2], [X - r - w, Y + r - 2], [X + r, Y - r - h], [X - r - w, Y - r - h]];
+      const q = this.posto(dove, w, h) || (on ? dove[0] : null);
+      if (q) this.scritta(p.id, q[0], q[1], on ? Tema.d.scelta : Tema.d.sigla);
+    }
+    cx.restore();
+  }
   dimSimbolo() { return Math.max(8, Math.min(18, 22 * this.k)); }   // proporzionato alla piantina (≈27 cm), il tocco resta largo 22 px
   simboloBox(b) {
-    const cx = this.cx, [X, Y] = this.w2s(b.x, b.y), r = this.dimSimbolo();
+    const cx = this.cx, [X, Y] = this.w2s(b.x, b.y), r = this.raggio(b);
     const on = this.sel && this.sel.t === "b" && this.sel.id === b.id;
     const col = (BOX[b.tipo] || ["", "#888"])[1];
     cx.save();
     if (b.tipo === "Q" || b.tipo === "CM") {
       const w = r * 4.4, h = r * 1.5;
-      cx.fillStyle = col; cx.strokeStyle = on ? "#2F6FED" : "#1C1C1E"; cx.lineWidth = on ? 3 : 1.5;
+      cx.fillStyle = col; cx.strokeStyle = on ? Tema.d.scelta : "#1C1C1E"; cx.lineWidth = on ? 3 : 1.5;
       cx.beginPath(); cx.roundRect ? cx.roundRect(X - w / 2, Y - h / 2, w, h, 5) : cx.rect(X - w / 2, Y - h / 2, w, h); cx.fill(); cx.stroke();
       cx.fillStyle = b.tipo === "Q" ? "#1C1C1E" : "#fff"; cx.font = `700 ${r * 0.85}px -apple-system, Segoe UI, sans-serif`;
       cx.textAlign = "center"; cx.textBaseline = "middle"; cx.fillText(b.tipo === "Q" ? "QUADRO" : "RETE/TV", X, Y + 1);
@@ -1170,7 +1229,7 @@ class Editor {
     cx.restore();
   }
   simbolo(p) {
-    const cx = this.cx, [X, Y] = this.w2s(p.x, p.y), r = this.dimSimbolo();
+    const cx = this.cx, [X, Y] = this.w2s(p.x, p.y), r = this.raggio(p);
     const on = this.sel && this.sel.t === "p" && this.sel.id === p.id;
     const c = this.collega;
     const inCollega = c && c.pu && (() => { const pu = this.st.punti.find(q => q.id === c.pu); const ch = pu && Logica.canali(pu).find(x => x.i === c.i && x.ch === c.ch); return ch && ch.ut.includes(p.id); })();
@@ -1182,10 +1241,6 @@ class Editor {
     // «!» arancione: tasto senza utenza, oppure luce/tapparella senza comando
     if (p.tipo === "PU" ? Logica.canali(p).some(ch => !ch.ut.length)
       : (CARICHI_LUCE.includes(p.tipo) || p.tipo === "T") && p.extra !== "par" && !Logica.comandiDi(this.st, p.id).length) Icone.avviso(cx, X, Y, r);
-    if (this.k > 0.42 || on) {
-      cx.font = `${on ? 600 : 500} 11px -apple-system, Segoe UI, sans-serif`; cx.fillStyle = on ? "#2F6FED" : "#55555A";
-      cx.textAlign = "left"; cx.textBaseline = "top"; cx.fillText(p.id, X + r + 3, Y + r - 4);
-    }
     cx.restore();
   }
 }
